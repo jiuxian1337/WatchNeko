@@ -1,5 +1,6 @@
 package cc.watchneko.utils.data;
 
+import cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.util.Vector3d;
 import lombok.Getter;
@@ -10,6 +11,7 @@ public class PacketStateData {
     // True only while forwarding an inbound packet whose original movement input was already read.
     public boolean preViaMovementInput;
     public boolean packetPlayerOnGround = false;
+    public GroundContact groundContactBeforeTick;
     public boolean lastPacketWasTeleport = false;
     public boolean cancelDuplicatePacket, lastPacketWasOnePointSeventeenDuplicate = false;
     public boolean lastTransactionPacketWasValid = false;

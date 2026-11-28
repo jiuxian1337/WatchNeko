@@ -32,7 +32,7 @@ public class NoFallB extends Check implements PostPredictionCheck {
             float fallDistance = player.bukkitPlayer.getFallDistance();
 //        if (lastFallDistance > 0 && fallDistance == 0) alert("lfd=" + lastFallDistance + ", log=" + player.lastOnGround + ", fd=" + fallDistance + ", og=" + player.onGround);
 
-            if (lastFallDistance > 0 && fallDistance == 0
+            if (!player.movementSimulation.hasUnresolvedCollision() && lastFallDistance > 0 && fallDistance == 0
                     && !player.lastOnGround && !player.isClimbing
                     && !player.isGliding && !player.isFlying
                     && !player.isInBed && !player.isSwimming

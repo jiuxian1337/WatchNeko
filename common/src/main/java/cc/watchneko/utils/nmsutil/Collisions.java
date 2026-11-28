@@ -59,6 +59,10 @@ public final class Collisions {
             Arrays.asList(Axis.Y, Axis.Z, Axis.X));
 
     public static boolean slowCouldPointThreeHitGround(PlayerData player, double x, double y, double z) {
+        if (player.movementSimulation.isUnified()) {
+            return cc.watchneko.predictionengine.MovementCollisionSolver.groundNearPosition(player, x, y, z)
+                    != cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact.UNSUPPORTED;
+        }
         SimpleCollisionBox oldBB = player.boundingBox;
         player.boundingBox = GetBoundingBox.getBoundingBoxFromPosAndSize(player, x, y, z, 0.6f, 0.06f);
 

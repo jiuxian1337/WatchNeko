@@ -7,6 +7,8 @@ import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
 import cc.watchneko.checks.impl.packetorder.PacketOrderP;
 import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.predictionengine.MovementCollisionSolver;
+import cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact;
 import cc.watchneko.utils.anticheat.update.*;
 import cc.watchneko.utils.blockplace.BlockPlaceResult;
 import cc.watchneko.utils.blockplace.ConsumesBlockPlace;
@@ -483,21 +485,36 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.lastClaimedPosition = new Vector3d(x, y, z);
         }
 
+        boolean unified = player.movementSimulation.isUnified();
+        if (unified && !hasPosition && onGround && !player.inVehicle()) {
+            player.packetStateData.groundContactBeforeTick = player.getSetbackTeleportUtil().insideUnloadedChunk()
+                    ? GroundContact.UNKNOWN : MovementCollisionSolver.groundNearPosition(player, player.x, player.y, player.z);
+        }
+
         // This stupid mechanic has been measured with 0.03403409022229198 y velocity... DAMN IT MOJANG, use 0.06 to be safe...
         if (!hasPosition && onGround != player.packetStateData.packetPlayerOnGround && !player.inVehicle()) {
             // Check for blocks within 0.03 of the player's position before allowing ground to be true - if 0.03
             // Cannot use collisions like normal because stepping messes it up :(
             //
             // This may need to be secured better, but limiting the new setback positions seems good enough for now...
-            boolean canFeasiblyPointThree = Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z);
-            if (!canFeasiblyPointThree && !player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4))
-                    || player.clientVelocity.getY() > 0.06 && !player.uncertaintyHandler.wasAffectedByStuckSpeed()) {
+            GroundContact support;
+            if (unified) {
+                support = onGround ? player.packetStateData.groundContactBeforeTick : GroundContact.SUPPORTED;
+            } else {
+                boolean nearSupport = Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z)
+                        || player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4));
+                support = nearSupport ? GroundContact.SUPPORTED : GroundContact.UNSUPPORTED;
+            }
+            boolean rising = player.clientVelocity.getY() > 0.06 && !player.uncertaintyHandler.wasAffectedByStuckSpeed();
+            if (support == GroundContact.UNSUPPORTED || (!unified || onGround) && rising && support != GroundContact.UNKNOWN) {
                 // Ghost block/0.03 abuse
                 player.getSetbackTeleportUtil().executeForceResync();
             } else {
                 // Accept the new ground status
-                player.lastOnGround = onGround;
-                player.clientClaimsLastOnGround = onGround;
+                if (support == GroundContact.SUPPORTED) {
+                    player.lastOnGround = onGround;
+                    player.clientClaimsLastOnGround = onGround;
+                }
                 player.uncertaintyHandler.onGroundUncertain = true;
             }
         }
@@ -876,6 +893,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         // Finally, remove the packet state variables on this packet
+        player.packetStateData.groundContactBeforeTick = null;
         player.packetStateData.lastPacketWasOnePointSeventeenDuplicate = false;
         player.packetStateData.lastPacketWasTeleport = false;
     }
