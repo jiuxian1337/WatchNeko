@@ -162,6 +162,10 @@ public final class MovementSimulation {
         return !unified || frame == null || frame.reportedPosition() && !unresolvedCollision;
     }
 
+    public boolean hasUnresolvedCollision() {
+        return frame != null && unresolvedCollision;
+    }
+
     public void entityPushers(int before, int after) {
         pushersBefore = before;
         pushersAfter = after;

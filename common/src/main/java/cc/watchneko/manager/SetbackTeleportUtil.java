@@ -6,6 +6,7 @@ import cc.watchneko.checks.impl.badpackets.BadPacketsN;
 import cc.watchneko.checks.type.PostPredictionCheck;
 import cc.watchneko.platform.api.entity.GrimEntity;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.predictionengine.predictions.PredictionEngine;
 import cc.watchneko.predictionengine.predictions.PredictionEngineElytra;
 import cc.watchneko.predictionengine.predictions.PredictionEngineNormal;
@@ -74,7 +75,7 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             if (cheatVehicleInterpolationDelay > 0) cheatVehicleInterpolationDelay = 10;
             // Teleport, let velocity be reset
             lastKnownGoodPosition = new SetbackPosWithVector(new Vector3d(player.x, player.y, player.z), afterTickFriction);
-        } else if (requiredSetBack == null || requiredSetBack.isComplete()) {
+        } else if ((requiredSetBack == null || requiredSetBack.isComplete()) && !player.movementSimulation.hasUnresolvedCollision()) {
             cheatVehicleInterpolationDelay--;
             // No simulation... we can do that later. We just need to know the valid position.
             // As we didn't setback here, the new position is known to be safe!
@@ -165,31 +166,31 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
 
         Vector3d position = lastKnownGoodPosition.pos;
 
-        SimpleCollisionBox oldBB = player.boundingBox;
-        player.boundingBox = GetBoundingBox.getPlayerBoundingBox(player, position.getX(), position.getY(), position.getZ());
-
-        // Mini prediction engine - simulate collisions
         if (simulateNextTickPosition) {
-            Vector3dm collide = Collisions.collide(player, clientVel.getX(), clientVel.getY(), clientVel.getZ());
+            SimpleCollisionBox oldBB = player.boundingBox;
+            player.boundingBox = GetBoundingBox.getPlayerBoundingBox(player, position.getX(), position.getY(), position.getZ());
+            try {
+                var move = player.movementSimulation.isUnified() ? MovementCollisionSolver.setbackMovement(player, clientVel)
+                        : new MovementCollisionSolver.Result(Collisions.collide(player, clientVel.getX(), clientVel.getY(), clientVel.getZ()), null, false);
+                if (move != null) {
+                    Vector3dm delta = move.displacement();
+                    position = position.withX(position.getX() + delta.getX())
+                            .withY(position.getY() + delta.getY())
+                            .withZ(position.getZ() + delta.getZ());
+                    if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
+                        position = position.withY(position.getY() + SimpleCollisionBox.COLLISION_EPSILON);
+                    }
 
-            position = position.withX(position.getX() + collide.getX());
-            position = position.withY(position.getY() + collide.getY());
-            // TODO: Is this even needed? Can't reproduce any phasing on vanilla 1.8 when being setback.
-            if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
-                // 1.8 players need the collision epsilon to not phase into blocks when being setback
-                // Due to simulation, this will not allow a flight bypass by sending a billion invalid movements
-                position = position.withY(position.getY() + SimpleCollisionBox.COLLISION_EPSILON);
+                    Vector3dm travel = move.travel();
+                    if (clientVel.getX() != travel.getX()) clientVel.setX(0);
+                    if (clientVel.getY() != travel.getY()) clientVel.setY(0);
+                    if (clientVel.getZ() != travel.getZ()) clientVel.setZ(0);
+                    simulateFriction(clientVel);
+                }
+            } finally {
+                player.boundingBox = oldBB;
             }
-            position = position.withZ(position.getZ() + collide.getZ());
-
-            if (clientVel.getX() != collide.getX()) clientVel.setX(0);
-            if (clientVel.getY() != collide.getY()) clientVel.setY(0);
-            if (clientVel.getZ() != collide.getZ()) clientVel.setZ(0);
-
-            simulateFriction(clientVel);
         }
-
-        player.boundingBox = oldBB; // reset back to the new bounding box
 
         if (!hasAcceptedSpawnTeleport || player.isFlying)
             clientVel = null; // if the player is flying or hasn't spawned... don't force kb

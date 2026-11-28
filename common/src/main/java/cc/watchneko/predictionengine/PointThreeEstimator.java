@@ -307,9 +307,6 @@ public class PointThreeEstimator {
     }
 
     public boolean closeEnoughToGroundToStepWithPointThree(VectorData data, double originalY) {
-        if (player.inVehicle()) return false; // No 0.03
-        if (!player.isPointThree()) return false; // No 0.03
-
         // This is intensive, only run it if we need it... compensate for stepping with 0.03
         //
         // This is technically wrong
@@ -327,19 +324,32 @@ public class PointThreeEstimator {
         // I give up.
         //
         // TODO: Part of these bugs were due to stepping BB grabbing being wrong, not 0.03 - can we simplify this?
-        if (player.clientControlledVerticalCollision && data != null && data.isZeroPointZeroThree()) {
-            return checkForGround(originalY);
-        }
+        return canTryPointThreeStep(data) && checkForGround(originalY);
+    }
 
-        return false;
+    boolean canTryPointThreeStep(VectorData data) {
+        return !player.inVehicle() && player.isPointThree() && player.clientControlledVerticalCollision
+                && data != null && data.isZeroPointZeroThree();
+    }
+
+    SimpleCollisionBox stepProbeBox(SimpleCollisionBox start) {
+        double threshold = player.getMovementThreshold();
+        return start.copy().expand(threshold, 0, threshold).offset(0, threshold, 0);
+    }
+
+    static double stepProbeDistance(double y) {
+        return 0.2 - Math.min(0, y);
     }
 
     private boolean checkForGround(double y) {
         SimpleCollisionBox playerBox = player.boundingBox;
-        double threshold = player.getMovementThreshold();
-        player.boundingBox = player.boundingBox.copy().expand(threshold, 0, threshold).offset(0, threshold, 0);
-        // 0.16 magic value -> 0.03 plus gravity, plus some additional lenience
-        double searchDistance = -0.2 + Math.min(0, y);
+        SimpleCollisionBox probe = stepProbeBox(playerBox);
+        double searchDistance = -stepProbeDistance(y);
+        if (player.movementSimulation.isUnified()) {
+            return MovementCollisionSolver.groundBelow(player, probe, -searchDistance, playerBox.minY)
+                    != MovementCollisionSolver.GroundContact.UNSUPPORTED;
+        }
+        player.boundingBox = probe;
         Vector3dm collisionResult = Collisions.collide(player, 0, searchDistance, 0);
         player.boundingBox = playerBox;
         return collisionResult.getY() != searchDistance;

@@ -2,6 +2,8 @@ package cc.watchneko.utils.data.packetentity;
 
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
+import cc.watchneko.utils.math.VanillaMath;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 
@@ -12,35 +14,57 @@ public class PacketEntityShulker extends PacketEntity {
     private float peek;
     private float previousPeek;
     private float targetPeek;
+    private BlockFace previousOpening = BlockFace.UP;
 
     public PacketEntityShulker(PlayerData player, UUID uuid, EntityType type, double x, double y, double z) {
         super(player, uuid, type, x, y, z);
     }
 
     public void setPeek(byte amount) {
-        targetPeek = Math.max(0, Math.min(100, amount)) / 100f;
+        targetPeek = amount * 0.01F;
     }
 
     public void tickPeek() {
         previousPeek = peek;
-        peek = peek < targetPeek ? Math.min(targetPeek, peek + 0.05f) : Math.max(targetPeek, peek - 0.05f);
+        previousOpening = facing.getOppositeFace();
+        peek = nextPeek();
     }
 
-    public boolean appendMovementBoxes(java.util.List<SimpleCollisionBox> boxes) {
-        int beginning = boxes.size();
-        if (!super.appendMovementBoxes(boxes)) return false;
+    private float nextPeek() {
+        if (peek == targetPeek) return peek;
+        return peek > targetPeek ? Math.min(1.0F, Math.max(targetPeek, peek - 0.05F))
+                : Math.max(0.0F, Math.min(targetPeek, peek + 0.05F));
+    }
+
+    public PeekStep peekStep() {
         BlockFace opening = facing.getOppositeFace();
-        for (int i = beginning, end = boxes.size(); i < end; i++) {
-            SimpleCollisionBox closed = boxes.get(i);
-            boxes.set(i, expandPeek(closed, opening, peek));
-            if (previousPeek != peek) boxes.add(expandPeek(closed, opening, previousPeek));
-        }
-        return true;
+        float current = physicalPeek(peek);
+        float previous = previousOpening == opening ? physicalPeek(previousPeek) : current;
+        return new PeekStep(opening, previous, current, physicalPeek(nextPeek()), (float) getAttributeValue(Attributes.SCALE));
     }
 
-    private SimpleCollisionBox expandPeek(SimpleCollisionBox box, BlockFace direction, float value) {
-        double extension = (0.5 - Math.sin((0.5 + value) * Math.PI) * 0.5) * (box.maxX - box.minX);
-        return box.copy().expandToCoordinate(direction.getModX() * extension, direction.getModY() * extension,
-                direction.getModZ() * extension);
+    private static float physicalPeek(float amount) {
+        return 0.5F - VanillaMath.sin((0.5F + amount) * (float) Math.PI) * 0.5F;
+    }
+
+    public record PeekStep(BlockFace opening, float previous, float current, float next, float scale) {
+        public SimpleCollisionBox closedBox(SimpleCollisionBox reachBox) {
+            // Reach uses a two-block shulker height. The movement shape starts as a cube.
+            double closedScale = Math.min(3.0F, scale);
+            double trim = (scale - closedScale) / 2;
+            SimpleCollisionBox box = reachBox.copy().expand(-trim, 0, -trim);
+            box.maxY -= 2.0 * scale - closedScale;
+            return box;
+        }
+
+        public SimpleCollisionBox expand(SimpleCollisionBox box, double progress) {
+            double distance = progress * Math.min(3.0F, scale);
+            return box.copy().expandToCoordinate(opening.getModX() * distance, opening.getModY() * distance,
+                    opening.getModZ() * distance);
+        }
+
+        public double growth(float from, float to) {
+            return (to - from) * Math.min(3.0F, scale);
+        }
     }
 }

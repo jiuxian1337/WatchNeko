@@ -1,5 +1,6 @@
 package cc.watchneko.predictionengine;
 
+import cc.watchneko.predictionengine.MovementEntityCollisions.Collider;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -50,22 +51,26 @@ class MovementCollisionSolverTest {
         var two = new SimpleCollisionBox(2, 0, 1, 3, 1, 2);
         var outside = new SimpleCollisionBox(5, 0, 5, 6, 1, 6);
 
-        var worlds = MovementEntityCollisions.add(List.of(List.of()), List.of(one, one.copy(), two, outside), sweep);
+        var worlds = MovementEntityCollisions.add(List.of(List.of()),
+                List.of(new Collider(one), new Collider(one.copy()), new Collider(two), new Collider(outside)),
+                sweep, Double.POSITIVE_INFINITY, false);
         assertEquals(3, worlds.size());
         assertEquals(0, worlds.get(0).size());
-        assertSame(one, worlds.get(1).get(0));
-        assertSame(two, worlds.get(2).get(0));
+        assertSame(one, worlds.get(1).get(0).box());
+        assertSame(two, worlds.get(2).get(0).box());
     }
 
     @Test
     void entityPositionCombinationsAreBoundedAtSixteen() {
         var sweep = new SimpleCollisionBox(0, 0, 0, 4, 2, 4);
-        var positions = List.of(new SimpleCollisionBox(1, 0, 1, 2, 1, 2),
-                new SimpleCollisionBox(2, 0, 1, 3, 1, 2));
-        List<List<SimpleCollisionBox>> worlds = List.of(List.of());
-        for (int entity = 0; entity < 4; entity++) worlds = MovementEntityCollisions.add(worlds, positions, sweep);
+        var positions = List.of(new Collider(new SimpleCollisionBox(1, 0, 1, 2, 1, 2)),
+                new Collider(new SimpleCollisionBox(2, 0, 1, 3, 1, 2)));
+        List<List<Collider>> worlds = List.of(List.of());
+        for (int entity = 0; entity < 4; entity++) {
+            worlds = MovementEntityCollisions.add(worlds, positions, sweep, Double.POSITIVE_INFINITY, false);
+        }
         assertEquals(16, worlds.size());
         assertEquals(4, worlds.get(0).size());
-        assertNull(MovementEntityCollisions.add(worlds, positions, sweep));
+        assertNull(MovementEntityCollisions.add(worlds, positions, sweep, Double.POSITIVE_INFINITY, false));
     }
 }

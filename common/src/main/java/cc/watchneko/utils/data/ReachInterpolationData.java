@@ -27,8 +27,13 @@ import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.util.Vector3d;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 // You may not copy the check unless you are licensed under GPL
 public class ReachInterpolationData {
+    private static final int MAX_MOVEMENT_POSITIONS = 16;
     private final SimpleCollisionBox targetLocation;
     private final PlayerData player;
     private final PacketEntity entity;
@@ -38,9 +43,10 @@ public class ReachInterpolationData {
     private int interpolationSteps = 1;
     private boolean expandNonRelative = false;
     private int cancelledLerpInterpolationStepsLowBound = Integer.MAX_VALUE;
+    private Set<Vector3d> movementStarts;
 
     public ReachInterpolationData(PlayerData player, SimpleCollisionBox startingLocation, TrackedPosition position, PacketEntity entity) {
-        final boolean isPointNine = !player.inVehicle() && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9);
+        final boolean legacyClient = player.getClientVersion().isOlderThan(ClientVersion.V_1_9);
 
         this.startingLocation = startingLocation;
         final Vector3d pos = position.getPos();
@@ -50,7 +56,7 @@ public class ReachInterpolationData {
 
         // 1.9 -> 1.8 precision loss in packets
         // (ViaVersion is doing some stuff that makes this code difficult)
-        if (!isPointNine && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
+        if (legacyClient && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
             targetLocation.expand(0.03125);
         }
 
@@ -66,7 +72,7 @@ public class ReachInterpolationData {
             interpolationSteps = 1;
         }
 
-        if (isPointNine) interpolationStepsHighBound = getInterpolationSteps();
+        if (!legacyClient && !player.inVehicle()) interpolationStepsHighBound = getInterpolationSteps();
     }
 
     // While riding entities, there is no interpolation.
@@ -200,19 +206,68 @@ public class ReachInterpolationData {
         return minimumInterpLocation;
     }
 
-    public boolean appendMovementBoxes(java.util.List<SimpleCollisionBox> boxes) {
-        int low = Math.min(interpolationStepsLowBound, cancelledLerpInterpolationStepsLowBound);
-        if (expandNonRelative || !point(targetLocation) || (low < interpolationSteps && !point(startingLocation))) return false;
-        for (int step = low; step <= interpolationStepsHighBound; step++) {
-            double fraction = (double) step / interpolationSteps;
-            double x = startingLocation.minX + (targetLocation.minX - startingLocation.minX) * fraction;
-            double y = startingLocation.minY + (targetLocation.minY - startingLocation.minY) * fraction;
-            double z = startingLocation.minZ + (targetLocation.minZ - startingLocation.minZ) * fraction;
-            var box = new SimpleCollisionBox(x, y, z, x, y, z);
-            GetBoundingBox.expandBoundingBoxByEntityDimensions(box, player, entity);
-            boxes.add(box);
+    public void retainMovementStarts(ReachInterpolationData previous) {
+        if (point(startingLocation) || !point(targetLocation)) {
+            return;
+        }
+        Set<Vector3d> starts = new LinkedHashSet<>();
+        if (previous.appendMovementPositions(starts)) movementStarts = starts;
+    }
+
+    public boolean appendMovementBoxes(List<SimpleCollisionBox> boxes) {
+        if (expandNonRelative || !point(targetLocation)) return false;
+        if (movementLowBound() == interpolationSteps
+                || point(startingLocation) && startingLocation.minX == targetLocation.minX
+                && startingLocation.minY == targetLocation.minY && startingLocation.minZ == targetLocation.minZ) {
+            boxes.add(toMovementBox(position(targetLocation)));
+            return true;
+        }
+        Set<Vector3d> positions = new LinkedHashSet<>();
+        if (!appendMovementPositions(positions)) return false;
+        for (Vector3d position : positions) boxes.add(toMovementBox(position));
+        return true;
+    }
+
+    private boolean appendMovementPositions(Set<Vector3d> positions) {
+        int low = movementLowBound();
+        if (expandNonRelative || !point(targetLocation)) return false;
+        if (low == interpolationSteps) {
+            positions.add(position(targetLocation));
+            return true;
+        }
+
+        Iterable<Vector3d> starts = movementStarts;
+        if (starts == null) {
+            if (!point(startingLocation)) return false;
+            starts = List.of(position(startingLocation));
+        }
+        Vector3d target = position(targetLocation);
+        for (Vector3d start : starts) {
+            for (int step = low; step <= interpolationStepsHighBound; step++) {
+                double fraction = (double) step / interpolationSteps;
+                Vector3d candidate = step == interpolationSteps ? target : new Vector3d(
+                        start.x + (target.x - start.x) * fraction,
+                        start.y + (target.y - start.y) * fraction,
+                        start.z + (target.z - start.z) * fraction);
+                positions.add(candidate);
+                if (positions.size() > MAX_MOVEMENT_POSITIONS) return false;
+            }
         }
         return true;
+    }
+
+    private int movementLowBound() {
+        return Math.min(interpolationStepsLowBound, cancelledLerpInterpolationStepsLowBound);
+    }
+
+    private static Vector3d position(SimpleCollisionBox box) {
+        return new Vector3d(box.minX, box.minY, box.minZ);
+    }
+
+    private SimpleCollisionBox toMovementBox(Vector3d position) {
+        var box = new SimpleCollisionBox(position.x, position.y, position.z, position.x, position.y, position.z);
+        GetBoundingBox.expandBoundingBoxByEntityDimensions(box, player, entity);
+        return box;
     }
 
     private static boolean point(SimpleCollisionBox box) {
@@ -222,6 +277,7 @@ public class ReachInterpolationData {
     public void updatePossibleStartingLocation(SimpleCollisionBox possibleLocationCombined) {
         //WatchNekoBukkitLoaderPlugin.staticGetLogger().info(ChatColor.BLUE + "Updated new starting location as second trans hasn't arrived " + startingLocation);
         this.startingLocation = combineCollisionBox(startingLocation, possibleLocationCombined);
+        movementStarts = null;
         //WatchNekoLoaderPlugin.staticGetLogger().info(ChatColor.BLUE + "Finished updating new starting location as second trans hasn't arrived " + startingLocation);
     }
 

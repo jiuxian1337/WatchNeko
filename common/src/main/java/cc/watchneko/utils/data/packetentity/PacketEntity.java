@@ -143,6 +143,10 @@ public class PacketEntity extends TypedPacketEntity {
         }
         this.oldPacketLocation = newPacketLocation;
         this.newPacketLocation = new ReachInterpolationData(player, oldPacketLocation.getPossibleLocationCombined(), trackedServerPosition, this);
+        if (player.movementSimulation.isUnified() && (isBoat || isHappyGhast || this instanceof PacketEntityShulker
+                || player.getVehicle() != null && player.getVehicle().isBoat && isPushable())) {
+            newPacketLocation.retainMovementStarts(oldPacketLocation);
+        }
 
         // TODO make config option to rewrite Rots to PosRots instead of expanding to handle this false
         // https://bugs.mojang.com/browse/MC-255263

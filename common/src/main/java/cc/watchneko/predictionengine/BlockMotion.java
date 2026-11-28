@@ -132,6 +132,13 @@ public final class BlockMotion {
         return !animations.isEmpty();
     }
 
+    boolean mayPush(SimpleCollisionBox body) {
+        for (Animation animation : animations.values()) {
+            if (animation.pushDistance(body) > 0) return true;
+        }
+        return false;
+    }
+
     public void collect(SimpleCollisionBox sweep, List<SimpleCollisionBox> into) {
         for (Animation animation : animations.values()) {
             for (SimpleCollisionBox part : animation.shape) {

@@ -2,6 +2,7 @@ package cc.watchneko.predictionengine.predictions;
 
 import cc.watchneko.checks.impl.movement.NoSlowC;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.predictionengine.SneakingEstimator;
 import cc.watchneko.predictionengine.movementtick.MovementTickerPlayer;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
@@ -172,14 +173,14 @@ public class PredictionEngine {
 
         player.skippedTickInActualMovement = false;
         NoSlowC.Prediction dualPrediction = player.checkManager.getPostPredictionCheck(NoSlowC.class).beginPrediction();
-        boolean movingBlocks = player.movementSimulation.isUnified() && player.compensatedWorld.blockMotion.isActive();
+        boolean externalPush = player.movementSimulation.isUnified() && MovementCollisionSolver.hasExternalPush(player);
 
         for (int index = 0; index < possibleVelocities.size(); index++) {
             VectorData clientVelAfterInput = possibleVelocities.get(index);
             Vector3dm primaryPushMovement = handleStartingVelocityUncertainty(player, clientVelAfterInput, player.actualMovement);
 
-            // A moving block may displace the player beyond the candidate's travel bounds.
-            if (!movingBlocks && !clientVelAfterInput.isKnockback() && !clientVelAfterInput.isExplosion()) {
+            // An external push may displace the player beyond the candidate's travel bounds.
+            if (!externalPush && !clientVelAfterInput.isKnockback() && !clientVelAfterInput.isExplosion()) {
                 var movementBounds = new SimpleCollisionBox(0, Math.min(0, primaryPushMovement.getY()), 0,
                         primaryPushMovement.getX(), Math.max(0.6, primaryPushMovement.getY()), primaryPushMovement.getZ()).sort();
                 if (VectorUtils.cutBoxToVector(player.actualMovement, movementBounds).distanceSquared(player.actualMovement) > bestInput) {
@@ -924,9 +925,6 @@ public class PredictionEngine {
         // Oh well, I guess this could allow some Jesus bypasses next to a wall that has multiple blocks
         // But it's faster to swim anyways on 1.13+, and faster to just go on land in 1.12-
         //
-        // Oh, also don't forget that the player can swim hop when colliding with boats (and shulkers)
-        // We therefore check the hard lerping entity variable
-        //
         // Don't play with poses issues. just assume full bounding box
         // Except on vehicles which don't have poses, thankfully.
         //
@@ -945,7 +943,12 @@ public class PredictionEngine {
         SimpleCollisionBox newBox = player.inVehicle() ? GetBoundingBox.getCollisionBoxForPlayer(player, player.x, player.y, player.z) :
                 GetBoundingBox.getBoundingBoxFromPosAndSize(player, player.x, player.y, player.z, 0.6f, 1.8f);
 
-        return player.uncertaintyHandler.lastHardCollidingLerpingEntity.hasOccurredSince(3) || !Collisions.isEmpty(player, newBox.expand(player.clientVelocity.getX(), -1 * pointThreeToGround, player.clientVelocity.getZ()).expand(0.5, 0.03, 0.5));
+        SimpleCollisionBox sweep = newBox.copy().expand(player.clientVelocity.getX(), -pointThreeToGround, player.clientVelocity.getZ())
+                .expand(0.5, 0.03, 0.5);
+        if (!Collisions.isEmpty(player, sweep)) return true;
+        return player.movementSimulation.isUnified()
+                ? MovementCollisionSolver.mayIntersectEntity(player, sweep, newBox.minY)
+                : player.uncertaintyHandler.lastHardCollidingLerpingEntity.hasOccurredSince(3);
     }
 
     // This is just the vanilla equation, which accepts invalid inputs greater than 1

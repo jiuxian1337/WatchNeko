@@ -9,6 +9,8 @@ import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import java.util.UUID;
 
 public class PacketEntityHappyGhast extends PacketEntityTrackXRot {
+    public boolean staysStill;
+
 
     public PacketEntityHappyGhast(PlayerData player, UUID uuid, EntityType type, double x, double y, double z, float xRot) {
         super(player, uuid, type, x, y, z, xRot);

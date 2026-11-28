@@ -310,6 +310,13 @@ public class CompensatedEntities {
             }
         }
 
+        if (entity instanceof PacketEntityHappyGhast ghast) {
+            ServerVersion version = PacketEvents.getAPI().getServerManager().getVersion();
+            // AgeableMob adds its age lock before the happy ghast's fields in 26.1.
+            var staysStill = WatchableIndexUtil.getIndex(watchableObjects, version.isNewerThanOrEquals(ServerVersion.V_26_1) ? 19 : 18);
+            if (staysStill != null && staysStill.getValue() instanceof Boolean value) ghast.staysStill = value;
+        }
+
         if (entity instanceof PacketEntitySizeable sizeable) {
             int id;
             if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_8_8)) {
@@ -359,10 +366,12 @@ public class CompensatedEntities {
                 shulker.facing = BlockFace.valueOf(shulkerAttached.getValue().toString().toUpperCase());
             }
 
-            EntityData<?> height = WatchableIndexUtil.getIndex(watchableObjects, id + 2);
-            if (height != null) {
-                shulker.setPeek((byte) height.getValue());
-                if ((byte) height.getValue() == 0) {
+            // Modern shulkers derive the attached block position from their entity position.
+            ServerVersion version = PacketEvents.getAPI().getServerManager().getVersion();
+            EntityData<?> height = WatchableIndexUtil.getIndex(watchableObjects, id + (version.isNewerThanOrEquals(ServerVersion.V_1_17) ? 1 : 2));
+            if (height != null && height.getValue() instanceof Byte peek) {
+                shulker.setPeek(peek);
+                if (peek == 0) {
                     ShulkerData data = new ShulkerData(shulker, player.lastTransactionSent.get(), true);
                     player.compensatedWorld.openShulkerBoxes.remove(data);
                     player.compensatedWorld.openShulkerBoxes.add(data);
