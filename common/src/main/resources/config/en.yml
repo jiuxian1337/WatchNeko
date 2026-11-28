@@ -410,7 +410,7 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# Experimental ordered combat swing windows. Requires experimental-checks.
+# Experimental ordered attack intervals against valid targets. Requires experimental-checks.
 AutoclickerB:
     enabled: false
     window-size: 24

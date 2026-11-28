@@ -8,6 +8,7 @@ import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.math.VectorUtils;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
+import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import lombok.experimental.UtilityClass;
 
@@ -166,12 +167,14 @@ public class ReachUtils {
         if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8))
             targetBox.expand(0.1);
 
-        double lowest = Double.MAX_VALUE;
-
         if (giveMovementThresholdLenience) targetBox.expand(player.getMovementThreshold());
-        final double[] possibleEyeHeights = player.getPossibleEyeHeights();
+        return getMinReachToBox(new Vector3d(player.x, player.y, player.z), player.getPossibleEyeHeights(), targetBox);
+    }
+
+    public static double getMinReachToBox(Vector3d position, double[] possibleEyeHeights, SimpleCollisionBox targetBox) {
+        double lowest = Double.MAX_VALUE;
         for (double eyes : possibleEyeHeights) {
-            Vector3dm from = new Vector3dm(player.x, player.y + eyes, player.z);
+            Vector3dm from = new Vector3dm(position.getX(), position.getY() + eyes, position.getZ());
             Vector3dm closestPoint = VectorUtils.cutBoxToVector(from, targetBox);
             lowest = Math.min(lowest, closestPoint.distance(from));
         }

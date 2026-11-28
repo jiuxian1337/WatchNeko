@@ -175,6 +175,7 @@ Punishments:
     InputTiming:
         remove-violations-after: 300
         checks:
+            - "AutoclickerB"
             - "AutoclickerC"
             - "AutoclickerD"
             - "AutoclickerE"
@@ -223,6 +224,14 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "AimZ"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
+    AimExperimental:
+        remove-violations-after: 300
+        checks:
+            - "AimD"
+            - "AimJ"
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
@@ -309,6 +318,7 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "Autoclicker"
+            - "!AutoclickerB"
             - "!AutoclickerC"
             - "!AutoclickerD"
             - "!AutoclickerE"

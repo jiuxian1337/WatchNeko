@@ -1,6 +1,8 @@
 package cc.watchneko.checks.impl.autoclicker;
 
 final class ClickIntervals {
+    private static final double CLIENT_TICK_MILLIS = 50;
+    private static final double TICK_JITTER_MILLIS = 4;
     private final double[] milliseconds;
     private final double minimumGap;
     private final double maximumGap;
@@ -39,5 +41,15 @@ final class ClickIntervals {
     static double deviation(double sum, double squares, int count) {
         double mean = sum / count;
         return Math.sqrt(Math.max(0, squares / count - mean * mean));
+    }
+
+    static boolean followsClientTicks(double[] intervals) {
+        for (double interval : intervals) {
+            double ticks = Math.rint(interval / CLIENT_TICK_MILLIS);
+            if (ticks < 1 || Math.abs(interval - ticks * CLIENT_TICK_MILLIS) > TICK_JITTER_MILLIS) {
+                return false;
+            }
+        }
+        return true;
     }
 }

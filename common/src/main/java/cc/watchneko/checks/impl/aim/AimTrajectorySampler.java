@@ -1,8 +1,11 @@
 package cc.watchneko.checks.impl.aim;
 
 import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.checks.Check;
+import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.ProjectionFailure;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Reports;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.TargetAngles;
+import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.TargetProjection;
 import cc.watchneko.checks.impl.aim.processor.AimProcessor;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
@@ -45,6 +48,8 @@ public final class AimTrajectorySampler {
     private Settings brakeSettings;
     private boolean checkPeriod;
     private boolean checkBraking;
+    private String lastPeriodStatus;
+    private String lastBrakingStatus;
 
     public AimTrajectorySampler(PlayerData player, AimY periodicity, AimZ braking) {
         this.player = player;
@@ -65,10 +70,15 @@ public final class AimTrajectorySampler {
         boolean interaction = event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY;
         if (!movement && !interaction) return;
 
-        AttackAnchor attack = tracker.finishAttack(!interaction || event.isCancelled());
+        AttackAnchor attack = tracker.takePendingAttack();
         if (!prepare()) return;
         if (interaction) {
-            if (attack != null) acceptAttack(attack.entityId());
+            if (attack == null) return;
+            if (event.isCancelled()) {
+                if (target != null && attack.entityId() == targetId) tracker.recordCancelledAttack();
+            } else {
+                acceptAttack(attack.entityId());
+            }
             return;
         }
 
@@ -87,8 +97,9 @@ public final class AimTrajectorySampler {
         double eyeHeight = player.getEyeHeight();
         if (Double.isFinite(lastEyeHeight) && eyeHeight != lastEyeHeight) tracker.endSegment();
         lastEyeHeight = eyeHeight;
-        float yaw = player.getYaw();
-        float pitch = player.getPitch();
+        // The movement packet handler stores yaw in xRot and pitch in yRot.
+        float yaw = player.xRot;
+        float pitch = player.yRot;
         if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
             onUncertainTick();
             return;
@@ -104,20 +115,21 @@ public final class AimTrajectorySampler {
     private boolean prepare() {
         Settings currentPeriod = periodicity.settings();
         Settings currentBrake = braking.settings();
-        boolean usePeriod = currentPeriod.enabled() && periodicity.isEnabled() && !periodicity.isExemptPermission();
-        boolean useBrake = currentBrake.enabled() && braking.isEnabled() && !braking.isExemptPermission();
-        if ((!usePeriod && !useBrake) || player.disableGrim || !player.isExperimentalChecks()
-                || player.getClientVersion() != ClientVersion.V_1_8
-                || PacketEvents.getAPI().getServerManager().getVersion().toClientVersion() != ClientVersion.V_1_8
-                || player.gamemode != GameMode.SURVIVAL && player.gamemode != GameMode.ADVENTURE
-                || player.inVehicle() || player.isFlying || player.isInBed || player.compensatedEntities.self.isDead
-                || player.getSetbackTeleportUtil().shouldBlockMovement()) {
+        String periodBlock = checkBlock(currentPeriod, periodicity);
+        String brakeBlock = checkBlock(currentBrake, braking);
+        boolean usePeriod = periodBlock == null;
+        boolean useBrake = brakeBlock == null;
+        if (!usePeriod && !useBrake) {
             deactivate();
+            reportStatus(currentPeriod, currentBrake, periodBlock, brakeBlock);
             return false;
         }
-        UUID currentWorld = player.getWorldUID();
+        String samplingBlock = samplingBlock();
+        UUID currentWorld = samplingBlock == null ? player.getWorldUID() : null;
         if (currentWorld == null) {
             deactivate();
+            String status = samplingBlock == null ? "world-unavailable" : samplingBlock;
+            reportStatus(currentPeriod, currentBrake, usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
             return false;
         }
 
@@ -135,7 +147,40 @@ public final class AimTrajectorySampler {
         world = currentWorld;
         lastTeleport = player.lastServerTeleport;
         lastRespawnTick = respawnTick;
+        String status = target == null ? "awaiting-player-attack" : "sampling";
+        reportStatus(currentPeriod, currentBrake, usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
         return !teleport;
+    }
+
+    private static String checkBlock(Settings settings, Check check) {
+        if (!settings.enabled()) return "disabled-in-config";
+        if (!check.isEnabled()) return "missing-punishment-group";
+        return check.isExemptPermission() ? "exempt-permission" : null;
+    }
+
+    private String samplingBlock() {
+        if (player.disableGrim) return "anticheat-disabled";
+        if (!player.isExperimentalChecks()) return "experimental-checks-disabled";
+        if (player.getClientVersion() != ClientVersion.V_1_8) return "unsupported-client-version";
+        if (PacketEvents.getAPI().getServerManager().getVersion().toClientVersion() != ClientVersion.V_1_8) {
+            return "unsupported-server-version";
+        }
+        if (player.gamemode != GameMode.SURVIVAL && player.gamemode != GameMode.ADVENTURE) return "game-mode";
+        if (player.inVehicle() || player.isFlying || player.isInBed || player.compensatedEntities.self.isDead) {
+            return "player-state";
+        }
+        return player.getSetbackTeleportUtil().shouldBlockMovement() ? "setback" : null;
+    }
+
+    private void reportStatus(Settings period, Settings brake, String periodStatus, String brakeStatus) {
+        lastPeriodStatus = reportStatus("AimY", period, periodStatus, lastPeriodStatus);
+        lastBrakingStatus = reportStatus("AimZ", brake, brakeStatus, lastBrakingStatus);
+    }
+
+    private String reportStatus(String check, Settings settings, String status, String previous) {
+        if (!settings.debugLog()) return null;
+        if (!status.equals(previous)) log(check, "state=" + status);
+        return status;
     }
 
     private void deactivate() {
@@ -170,8 +215,9 @@ public final class AimTrajectorySampler {
         return entity != null && entity.type == EntityTypes.PLAYER && entity.canHit() && !entity.isDead && entity.riding == null;
     }
 
-    private TargetAngles projectTarget(double eyeHeight, float yaw, float pitch) {
-        if (target.hasPendingMovement() || Math.abs(pitch) >= 89.5) return null;
+    private TargetProjection projectTarget(double eyeHeight, float yaw, float pitch) {
+        if (target.hasPendingMovement()) return ProjectionFailure.PENDING_MOVEMENT;
+        if (Math.abs(pitch) >= 89.5) return ProjectionFailure.PITCH_LIMIT;
         SimpleCollisionBox locations = target.getPossibleLocationBoxes();
         double dxMin = locations.minX - player.x;
         double dxMax = locations.maxX - player.x;
@@ -184,12 +230,12 @@ public final class AimTrajectorySampler {
         double centerX = (dxMin + dxMax) / 2;
         double centerZ = (dzMin + dzMax) / 2;
         double distance = Math.hypot(Math.hypot(centerX, centerZ), (dyMin + dyMax) / 2);
-        if (!(distance >= 1.5 && distance <= 6)) return null;
+        if (!(distance >= 1.5 && distance <= 6)) return ProjectionFailure.DISTANCE;
 
         double nearestX = Math.max(0, Math.max(dxMin, -dxMax));
         double nearestZ = Math.max(0, Math.max(dzMin, -dzMax));
         double nearest = Math.hypot(nearestX, nearestZ);
-        if (!(nearest > 0)) return null;
+        if (!(nearest > 0)) return ProjectionFailure.OVERLAPPING_TARGET;
         double farthest = Math.hypot(Math.max(Math.abs(dxMin), Math.abs(dxMax)), Math.max(Math.abs(dzMin), Math.abs(dzMax)));
         double minPitch = Math.min(viewPitch(dyMax, nearest), viewPitch(dyMax, farthest));
         double maxPitch = Math.max(viewPitch(dyMin, nearest), viewPitch(dyMin, farthest));
@@ -240,7 +286,7 @@ public final class AimTrajectorySampler {
         boolean debugBraking = checkBraking && brakeSettings.debugLog();
         boolean debugCorroboration = checkPeriod && periodSettings.debugLog();
         if (reports.braking() != null && (debugBraking || debugCorroboration)) {
-            String details = reports.braking().reason() + " " + reports.braking().verbose();
+            String details = reports.braking().debug();
             if (debugBraking) log("AimZ", details);
             if (debugCorroboration) log("AimY", "braking " + details);
         }

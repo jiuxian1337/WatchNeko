@@ -104,7 +104,7 @@ public final class AutoclickerE extends Check implements PacketCheck {
             }
             double mean = sum / window.length;
             double deviation = ClickIntervals.deviation(sum, squares, window.length);
-            if (mean > 95 || deviation > 4) {
+            if (mean > 95 || deviation > 4 || ClickIntervals.followsClientTicks(window)) {
                 matchingWindows = 0;
                 return null;
             }

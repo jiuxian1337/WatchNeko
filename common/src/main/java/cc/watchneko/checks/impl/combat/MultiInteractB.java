@@ -26,7 +26,11 @@ public class MultiInteractB extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
+        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
+            hasInteracted = false;
+            return;
+        }
+        if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
             Vector3f pos = new WrapperPlayClientInteractEntity(event).getTarget().orElse(null);
 
             if (pos == null) {
@@ -49,9 +53,6 @@ public class MultiInteractB extends Check implements PostPredictionCheck {
             hasInteracted = true;
         }
 
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
-            hasInteracted = false;
-        }
     }
 
     @Override

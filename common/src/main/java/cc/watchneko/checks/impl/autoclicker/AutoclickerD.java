@@ -104,9 +104,7 @@ public final class AutoclickerD extends Check implements PacketCheck {
         private int intervals;
         private int silent;
         private int matchingWindows;
-        private String previousPattern;
         private double sum;
-        private double squares;
 
         void tick() {
             tick++;
@@ -149,21 +147,15 @@ public final class AutoclickerD extends Check implements PacketCheck {
         private Match sample(double interval, boolean missingSwing) {
             if (missingSwing) silent++;
             sum += interval;
-            squares += interval * interval;
             if (++intervals < WINDOW_SIZE) return null;
             double mean = sum / intervals;
-            double deviation = ClickIntervals.deviation(sum, squares, intervals);
-            String pattern = null;
-            if (mean <= 120 && silent >= WINDOW_SIZE - 2) {
-                pattern = "missing-swings";
-            } else if (mean <= 105 && deviation < 4) {
-                pattern = "regular-aborts";
-            }
-            Match match = pattern == null ? null : new Match(pattern, mean, silent);
+            Match match = mean <= 120 && silent >= WINDOW_SIZE - 2 ? new Match("missing-swings", mean, silent) : null;
             clearWindow();
-            if (pattern == null || !pattern.equals(previousPattern)) matchingWindows = 0;
-            previousPattern = pattern;
-            if (match == null || ++matchingWindows < 2) return null;
+            if (match == null) {
+                matchingWindows = 0;
+                return null;
+            }
+            if (++matchingWindows < 2) return null;
             matchingWindows = 0;
             return match;
         }
@@ -172,7 +164,6 @@ public final class AutoclickerD extends Check implements PacketCheck {
             position = null;
             aborted = false;
             matchingWindows = 0;
-            previousPattern = null;
             clearWindow();
         }
 
@@ -180,7 +171,6 @@ public final class AutoclickerD extends Check implements PacketCheck {
             intervals = 0;
             silent = 0;
             sum = 0;
-            squares = 0;
         }
     }
 }

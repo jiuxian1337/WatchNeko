@@ -44,6 +44,17 @@ class AutoclickerTimingTest {
     }
 
     @Test
+    void combatCadenceSkipsAnEightCpsRhythmQuantizedToClientTicks() {
+        var cadence = new AutoclickerC.Cadence();
+        long now = 0;
+        assertNull(cadence.click(now));
+        for (int click = 0; click < 192; click++) {
+            now += nanos((click % 2 == 0 ? 100 : 150) + click % 3 - 1);
+            assertNull(cadence.click(now));
+        }
+    }
+
+    @Test
     void missingMiningSwingsAreEvaluatedAfterTheCancelTick() {
         var timing = new AutoclickerD.MiningCadence();
         var block = new Vector3i(1, 60, 1);
@@ -72,6 +83,18 @@ class AutoclickerTimingTest {
     }
 
     @Test
+    void regularMiningCancellationsWithSwingsAreNotEvidence() {
+        var timing = new AutoclickerD.MiningCadence();
+        var block = new Vector3i(1, 60, 1);
+        for (int index = 0; index <= 48; index++) {
+            assertNull(timing.start(block, 41, true, nanos(index * 100L)));
+            timing.swing();
+            timing.abort(block, 41);
+            timing.tick();
+        }
+    }
+
+    @Test
     void rightClickCountsModernFallbackOnceAndSkipsHoldCadence() {
         var fast = new AutoclickerE.RightClicks();
         var held = new AutoclickerE.RightClicks();
@@ -83,6 +106,14 @@ class AutoclickerTimingTest {
         var match = fast.click(AutoclickerE.Mode.BLOCK, nanos(96 * 75));
         assertNotNull(match);
         assertEquals(75, match.mean());
+    }
+
+    @Test
+    void rightClickCadenceSkipsASingleClientTickRhythm() {
+        var clicks = new AutoclickerE.RightClicks();
+        for (int index = 0; index <= 96; index++) {
+            assertNull(clicks.click(AutoclickerE.Mode.BLOCK, nanos(index * 50L + index % 3)));
+        }
     }
 
     private static long nanos(long millis) {

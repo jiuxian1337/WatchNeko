@@ -1,6 +1,7 @@
 package cc.watchneko.checks.impl.aim;
 
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Frame;
+import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.ProjectionFailure;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.TargetAngles;
 import cc.watchneko.utils.math.MathUtil;
 
@@ -18,7 +19,8 @@ final class AimBraking {
     }
 
     static Result evaluate(List<Frame> frames, double quantum) {
-        if (!hasStableTarget(frames)) return Result.skipped("geometry");
+        String geometryFailure = targetGeometryFailure(frames);
+        if (geometryFailure != null) return Result.skipped(geometryFailure);
         if (frames.get(0).target().couldHit() || !frames.get(frames.size() - 1).target().canReach()) {
             return Result.skipped("target-transition");
         }
@@ -92,23 +94,27 @@ final class AimBraking {
                 matched ? "match" : "model");
     }
 
-    private static boolean hasStableTarget(List<Frame> frames) {
+    private static String targetGeometryFailure(List<Frame> frames) {
         TargetAngles first = frames.get(0).target();
-        if (first == null) return false;
+        if (first == null) return missingProjection(frames.get(0));
         double minYaw = Double.POSITIVE_INFINITY;
         double maxYaw = Double.NEGATIVE_INFINITY;
         double minPitch = Double.POSITIVE_INFINITY;
         double maxPitch = Double.NEGATIVE_INFINITY;
         for (Frame frame : frames) {
             TargetAngles target = frame.target();
-            if (target == null) return false;
+            if (target == null) return missingProjection(frame);
             double delta = MathUtil.getAngleDifference(target.yaw(), first.yaw());
             minYaw = Math.min(minYaw, delta + target.minYawOffset());
             maxYaw = Math.max(maxYaw, delta + target.maxYawOffset());
             minPitch = Math.min(minPitch, target.minPitch());
             maxPitch = Math.max(maxPitch, target.maxPitch());
         }
-        return maxYaw - minYaw <= 3 && maxPitch - minPitch <= 2;
+        return maxYaw - minYaw <= 3 && maxPitch - minPitch <= 2 ? null : "geometry-spread";
+    }
+
+    private static String missingProjection(Frame frame) {
+        return frame.projection() instanceof ProjectionFailure failure ? "geometry-" + failure : "geometry-unavailable";
     }
 
     private static int lastMovement(double[] moves, double tolerance) {

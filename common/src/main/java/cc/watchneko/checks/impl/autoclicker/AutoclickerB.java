@@ -5,19 +5,15 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
-import com.github.retrooper.packetevents.protocol.player.DiggingAction;
-import com.github.retrooper.packetevents.protocol.player.InteractionHand;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAnimation;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
+import com.github.retrooper.packetevents.protocol.player.GameMode;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat swing intervals", experimental = true, setback = -1)
+@CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat attack intervals", experimental = true, setback = -1)
 public final class AutoclickerB extends Check implements PacketCheck {
     private static final long TELEPORT_GRACE_MS = 500;
     private static final long MIN_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
@@ -53,7 +49,8 @@ public final class AutoclickerB extends Check implements PacketCheck {
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         Settings current = settings;
-        if (!current.enabled || !isEnabled() || !player.isExperimentalChecks() || player.disableGrim || isExemptPermission()) {
+        if (!current.enabled || !isDetectionEnabled()
+                || player.inVehicle() || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.CREATIVE) {
             endCombat();
             return;
         }
@@ -67,20 +64,16 @@ public final class AutoclickerB extends Check implements PacketCheck {
             endCombat();
         }
 
-        PacketTypeCommon type = event.getPacketType();
-        if (type == PacketType.Play.Client.PLAYER_DIGGING) {
-            DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
-            if (action == DiggingAction.START_DIGGING || action == DiggingAction.FINISHED_DIGGING
-                    || action == DiggingAction.CANCELLED_DIGGING) {
-                endCombat();
-            }
-            return;
-        }
-        if (type != PacketType.Play.Client.INTERACT_ENTITY && type != PacketType.Play.Client.ANIMATION) {
-            return;
-        }
+        int targetId = CombatPackets.attackTarget(event);
+        if (targetId < 0) return;
         if (event.isCancelled() || !player.isTickingReliablyFor(3)
                 || System.currentTimeMillis() - teleportTime < TELEPORT_GRACE_MS) {
+            endCombat();
+            return;
+        }
+
+        PacketEntity target = player.compensatedEntities.getEntity(targetId);
+        if (target == null || !target.canHit() || target.isDead) {
             endCombat();
             return;
         }
@@ -89,20 +82,8 @@ public final class AutoclickerB extends Check implements PacketCheck {
         if (inCombat && now - lastAttack > current.combatWindowNanos) {
             endCombat();
         }
-        if (type == PacketType.Play.Client.INTERACT_ENTITY) {
-            if (new WrapperPlayClientInteractEntity(event).getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-                inCombat = true;
-                lastAttack = now;
-            }
-            return;
-        }
-        if (!inCombat) {
-            return;
-        }
-        if (new WrapperPlayClientAnimation(event).getHand() != InteractionHand.MAIN_HAND) {
-            windows.reset();
-            return;
-        }
+        inCombat = true;
+        lastAttack = now;
 
         Match match = windows.add(now);
         if (match != null) {

@@ -60,7 +60,7 @@ public final class AutoclickerC extends Check implements PacketCheck {
         int targetId = CombatPackets.attackTarget(event);
         if (targetId >= 0) {
             PacketEntity target = player.compensatedEntities.getEntity(targetId);
-            if (target == null || !target.canHit()) {
+            if (target == null || !target.canHit() || target.isDead) {
                 endCombat();
                 return;
             }
@@ -123,6 +123,7 @@ public final class AutoclickerC extends Check implements PacketCheck {
         }
 
         private static Match evaluate(double[] window) {
+            if (ClickIntervals.followsClientTicks(window)) return null;
             int differenceCount = window.length - 1;
             double total = window[0];
             double maximum = window[0];

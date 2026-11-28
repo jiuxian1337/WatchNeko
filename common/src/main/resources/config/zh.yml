@@ -415,7 +415,7 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# 实验性战斗挥手顺序检查，需开启 experimental-checks。
+# 实验性有效目标攻击间隔检查，需开启 experimental-checks。
 AutoclickerB:
     enabled: false
     window-size: 24

@@ -2,6 +2,7 @@ package cc.watchneko.checks.impl.aim;
 
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Frame;
+import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.ProjectionFailure;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Reports;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.TargetAngles;
 import cc.watchneko.utils.anticheat.update.AttackAnchor;
@@ -50,12 +51,23 @@ class AimTrajectoryTest {
         var frames = periodFrames(0.19, false);
         for (int i = 0; i < frames.size(); i++) {
             Frame frame = frames.get(i);
-            TargetAngles target = i % 2 == 0 ? new TargetAngles(TARGET_YAW, 0, 0, -1, 1, true, true) : null;
-            frames.set(i, new Frame(frame.tick(), frame.yaw(), frame.pitch(), target, QUANTUM));
+            if (i % 2 == 0) {
+                frames.set(i, new Frame(frame.tick(), frame.yaw(), frame.pitch(), ProjectionFailure.PENDING_MOVEMENT, QUANTUM));
+            }
         }
         var result = AimPeriodicity.evaluate(frames, QUANTUM);
         assertFalse(result.matched());
         assertEquals("coverage", result.reason());
+        assertEquals(95, result.rejected().missingTarget());
+        assertEquals(Map.of(ProjectionFailure.PENDING_MOVEMENT, 48), result.rejected().projectionDrops());
+        assertFalse(result.verbose().contains("NaN"));
+
+        var widePitch = new TargetAngles(TARGET_YAW, 0, 0, -1, 1, true, true);
+        frames.replaceAll(frame -> new Frame(frame.tick(), frame.yaw(), frame.pitch(), widePitch, QUANTUM));
+        var unstable = AimPeriodicity.evaluate(frames, QUANTUM);
+        assertEquals("coverage", unstable.reason());
+        assertEquals(0, unstable.rejected().missingTarget());
+        assertTrue(unstable.rejected().targetPitch() > 0);
     }
 
     @Test
@@ -96,16 +108,16 @@ class AimTrajectoryTest {
     }
 
     @Test
-    void onlyAcceptsAnUncancelledAttackAnchorOnce() {
+    void onlyTakesAnObservedAttackAnchorOnce() {
         var rotations = new RotationSequence();
         var tracker = new AimTrajectoryTracker();
         rotations.addListener(tracker);
         rotations.onAttackObserved(12);
-        assertNull(tracker.finishAttack(true));
-        assertNull(tracker.finishAttack(false));
+        assertEquals(new AttackAnchor(0, 12), tracker.takePendingAttack());
+        assertNull(tracker.takePendingAttack());
         assertFalse(tracker.hasTargetForNextTick());
         rotations.onAttackObserved(13);
-        assertEquals(new AttackAnchor(0, 13), tracker.finishAttack(false));
+        assertEquals(new AttackAnchor(0, 13), tracker.takePendingAttack());
         tracker.recordAttack();
         assertTrue(tracker.hasTargetForNextTick());
         for (int i = 0; i < 60; i++) {
@@ -125,7 +137,7 @@ class AimTrajectoryTest {
         assertTrue(second.period().matched());
         assertNull(second.flagPeriod());
         var firstTurn = replay.turn(SMALL_TURN, 3, false);
-        assertTrue(firstTurn.braking().matched());
+        assertTrue(firstTurn.braking().result().matched());
         assertNull(firstTurn.flagPeriod());
         var secondTurn = replay.turn(LARGE_TURN, 0, false);
         assertNotNull(secondTurn.flagPeriod());
@@ -137,9 +149,12 @@ class AimTrajectoryTest {
     void requiresAnAttackInTheTurnWindowAndDiscardsAnInterruptedTurn() {
         var replay = new Replay(false, true);
         var noAttack = replay.turn(SMALL_TURN, -2, false);
-        assertEquals("attack-window", noAttack.braking().reason());
+        assertEquals("attack-window", noAttack.braking().result().reason());
+        assertTrue(noAttack.braking().debug().contains("last-accepted-offset=-2"));
+        assertFalse(noAttack.braking().debug().contains("NaN"));
         assertNull(replay.turn(SMALL_TURN, 0, true).braking());
-        assertTrue(replay.turn(SMALL_TURN, 3, false).braking().matched());
+        assertTrue(replay.turn(SMALL_TURN, -1, false).braking().result().matched());
+        assertTrue(replay.turn(SMALL_TURN, 3, false).braking().result().matched());
     }
 
     @Test
@@ -158,7 +173,7 @@ class AimTrajectoryTest {
         var replay = new Replay(false, true);
         for (int i = 0; i < 8; i++) {
             var report = replay.turn(SMALL_TURN, 0, false);
-            assertTrue(report.braking().matched());
+            assertTrue(report.braking().result().matched());
             assertNull(report.flagBraking());
         }
         assertNotNull(replay.turn(LARGE_TURN, 0, false).flagBraking());

@@ -16,6 +16,8 @@ final class AimTrajectoryTracker implements AttackSignalListener {
     private static final int TARGET_TTL = 60;
     private static final long EVIDENCE_AGE = TimeUnit.SECONDS.toNanos(90);
     private static final int TURN_HISTORY = 8;
+    private static final int ATTACK_TICKS_BEFORE_END = 1;
+    private static final int ATTACK_TICKS_AFTER_END = 3;
 
     private final Frame[] history = new Frame[AimPeriodicity.WINDOW_TICKS];
     private final Deque<Long> recentAttacks = new ArrayDeque<>();
@@ -29,6 +31,7 @@ final class AimTrajectoryTracker implements AttackSignalListener {
     private int periodFrameCount;
     private long tick;
     private long lastAttack = -1;
+    private long lastCancelledAttack = -1;
     private long turnStart = -1;
     private long lastMovingTick;
     private double turnQuantum;
@@ -39,15 +42,19 @@ final class AimTrajectoryTracker implements AttackSignalListener {
         pendingAttack = anchor;
     }
 
-    AttackAnchor finishAttack(boolean cancelled) {
+    AttackAnchor takePendingAttack() {
         AttackAnchor attack = pendingAttack;
         pendingAttack = null;
-        return cancelled ? null : attack;
+        return attack;
     }
 
     void recordAttack() {
         lastAttack = tick;
         if (recentAttacks.isEmpty() || recentAttacks.getLast() != tick) recentAttacks.addLast(tick);
+    }
+
+    void recordCancelledAttack() {
+        lastCancelledAttack = tick;
     }
 
     boolean hasTargetForNextTick() {
@@ -63,6 +70,7 @@ final class AimTrajectoryTracker implements AttackSignalListener {
         pendingTurn = null;
         pendingAttack = null;
         recentAttacks.clear();
+        lastCancelledAttack = -1;
     }
 
     void clearTarget() {
@@ -78,13 +86,14 @@ final class AimTrajectoryTracker implements AttackSignalListener {
         lastPeriodMatch = null;
     }
 
-    Reports recordFrame(float yaw, float pitch, TargetAngles target, double quantum,
+    Reports recordFrame(float yaw, float pitch, TargetProjection projection, double quantum,
                         boolean checkPeriod, boolean checkBraking, long now) {
-        Frame frame = new Frame(++tick, yaw, pitch, target, quantum);
+        Frame frame = new Frame(++tick, yaw, pitch, projection, quantum);
         history[nextFrame] = frame;
         nextFrame = (nextFrame + 1) % history.length;
         frameCount = Math.min(frameCount + 1, history.length);
-        while (!recentAttacks.isEmpty() && recentAttacks.getFirst() < tick - 5) recentAttacks.removeFirst();
+        long earliestAttack = tick - ATTACK_TICKS_AFTER_END - 1 - ATTACK_TICKS_BEFORE_END;
+        while (!recentAttacks.isEmpty() && recentAttacks.getFirst() < earliestAttack) recentAttacks.removeFirst();
 
         AimPeriodicity.Result period = null;
         if (checkPeriod && ++periodFrameCount == AimPeriodicity.WINDOW_TICKS) {
@@ -93,16 +102,17 @@ final class AimTrajectoryTracker implements AttackSignalListener {
             periodFrameCount = 0;
         }
 
-        AimBraking.Result braking = finishTurn();
+        BrakingReport turn = finishTurn();
         observeTurn();
-        if (period == null && braking == null) return Reports.EMPTY;
+        if (period == null && turn == null) return Reports.EMPTY;
 
         discardExpired(now);
         if (period != null && period.matched()) {
             addRecentMatch(periodMatches, now);
             lastPeriodMatch = period;
         }
-        if (braking != null && braking.qualified()) {
+        if (turn != null && turn.result().qualified()) {
+            AimBraking.Result braking = turn.result();
             if (checkPeriod && braking.matched()) addRecentMatch(brakeCorroboration, now);
             if (checkBraking) {
                 if (brakeHistory.size() == TURN_HISTORY) brakeHistory.removeFirst();
@@ -120,7 +130,7 @@ final class AimTrajectoryTracker implements AttackSignalListener {
 
         AimBraking.Result flagBraking = matchTurnHistory();
         if (flagBraking != null) brakeHistory.clear();
-        return new Reports(period, braking, flagPeriod, flagBraking);
+        return new Reports(period, turn, flagPeriod, flagBraking);
     }
 
     private void observeTurn() {
@@ -152,20 +162,22 @@ final class AimTrajectoryTracker implements AttackSignalListener {
         }
     }
 
-    private AimBraking.Result finishTurn() {
+    private BrakingReport finishTurn() {
         // An attack after Flying is anchored to that tick. Wait until the last eligible tick has closed.
-        if (pendingTurn == null || tick <= pendingTurn.endTick() + 3) return null;
+        if (pendingTurn == null || tick <= pendingTurn.endTick() + ATTACK_TICKS_AFTER_END) return null;
         Turn turn = pendingTurn;
         pendingTurn = null;
+        long end = turn.endTick();
         Iterator<Long> attacks = recentAttacks.iterator();
         while (attacks.hasNext()) {
             long attack = attacks.next();
-            if (attack < turn.endTick() - 1) continue;
-            if (attack > turn.endTick() + 3) break;
+            if (attack < end - ATTACK_TICKS_BEFORE_END) continue;
+            if (attack > end + ATTACK_TICKS_AFTER_END) break;
             attacks.remove();
-            return AimBraking.evaluate(copyFrames(turn.startTick(), turn.endTick()), turn.quantum());
+            AimBraking.Result result = AimBraking.evaluate(copyFrames(turn.startTick(), end), turn.quantum());
+            return new BrakingReport(result, end, attack, lastAttack, lastCancelledAttack);
         }
-        return AimBraking.Result.skipped("attack-window");
+        return new BrakingReport(AimBraking.Result.skipped("attack-window"), end, -1, lastAttack, lastCancelledAttack);
     }
 
     private Frame frameAt(long frameTick) {
@@ -209,18 +221,58 @@ final class AimTrajectoryTracker implements AttackSignalListener {
         return small > 0 && large > 0 && small + large >= 6 ? latestMatch : null;
     }
 
-    record Frame(long tick, float yaw, float pitch, TargetAngles target, double quantum) {}
+    record Frame(long tick, float yaw, float pitch, TargetProjection projection, double quantum) {
+        TargetAngles target() {
+            return projection instanceof TargetAngles angles ? angles : null;
+        }
+    }
+
+    sealed interface TargetProjection permits TargetAngles, ProjectionFailure {}
+
+    enum ProjectionFailure implements TargetProjection {
+        PENDING_MOVEMENT("pending-movement"),
+        PITCH_LIMIT("pitch-limit"),
+        DISTANCE("distance"),
+        OVERLAPPING_TARGET("overlapping-target");
+
+        private final String label;
+
+        ProjectionFailure(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
 
     record TargetAngles(float yaw, double minYawOffset, double maxYawOffset, double minPitch, double maxPitch,
-                        boolean couldHit, boolean canReach) {
+                        boolean couldHit, boolean canReach) implements TargetProjection {
         double pitch() {
             return (minPitch + maxPitch) / 2;
         }
     }
 
-    record Reports(AimPeriodicity.Result period, AimBraking.Result braking,
+    record Reports(AimPeriodicity.Result period, BrakingReport braking,
                    AimPeriodicity.Result flagPeriod, AimBraking.Result flagBraking) {
         static final Reports EMPTY = new Reports(null, null, null, null);
+    }
+
+    record BrakingReport(AimBraking.Result result, long endTick, long attackTick, long lastAttack, long lastCancelledAttack) {
+        String debug() {
+            String prefix = result.reason() + " turn-end-tick=" + endTick;
+            if (attackTick < 0) {
+                return prefix + " last-accepted-offset=" + offset(lastAttack)
+                        + " last-cancelled-offset=" + offset(lastCancelledAttack);
+            }
+            String details = prefix + " attack-offset=" + offset(attackTick);
+            return result.qualified() ? details + " " + result.verbose() : details;
+        }
+
+        private String offset(long attack) {
+            return attack < 0 ? "none" : Long.toString(attack - endTick);
+        }
     }
 
     private record Turn(long startTick, long endTick, double quantum) {}

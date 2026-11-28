@@ -60,7 +60,7 @@ public final class InteractC extends Check implements PacketCheck {
 
         SimpleCollisionBox targetBox = entity.getPossibleCollisionBoxes();
         double interactionRange = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
-        // Reach owns out-of-range packets. This also expands the box for legacy picking and position uncertainty.
+        // Limit visibility checks to interactions within picking range. This also expands the box for position uncertainty.
         if (ReachUtils.getMinReachToBox(player, targetBox) > interactionRange) {
             return;
         }
