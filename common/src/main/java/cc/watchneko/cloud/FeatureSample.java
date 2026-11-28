@@ -11,7 +11,7 @@ import java.util.Objects;
  *
  * @param sampleId   plugin-generated id, so a verdict can be matched back to the sample that caused it
  * @param playerName the player's name, in plain text
- * @param features   normalised feature vector, exactly {@link CloudContract#FEATURE_DIMENSIONS} long
+ * @param features   the feature vector for the requested protocol version
  */
 public record FeatureSample(String sampleId, String playerName, double[] features) {
 
@@ -19,9 +19,9 @@ public record FeatureSample(String sampleId, String playerName, double[] feature
         Objects.requireNonNull(sampleId, "sampleId");
         Objects.requireNonNull(playerName, "playerName");
         Objects.requireNonNull(features, "features");
-        if (features.length != CloudContract.FEATURE_DIMENSIONS) {
-            throw new IllegalArgumentException("a feature vector is " + CloudContract.FEATURE_DIMENSIONS
-                    + " long, got " + features.length);
+        if (features.length != CloudContract.FEATURE_DIMENSIONS
+                && features.length != CloudContract.V2_FEATURE_DIMENSIONS) {
+            throw new IllegalArgumentException("Unsupported feature width " + features.length);
         }
     }
 }

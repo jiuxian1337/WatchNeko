@@ -26,6 +26,7 @@
   - [`/watchneko version`](#watchneko-version)
 - [训练云端检测用](#训练云端检测用)
   - [`/watchneko record start`](#watchneko-record-start)
+  - [`/watchneko record start-replay`](#watchneko-record-start-replay)
   - [`/watchneko record stop`](#watchneko-record-stop)
 - [权限总结](#权限总结)
 
@@ -281,12 +282,21 @@ Milliseconds per prediction (avg. 20k): 0.019
 
 参数支持 **Tab 补全**：`<玩家>` 补全在线玩家，`<cheat|legit>` 补全这两个词。
 
+### `/watchneko record start-replay`
+
+以 `watchneko.record` 权限采集用户指定玩家的本地事件回放，供分组评估。回放包含旋转更新、攻击锚点、相对时间、采样窗口实际就绪的时间和标注。支持显式客户端 tick 结束标记并使用统一移动引擎时，旋转更新还记录服务器已处理的客户端 tick 边界次序。可解析到补偿位置的玩家目标时，攻击事件附带视线与目标中心夹角的余弦、距离和补偿位置范围半径。新录制还附带水平与垂直中心角误差、可能碰撞箱的投影角域宽度，以及视线超出对应投影角域的角度。接近垂直的视线只记录有效的竖直轴。结束后用 `save` 写到插件数据目录的 `analysis-replays` 子目录。
+
+```
+/watchneko record start-replay Steve legit
+/watchneko record stop Steve save
+```
+
 ### `/watchneko record stop`
 
 结束录制，并决定这份数据要不要。
 
 ```
-/watchneko record stop <玩家名> <upload|discard>
+/watchneko record stop <玩家名> <upload|save|discard>
 ```
 
 - 权限：`watchneko.record`

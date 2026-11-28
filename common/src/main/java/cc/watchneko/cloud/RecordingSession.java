@@ -1,9 +1,11 @@
 package cc.watchneko.cloud;
 
+import cc.watchneko.analysis.AttackTargetGeometry;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,23 +28,43 @@ import java.util.concurrent.atomic.AtomicInteger;
  * exactly what the admin stopped.
  */
 public final class RecordingSession {
+    private static final int MAX_REPLAY_EVENTS = 200_000;
+
+    record ReplayEvent(String kind, String segment, long elapsed_nanos, long sequence,
+                       float delta_yaw, float delta_pitch, AttackTargetGeometry targetGeometry, Long clientTick) {}
+
+    record Replay(String session_id, String player_key, Label label, long duration_nanos,
+                  int dropped_events, boolean recorded_window_readiness, List<ReplayEvent> events) {}
 
     private final String sessionId;
     private final UUID player;
     private final String playerName;
     private final Label label;
+    private final int featureVersion;
+    private final List<ReplayEvent> events;
+    private final long startedAt = System.nanoTime();
     private final List<FeatureSample> samples = new ArrayList<>();
     private final AtomicInteger interruptions = new AtomicInteger();
     private final AtomicBoolean uploading = new AtomicBoolean();
     private volatile boolean paused;
     private volatile boolean closed;
+    private long stoppedAt;
+    private int droppedEvents;
 
     public RecordingSession(
             final String sessionId, final UUID player, final String playerName, final Label label) {
+        this(sessionId, player, playerName, label, 1, false);
+    }
+
+    public RecordingSession(final String sessionId, final UUID player, final String playerName, final Label label,
+                            final int featureVersion, final boolean localReplay) {
         this.sessionId = sessionId;
         this.player = player;
         this.playerName = playerName;
         this.label = label;
+        CloudContract.featureDimensions(featureVersion);
+        this.featureVersion = featureVersion;
+        this.events = localReplay ? new ArrayList<>() : null;
     }
 
     /**
@@ -55,12 +77,71 @@ public final class RecordingSession {
      *
      * @return whether the sample was accepted into this session
      */
-    public boolean add(final FeatureSample sample) {
-        if (paused || closed) {
+    public synchronized boolean addSample(final double[] features) {
+        if (paused || closed || localReplay()) {
             return false;
         }
-        samples.add(sample);
+        if (features.length != CloudContract.featureDimensions(featureVersion)) {
+            throw new IllegalArgumentException("Feature version changed during recording");
+        }
+        samples.add(new FeatureSample(
+                SampleIdentity.forRecording(playerName, sessionId, samples.size() + 1L), playerName, features));
         return true;
+    }
+
+    public int featureVersion() {
+        return featureVersion;
+    }
+
+    public boolean localReplay() {
+        return events != null;
+    }
+
+    public void recordAttack(final String segment, final long now, final long sequence) {
+        recordAttack(segment, now, sequence, null);
+    }
+
+    public synchronized void recordAttack(final String segment, final long now, final long sequence,
+                                          final AttackTargetGeometry targetGeometry) {
+        recordEvent("attack", segment, now, sequence, 0, 0, targetGeometry, null);
+    }
+
+    public void recordRotation(final String segment, final long now, final long sequence, final float yaw, final float pitch) {
+        recordRotation(segment, now, sequence, yaw, pitch, null);
+    }
+
+    public synchronized void recordRotation(final String segment, final long now, final long sequence,
+                                            final float yaw, final float pitch, final Long clientTick) {
+        if (Float.isFinite(yaw) && Float.isFinite(pitch)) {
+            recordEvent("rotation", segment, now, sequence, yaw, pitch, null, clientTick);
+        }
+    }
+
+    public synchronized void recordWindowReady(final String segment, final long now, final long sequence) {
+        recordEvent("window_ready", segment, now, sequence, 0, 0, null, null);
+    }
+
+    private void recordEvent(final String kind, final String segment, final long now, final long sequence,
+                             final float yaw, final float pitch, final AttackTargetGeometry targetGeometry,
+                             final Long clientTick) {
+        if (events == null || paused || closed) {
+            return;
+        }
+        if (events.size() >= MAX_REPLAY_EVENTS) {
+            droppedEvents++;
+            return;
+        }
+        events.add(new ReplayEvent(kind, segment, Math.max(0L, now - startedAt), sequence, yaw, pitch,
+                targetGeometry, clientTick));
+    }
+
+    synchronized Replay replay() {
+        if (events == null || !closed) {
+            throw new IllegalStateException("Stop the replay recording before saving it");
+        }
+        final String key = UUID.nameUUIDFromBytes(("watchneko-replay:" + player)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        return new Replay(sessionId, key, label, stoppedAt - startedAt, droppedEvents, true, List.copyOf(events));
     }
 
     /**
@@ -70,8 +151,11 @@ public final class RecordingSession {
      * untouched, which is the whole point — stopping decides what the recording <em>is</em>, not what
      * happens to it.
      */
-    public void close() {
-        closed = true;
+    public synchronized void close() {
+        if (!closed) {
+            stoppedAt = System.nanoTime();
+            closed = true;
+        }
     }
 
     /** Whether the recording has been stopped. A closed session still holds its samples until resolved. */
@@ -100,7 +184,7 @@ public final class RecordingSession {
      *
      * <p>Counts interruptions, so {@code record stop} can tell the admin their recording has a hole in it.
      */
-    public void pause() {
+    public synchronized void pause() {
         if (paused) {
             return;
         }
@@ -109,7 +193,7 @@ public final class RecordingSession {
     }
 
     /** Resumes a paused recording, e.g. when the player reconnects. */
-    public void resume() {
+    public synchronized void resume() {
         paused = false;
     }
 
@@ -138,11 +222,11 @@ public final class RecordingSession {
         return label;
     }
 
-    public List<FeatureSample> samples() {
+    public synchronized List<FeatureSample> samples() {
         return List.copyOf(samples);
     }
 
-    public int size() {
-        return samples.size();
+    public synchronized int size() {
+        return events == null ? samples.size() : events.size();
     }
 }

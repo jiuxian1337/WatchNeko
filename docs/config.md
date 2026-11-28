@@ -787,8 +787,11 @@ AnalysisA:
         server-id: "survival-1"
         timeout-ms: 2000
     batch-size: 8
+    # max-batch-size: 32
+    batch-wait-ms: 100
     analysis-window-size: 10
     min-cheat-votes: 8
+    max-vote-age-ms: 0
     local-gate-min-energy: 1.25
     quota-cooldown-ms: 30000
     debug-log: false
@@ -801,11 +804,14 @@ AnalysisA:
 | `cloud.api-key` | `""` | 租户 API key，与 `server-id` 一起认证 |
 | `cloud.server-id` | `""` | 本服标识，用于按服统计与样本归属 |
 | `cloud.timeout-ms` | `2000` | 单次请求超时（毫秒） |
-| `batch-size` | `8` | 攒够多少样本发一次；同一玩家同时最多一个请求在途 |
+| `batch-size` | `8` | 同服样本达到此数量即可发批。每服最多两个推理请求在途，同一玩家同时最多在一个请求中 |
+| `max-batch-size` | 跟随 `batch-size` | 单次推理请求的样本上限。设得更大时，达到发批门槛后可额外等最多 1 ms 聚合突发样本 |
+| `batch-wait-ms` | `100` | 通道空闲且样本可发送时，最多凑批的毫秒数。实际取此值和请求超时一半的较小值。`0` 表示一有空闲通道就发送 |
 | `analysis-window-size` | `10` | 投票窗口大小 |
 | `min-cheat-votes` | `8` | 窗口内至少多少个 cheat-like 裁决才告警 |
-| `local-gate-min-energy` | `1.25` | 超出配额时只发送能量不低于此值的窗口；静止窗口不携带瞄准信号 |
-| `quota-cooldown-ms` | `30000` | 收到 429 后只发高能量样本的持续时间 |
+| `max-vote-age-ms` | `0` | 投票窗口内最早和最新攻击之间的最大跨度，单位毫秒。`0` 仅按票数计。 |
+| `local-gate-min-energy` | `1.25` | 收到无退避提示的旧式 429 后，允许发送的最低窗口能量 |
+| `quota-cooldown-ms` | `30000` | 旧式 429 触发能量过滤的持续时间，单位毫秒 |
 | `debug-log` | `false` | 打印丢样与云端失败信息 |
 
 ### 它与惩罚的关系

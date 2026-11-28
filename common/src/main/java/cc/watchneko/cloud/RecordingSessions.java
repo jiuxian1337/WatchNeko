@@ -28,7 +28,12 @@ public final class RecordingSessions {
      */
     public static Optional<RecordingSession> start(
             final UUID player, final String playerName, final Label label, final String sessionId) {
-        final RecordingSession session = new RecordingSession(sessionId, player, playerName, label);
+        return start(player, playerName, label, sessionId, 1, false);
+    }
+
+    public static Optional<RecordingSession> start(final UUID player, final String playerName, final Label label,
+            final String sessionId, final int version, final boolean localReplay) {
+        final RecordingSession session = new RecordingSession(sessionId, player, playerName, label, version, localReplay);
         return ACTIVE.putIfAbsent(player, session) == null
                 ? Optional.of(session)
                 : Optional.empty();

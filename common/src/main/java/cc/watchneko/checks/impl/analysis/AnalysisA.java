@@ -1,6 +1,7 @@
 package cc.watchneko.checks.impl.analysis;
 
 import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.analysis.AttackTargetGeometry;
 import cc.watchneko.analysis.RotationWindow;
 import cc.watchneko.analysis.VerdictVotes;
 import cc.watchneko.checks.Check;
@@ -12,7 +13,6 @@ import cc.watchneko.cloud.FeatureSample;
 import cc.watchneko.cloud.RecordingSession;
 import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.cloud.SampleIdentity;
-import cc.watchneko.cloud.Verdict;
 import cc.watchneko.cloud.VerdictLabel;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
@@ -21,46 +21,30 @@ import cc.watchneko.utils.anticheat.update.AttackSignalListener;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
-/**
- * Cloud-assisted rotation detection: the plugin samples, the cloud classifies, the plugin decides.
- *
- * <p>The division of authority is the point of this check. The cloud answers per sample with a verdict and
- * a score; those answers only ever become <em>votes</em>. Whether a run of votes amounts to a violation is
- * decided locally, by {@link VerdictVotes}, against thresholds that belong to the server owner. The cloud
- * never punishes and never gets to skip the local rule.
- *
- * <p>The packet thread does three cheap things here: append a rotation update, collect any sample whose
- * window just completed, and drain verdicts that came back. It never waits on the network — a batch is
- * handed to an executor and at most one is outstanding at a time.
- */
-@CheckData(
-        name = "AnalysisA",
-        configName = "AnalysisA",
-        description = "cloud-assisted rotation detection",
-        decay = 0.05
-)
+@CheckData(name = "AnalysisA", configName = "AnalysisA", description = "cloud-assisted rotation detection", decay = 0.05)
 public final class AnalysisA extends Check implements RotationCheck, AttackSignalListener {
+    private record PendingAnchor(long sequence, long time, RecordingSession recording) {}
 
     private final RotationWindow window = new RotationWindow();
-    private final ArrayDeque<Long> pendingAnchors = new ArrayDeque<>();
-    private final List<FeatureSample> batch = new ArrayList<>();
-    private final ConcurrentLinkedQueue<VerdictLabel> incomingVerdicts = new ConcurrentLinkedQueue<>();
-
-    private VerdictVotes votes = new VerdictVotes(10, 8);
-    private boolean inFlight;
+    private final ArrayDeque<PendingAnchor> pendingAnchors = new ArrayDeque<>();
+    private final String connection = UUID.randomUUID().toString();
+    private VerdictVotes votes;
+    private CloudGateway gateway;
+    private RecordingSession recording;
+    private long generation;
+    private long modelGeneration;
+    private String modelId;
+    private long lastAnchor = -1;
+    private long quotaGateUntil;
+    private long quotaCooldownNanos;
+    private long maxAnchorAgeNanos;
+    private double gateMinEnergy;
+    private long mitigateDamageMs;
     private boolean debugLog;
-    private boolean quotaGated;
-    private long quotaGateUntilMs;
-    private double gateMinEnergy = 1.25;
-    private long quotaCooldownMs = 30_000L;
-    private int batchSize = 8;
-    private long sampleCounter;
-    private long mitigateDamageMs = 5000L;
+    private volatile boolean disconnected;
 
     public AnalysisA(final PlayerData player) {
         super(player);
@@ -70,182 +54,185 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
     @Override
     public void onReload(final ConfigManager config) {
         debugLog = config.getBooleanElse("AnalysisA.debug-log", false);
-        batchSize = Math.max(1, config.getIntElse("AnalysisA.batch-size", 8));
         gateMinEnergy = Math.max(0.0, config.getDoubleElse("AnalysisA.local-gate-min-energy", 1.25));
-        quotaCooldownMs = Math.max(1L, config.getIntElse("AnalysisA.quota-cooldown-ms", 30_000));
-        mitigateDamageMs = Math.max(0L, (long) config.getDoubleElse("AnalysisA.mitigate-damage-ms", mitigateDamageMs));
+        quotaCooldownNanos = TimeUnit.MILLISECONDS.toNanos(
+                Math.max(1L, config.getIntElse("AnalysisA.quota-cooldown-ms", 30_000)));
+        maxAnchorAgeNanos = TimeUnit.MILLISECONDS.toNanos(
+                Math.max(1L, config.getIntElse("AnalysisA.cloud.timeout-ms", 2000)));
+        mitigateDamageMs = Math.max(0L, (long) config.getDoubleElse("AnalysisA.mitigate-damage-ms", 5000L));
+        votes = new VerdictVotes(config.getIntElse("AnalysisA.analysis-window-size", 10),
+                config.getIntElse("AnalysisA.min-cheat-votes", 8),
+                TimeUnit.MILLISECONDS.toNanos(config.getIntElse("AnalysisA.max-vote-age-ms", 0)));
 
-        final int windowSize = Math.max(1, config.getIntElse("AnalysisA.analysis-window-size", 10));
-        final int minCheatVotes = Math.max(1, config.getIntElse("AnalysisA.min-cheat-votes", 8));
-        votes = new VerdictVotes(windowSize, minCheatVotes);
-
-        // Check's constructor calls reload() from inside super(), before this class's field
-        // initializers have run, so on that first pass every collection below is still null and
-        // there is no state to drop anyway. They are all created in the same initializer block,
-        // so testing one is enough.
+        // The base constructor calls this before the window is allocated.
         if (window != null) {
-            window.clear();
-            pendingAnchors.clear();
-            batch.clear();
-            incomingVerdicts.clear();
+            reset();
         }
     }
 
     @Override
     public void onAttack(final AttackAnchor anchor) {
-        if (!shouldModifyPackets() || CloudGateway.current() == null) {
+        if (!prepare()) {
             return;
         }
-        pendingAnchors.addLast(anchor.rotationSequence());
+        final long now = System.nanoTime();
+        final long sequence = anchor.rotationSequence();
+        if (recording != null && recording.localReplay()) {
+            recording.recordAttack(segment(), now, sequence, AttackTargetGeometry.capture(player, anchor.entityId()));
+        }
+        if (sequence == lastAnchor || recording == null && !gateway.canInfer()) {
+            return;
+        }
+        lastAnchor = sequence;
+        pendingAnchors.addLast(new PendingAnchor(sequence, now, recording));
+        collect(now);
     }
 
     @Override
     public void process(final RotationUpdate update) {
+        if (!prepare()) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final long sequence = player.rotationSequence.position();
+        if (recording != null && recording.localReplay()) {
+            final long tick = player.movementSimulation.tick();
+            final Long clientTick = player.movementSimulation.isUnified() && player.supportsEndTick() && tick > 0
+                    ? tick : null;
+            recording.recordRotation(segment(), now, sequence, update.getDeltaXRot(), update.getDeltaYRot(), clientTick);
+        }
+        window.append(sequence, now, update.getDeltaXRot(), update.getDeltaYRot());
+        collect(now);
+    }
+
+    private boolean prepare() {
+        if (disconnected) {
+            return false;
+        }
+        final CloudGateway current = CloudGateway.current();
+        final RecordingSession session = RecordingSessions.active(player.uuid)
+                .filter(active -> !active.isClosed() && !active.isPaused()).orElse(null);
+        if (current != gateway || session != recording) {
+            reset();
+            gateway = current;
+            recording = session;
+        }
         if (!shouldModifyPackets()) {
-            return;
+            if (window.size() != 0 || !pendingAnchors.isEmpty()) {
+                reset();
+            }
+            return false;
         }
-
-        final CloudGateway gateway = CloudGateway.current();
-        if (gateway == null) {
-            return;
-        }
-
-        if (quotaGated && System.currentTimeMillis() >= quotaGateUntilMs) {
-            // Try full throughput again; the cloud answers 429 again if there is still no room.
-            quotaGated = false;
-        }
-
-        window.append(player.rotationSequence.position(), update.getDeltaXRot(), update.getDeltaYRot());
-        collectCompletedSamples(gateway);
-        drainVerdicts();
-        flushIfReady(gateway);
+        return current != null || session != null;
     }
 
-    private void collectCompletedSamples(final CloudGateway gateway) {
+    private void collect(final long now) {
         while (!pendingAnchors.isEmpty()) {
-            final long center = pendingAnchors.peekFirst();
-
-            if (center < window.oldestSequence()) {
-                pendingAnchors.removeFirst();
-                debug("dropped an anchor that fell behind the window (seq=" + center + ")");
-                continue;
-            }
-
-            final Optional<RotationWindow.ExtractedWindow> extracted = window.extract(center);
-            if (extracted.isEmpty()) {
+            final PendingAnchor anchor = pendingAnchors.getFirst();
+            final RotationWindow.State state = window.state(anchor.sequence());
+            if (state == RotationWindow.State.WAITING_FOR_ROTATIONS && now - anchor.time() < maxAnchorAgeNanos) {
                 return;
             }
-
             pendingAnchors.removeFirst();
-
-            // Under quota pressure only the samples that actually moved get sent. A window with no
-            // movement says nothing about aim, so dropping it loses no detection power - and unlike
-            // dropping arbitrary samples, it does not bias what the cloud sees.
-            if (gateway.canInfer() && quotaGated && extracted.get().energy() < gateMinEnergy) {
-                debug("dropped a still window while quota-gated (energy=" + extracted.get().energy() + ")");
+            if (state != RotationWindow.State.READY || now - anchor.time() >= maxAnchorAgeNanos) {
+                debug("discarded incomplete attack window");
                 continue;
             }
-
-            // The player name travels in plain text: it is what lets an operator find this sample later
-            // and undo the upload it came from. It is also what the sample id is built from.
-            final String playerName = player.getName();
-            final double[] features = extracted.get().features();
-
-            // A player being recorded is producing training data, not evidence. The sample goes to the
-            // session and is not sent for inference: a recording session must never influence the
-            // detection it is meant to help train.
-            //
-            // A closed session is one the admin already stopped whose upload has not succeeded yet. It
-            // stays in the registry so the retry can find it, but it is no longer recording: samples for
-            // that player must go back to being inferred rather than silently disappearing into a set
-            // that will not grow.
-            final Optional<RecordingSession> recording = RecordingSessions.active(player.uuid);
-            if (recording.isPresent() && !recording.get().isClosed()) {
-                // Recording samples are stored by the cloud under their id, so the id has to be unique
-                // across every session this tenant uploads - not just within this connection. Scoping it
-                // to the session is what makes a reconnect, which resets the per-player counter, stop
-                // producing ids the cloud already has.
-                recording.get().add(new FeatureSample(
-                        SampleIdentity.forRecording(playerName, recording.get().sessionId(), ++sampleCounter),
-                        playerName,
-                        features));
+            final RecordingSession session = anchor.recording();
+            if (session != null && session.localReplay()) {
+                session.recordWindowReady(segment(), now, anchor.sequence());
                 continue;
             }
-
-            // Nothing published to classify with yet. The sample would sit in the batch until it grew
-            // past the limit and was dropped anyway; not accumulating it keeps the memory flat while the
-            // server is recording its first dataset.
-            if (!gateway.canInfer()) {
-                continue;
+            final int version = session != null ? session.featureVersion() : gateway.featureVersion();
+            final RotationWindow.ExtractedWindow sample = window.extract(anchor.sequence(), version).orElseThrow();
+            if (session != null) {
+                session.addSample(sample.features());
+            } else if (gateway.canInfer() && (quotaGateUntil == 0 || now - quotaGateUntil >= 0
+                    || sample.energy() >= gateMinEnergy)) {
+                submit(anchor.sequence(), anchor.time(), sample.features());
             }
-
-            batch.add(new FeatureSample(
-                    SampleIdentity.of(playerName, ++sampleCounter), playerName, features));
         }
     }
 
-    private void flushIfReady(final CloudGateway gateway) {
-        if (inFlight || batch.size() < batchSize) {
-            return;
-        }
-
-        final List<FeatureSample> outgoing = List.copyOf(batch);
-        batch.clear();
-        inFlight = true;
-
-        gateway.inferAsync(outgoing).whenComplete((result, error) -> {
-            inFlight = false;
-            if (error != null) {
-                if (error.getCause() instanceof CloudContractException contract
-                        && contract.status() == 429) {
-                    enterQuotaGate();
-                }
-                debug("cloud call failed, dropping " + outgoing.size() + " samples: " + error.getMessage());
-                return;
-            }
-            for (final Verdict verdict : result.verdicts()) {
-                incomingVerdicts.add(verdict.verdict());
-            }
-        });
+    private void submit(final long sequence, final long attackTime, final double[] features) {
+        final CloudGateway target = gateway;
+        final long sentGeneration = generation;
+        final String name = player.getName();
+        final String sampleId = SampleIdentity.forRecording(name, segment(), sequence);
+        target.submit(connection, new FeatureSample(sampleId, name, features))
+                .whenComplete((answer, error) -> player.runSafely(() -> {
+                    if (disconnected || generation != sentGeneration || CloudGateway.current() != target
+                            || !shouldModifyPackets() || RecordingSessions.active(player.uuid)
+                                    .filter(session -> !session.isClosed() && !session.isPaused()).isPresent()) {
+                        return;
+                    }
+                    if (error != null) {
+                        final Throwable cause = error.getCause() != null ? error.getCause() : error;
+                        if (cause instanceof CloudContractException contract && contract.status() == 429) {
+                            quotaGateUntil = contract.hasQuotaAdvice() ? 0 : System.nanoTime() + quotaCooldownNanos;
+                        }
+                        debug("discarded cloud verdict: " + cause.getMessage());
+                        return;
+                    }
+                    apply(target, answer, attackTime);
+                }));
     }
 
-    private void drainVerdicts() {
-        VerdictLabel label;
-        boolean added = false;
-        while ((label = incomingVerdicts.poll()) != null) {
-            votes.add(label);
-            added = true;
-        }
-
-        if (!added || !votes.shouldFlag()) {
-            if (added) {
-                reward();
-            }
+    private void apply(final CloudGateway target, final CloudGateway.Answer answer, final long attackTime) {
+        if (System.nanoTime() - answer.deadline() >= 0
+                || answer.generation() < Math.max(modelGeneration, target.deploymentGeneration())) {
             return;
         }
-
-        if (flagAndAlert("cloud votes=" + votes.cheatVotes() + "/" + votes.size())) {
+        if (answer.generation() != modelGeneration || !answer.modelId().equals(modelId)) {
             votes.clear();
-            player.mitigateDamage(mitigateDamageMs);
+            modelGeneration = answer.generation();
+            modelId = answer.modelId();
+        }
+
+        final VerdictLabel label = answer.verdict().verdict();
+        votes.add(label, attackTime);
+        if (votes.shouldFlag()) {
+            if (target.shadow()) {
+                target.recordShadowAlert();
+                votes.clear();
+            } else if (flagAndAlert("cloud votes=" + votes.cheatVotes() + "/" + votes.size())) {
+                votes.clear();
+                player.mitigateDamage(mitigateDamageMs);
+            }
+        } else if (!target.shadow() && label == VerdictLabel.LEGIT_LIKE) {
+            reward();
         }
     }
 
-    /**
-     * Over quota: stop sending everything and send only what still carries signal.
-     *
-     * <p>A 429 is not an outage, so it must not disable detection; it is an instruction to send less. The
-     * gate reopens on a timer rather than on a signal, because the service does not tell us when capacity
-     * returns — the cheapest correct answer is to try again and be told.
-     */
-    private void enterQuotaGate() {
-        quotaGated = true;
-        quotaGateUntilMs = System.currentTimeMillis() + quotaCooldownMs;
+    public void disconnect() {
+        disconnected = true;
+        final CloudGateway current = CloudGateway.current();
+        if (current != null) {
+            current.discard(connection);
+        }
+    }
+
+    private void reset() {
+        generation++;
+        if (gateway != null) {
+            gateway.discard(connection);
+        }
+        window.clear();
+        pendingAnchors.clear();
+        votes.clear();
+        lastAnchor = -1;
+        modelId = null;
+        modelGeneration = 0;
+        quotaGateUntil = 0;
+    }
+
+    private String segment() {
+        return connection + "-" + generation;
     }
 
     private void debug(final String message) {
-        if (!debugLog) {
-            return;
+        if (debugLog) {
+            LogUtil.info("[AnalysisA] " + player.getName() + " " + message);
         }
-        LogUtil.info("[AnalysisA] " + player.getName() + " " + message);
     }
 }

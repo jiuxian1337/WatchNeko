@@ -19,18 +19,49 @@ import java.util.Deque;
 public final class VerdictVotes {
 
     private final Deque<VerdictLabel> votes = new ArrayDeque<>();
+    private final Deque<Long> attackTimes;
     private final int windowSize;
     private final int minCheatVotes;
+    private final long maxAgeNanos;
+    private int cheatVotes;
 
     public VerdictVotes(final int windowSize, final int minCheatVotes) {
+        this(windowSize, minCheatVotes, 0L);
+    }
+
+    public VerdictVotes(final int windowSize, final int minCheatVotes, final long maxAgeNanos) {
         this.windowSize = Math.max(1, windowSize);
         this.minCheatVotes = Math.max(1, Math.min(this.windowSize, minCheatVotes));
+        this.maxAgeNanos = Math.max(0L, maxAgeNanos);
+        attackTimes = this.maxAgeNanos > 0 ? new ArrayDeque<>() : null;
     }
 
     public void add(final VerdictLabel label) {
+        add(label, System.nanoTime());
+    }
+
+    public void add(final VerdictLabel label, final long attackTime) {
         votes.addLast(label);
-        while (votes.size() > windowSize) {
-            votes.removeFirst();
+        if (label == VerdictLabel.CHEAT_LIKE) {
+            cheatVotes++;
+        }
+        if (attackTimes != null) {
+            attackTimes.addLast(attackTime);
+            while (attackTime - attackTimes.getFirst() > maxAgeNanos) {
+                removeFirst();
+            }
+        }
+        if (votes.size() > windowSize) {
+            removeFirst();
+        }
+    }
+
+    private void removeFirst() {
+        if (attackTimes != null) {
+            attackTimes.removeFirst();
+        }
+        if (votes.removeFirst() == VerdictLabel.CHEAT_LIKE) {
+            cheatVotes--;
         }
     }
 
@@ -39,13 +70,7 @@ public final class VerdictVotes {
     }
 
     public int cheatVotes() {
-        int count = 0;
-        for (final VerdictLabel vote : votes) {
-            if (vote == VerdictLabel.CHEAT_LIKE) {
-                count++;
-            }
-        }
-        return count;
+        return cheatVotes;
     }
 
     public int size() {
@@ -59,5 +84,9 @@ public final class VerdictVotes {
 
     public void clear() {
         votes.clear();
+        if (attackTimes != null) {
+            attackTimes.clear();
+        }
+        cheatVotes = 0;
     }
 }

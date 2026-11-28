@@ -1,163 +1,164 @@
 package cc.watchneko.cloud;
 
 import ac.grim.grimac.api.config.ConfigManager;
-import cc.watchneko.analysis.RotationWindow;
 import cc.watchneko.utils.anticheat.LogUtil;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.LongAdder;
 
-/**
- * Everything the plugin knows about the cloud, shared by every player's check.
- *
- * <p>Rebuilt on config reload and published as a whole through a single volatile field, so a check either
- * sees a fully usable gateway or none at all — never a half-initialised one. That is the deliberate answer
- * to the failure mode that killed the previous implementation, where a static reference library was
- * dereferenced before anything had loaded it and every packet threw.
- *
- * <p><b>{@link #current()} returning {@code null} is a normal state</b>, not an error. It covers every way
- * the cloud can be unusable for either purpose: not enabled, not configured, unreachable, or answering
- * with an authentication failure. A check that sees {@code null} simply does nothing — no samples leave,
- * no verdicts arrive, no violation is raised.
- *
- * <p>A gateway is not the same thing as a usable model. Recording and uploading samples needs only an
- * authenticated, reachable cloud, so a gateway exists during the cold start — before any model has been
- * published. {@link #canInfer()} is what separates the two: it is false while there is no model, or while
- * the published model's feature width does not match this build. Detection is off in that state, but
- * {@code /watchneko record} works, which is how the first model gets trained at all.
- *
- * <p>When the cloud comes back, detection comes back on its own: {@link #recoverIfNeeded()} re-attempts on
- * a timer, including the upgrade from "reachable but no model" to "model published", so a server that
- * started before the cloud did — or before the first model existed — does not need a restart.
- */
+/** One installation's cloud credentials, model discovery and bounded request queues. */
 public final class CloudGateway {
-
-    private static final ExecutorService EXECUTOR =
-            Executors.newFixedThreadPool(2, daemonThreads("watchneko-cloud"));
-
-    private static final ScheduledExecutorService RECOVERY =
-            Executors.newSingleThreadScheduledExecutor(daemonThreads("watchneko-cloud-recovery"));
-
-    /** How long to wait before re-attempting a cloud that was not usable last time. */
     static final long RECOVERY_INTERVAL_SECONDS = 30L;
 
+    public record Answer(String modelId, long generation, long deadline, Verdict verdict) {}
+
     private static volatile CloudGateway current;
-    private static volatile ConfigManager lastConfig;
-    private static volatile boolean recoveryScheduled;
+    private static ConfigManager lastConfig;
+    private static ScheduledExecutorService recovery;
+    private static long configGeneration;
+    private static boolean reloading;
 
     private final CloudClient client;
-    private final ModelMetadata metadata;
+    private final CloudSettings settings;
+    private final InferenceBatcher inference;
+    private final ThreadPoolExecutor uploads = new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(8), daemonThreads("watchneko-upload"));
+    private final Set<CompletableFuture<SampleUploadResult>> pendingUploads = ConcurrentHashMap.newKeySet();
+    private final LongAdder submitted = new LongAdder();
+    private final LongAdder classified = new LongAdder();
+    private final LongAdder dropped = new LongAdder();
+    private final LongAdder shadowAlerts = new LongAdder();
+    private volatile ModelMetadata metadata;
 
-    private CloudGateway(final CloudClient client, final ModelMetadata metadata) {
+    private CloudGateway(final CloudClient client, final CloudSettings settings, final ModelMetadata metadata,
+                         final int batchSize, final int maximumBatchSize, final int timeoutMillis,
+                         final int batchWaitMillis) {
         this.client = client;
+        this.settings = settings;
         this.metadata = metadata;
+        inference = new InferenceBatcher(batchSize, maximumBatchSize, timeoutMillis, batchWaitMillis, client::infer,
+                daemonThreads("watchneko-inference"));
     }
 
-    /** The gateway in effect, or {@code null} when cloud detection is not usable right now. */
     public static CloudGateway current() {
         return current;
     }
 
-    /**
-     * Whether this gateway can classify samples.
-     *
-     * <p>False during the cold start — the cloud is reachable and authenticated, but no model has been
-     * published yet — and false when the published model expects a feature width this build does not
-     * send. Both are states in which recording still works: a server that cannot infer is exactly the
-     * server that needs to produce training data.
-     */
     public boolean canInfer() {
         return metadata != null;
     }
 
-    /** Rebuilds the gateway from config. Called from the async reload path, so blocking here is acceptable. */
-    public static void reload(final ConfigManager config) {
-        lastConfig = config;
-        current = attemptFrom(config);
-        if (current != null && !current.canInfer()) {
-            // Said once per reload, not once per recovery tick: the cold start is a normal state, and
-            // repeating it every 30 seconds would train operators to ignore the log.
-            log(() -> LogUtil.info("AnalysisA cloud is reachable but has no usable model yet;"
-                    + " recording is available, detection stays disabled"));
-        }
-        scheduleRecovery();
+    public int featureVersion() {
+        return settings.version();
     }
 
-    /**
-     * Builds a gateway against an already-constructed transport, or returns empty for every reason the
-     * cloud cannot be used at all. Never throws: a cloud that misbehaves must not take detection — or the
-     * plugin — down with it.
-     *
-     * <p>A cloud that answers {@code 404 no_model} is <em>not</em> one of those reasons. That answer proves
-     * the endpoint is reachable and the credentials are accepted, which is everything uploading samples
-     * needs; the resulting gateway simply cannot infer yet. Treating it as unusable would deadlock the
-     * first model: no gateway means no recording, and no recording means nothing to train a model from.
-     *
-     * <p>This is the seam the fail-open behaviour is tested through.
-     */
-    public static Optional<CloudGateway> attempt(
-            final CloudTransport transport, final CloudSettings settings) {
+    public boolean shadow() {
+        return settings.shadow();
+    }
+
+    public long deploymentGeneration() {
+        final ModelMetadata current = metadata;
+        return current == null ? 0 : current.deploymentGeneration();
+    }
+
+    public static void reload(final ConfigManager config) {
+        final long generation;
+        synchronized (CloudGateway.class) {
+            generation = ++configGeneration;
+            lastConfig = config;
+            reloading = true;
+            replace(null);
+        }
+        final CloudGateway gateway = attemptFrom(config);
+        synchronized (CloudGateway.class) {
+            if (generation != configGeneration) {
+                if (gateway != null) {
+                    gateway.close();
+                }
+                return;
+            }
+            replace(gateway);
+            reloading = false;
+            if (recovery == null && config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
+                recovery = Executors.newSingleThreadScheduledExecutor(daemonThreads("watchneko-cloud-recovery"));
+                recovery.scheduleWithFixedDelay(CloudGateway::recoverIfNeeded, RECOVERY_INTERVAL_SECONDS,
+                        RECOVERY_INTERVAL_SECONDS, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    public static Optional<CloudGateway> attempt(final CloudTransport transport, final CloudSettings settings) {
+        return attempt(transport, settings, 8, 8, 2000, InferenceBatcher.DEFAULT_WAIT_MS);
+    }
+
+    private static Optional<CloudGateway> attempt(
+            final CloudTransport transport, final CloudSettings settings, final int batchSize,
+            final int maximumBatchSize, final int timeout, final int batchWaitMillis) {
         try {
             final CloudClient client = new CloudClient(transport, settings);
-
-            final Optional<ModelMetadata> metadata = client.fetchModelMetadata();
-            if (metadata.isEmpty()) {
-                return Optional.of(new CloudGateway(client, null));
-            }
-
-            final int expected = RotationWindow.FEATURE_DIMENSIONS;
-            if (metadata.get().featureDimensions() != expected) {
-                // The model exists but this build cannot speak to it. Keep the gateway — uploading is
-                // still how a correctly-shaped model gets trained — but never infer against it.
-                log(() -> LogUtil.error("AnalysisA cloud model expects " + metadata.get().featureDimensions()
-                        + " feature dimensions but this build sends " + expected
-                        + "; detection stays disabled, recording still works"));
-                return Optional.of(new CloudGateway(client, null));
-            }
-
-            return Optional.of(new CloudGateway(client, metadata.get()));
-        } catch (Exception exception) {
-            log(() -> LogUtil.error("AnalysisA could not reach the cloud; detection stays disabled", exception));
+            return Optional.of(new CloudGateway(client, settings, compatibleModel(client, settings.version()),
+                    batchSize, maximumBatchSize, timeout, batchWaitMillis));
+        } catch (RuntimeException exception) {
+            log(() -> LogUtil.error("AnalysisA could not reach the cloud", exception));
             return Optional.empty();
         }
     }
 
-    /**
-     * Re-attempts a cloud that was unusable last time, and upgrades a gateway that had no model once one
-     * is published. Does nothing when there is no config yet or when detection is switched off.
-     */
+    private static ModelMetadata compatibleModel(final CloudClient client, final int version) {
+        final ModelMetadata found = client.fetchModelMetadata().orElse(null);
+        if (found != null && found.featureDimensions() != CloudContract.featureDimensions(version)) {
+            log(() -> LogUtil.warn("AnalysisA cannot use cloud feature width " + found.featureDimensions()));
+            return null;
+        }
+        return found;
+    }
+
     static void recoverIfNeeded() {
-        final ConfigManager config = lastConfig;
-        if (config == null) {
+        final ConfigManager config;
+        final long generation;
+        final CloudGateway existing;
+        synchronized (CloudGateway.class) {
+            config = lastConfig;
+            if (reloading || config == null || !config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
+                return;
+            }
+            generation = configGeneration;
+            existing = current;
+        }
+        if (existing != null) {
+            try {
+                existing.metadata = compatibleModel(existing.client, existing.featureVersion());
+            } catch (RuntimeException exception) {
+                existing.metadata = null;
+                log(() -> LogUtil.error("AnalysisA could not refresh the cloud model", exception));
+            }
+            if (existing.shadow() && existing.submitted.sum() > 0) {
+                log(() -> LogUtil.info("AnalysisA shadow totals: submitted=" + existing.submitted.sum()
+                        + ", classified=" + existing.classified.sum() + ", dropped=" + existing.dropped.sum()
+                        + ", alerts=" + existing.shadowAlerts.sum()));
+            }
             return;
         }
-        if (!config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
-            return;
-        }
-
-        final CloudGateway existing = current;
-        if (existing != null && existing.canInfer()) {
-            return;
-        }
-
-        final CloudGateway recovered = attemptFrom(config);
-        if (recovered == null) {
-            return;
-        }
-        if (existing == null) {
-            current = recovered;
-            log(() -> LogUtil.info("AnalysisA cloud became available again; detection re-enabled"));
-        } else if (recovered.canInfer()) {
-            // The cold start ended: a model was published since the last attempt.
-            current = recovered;
-            log(() -> LogUtil.info("AnalysisA cloud now has a published model; detection enabled"));
+        final CloudGateway gateway = attemptFrom(config);
+        synchronized (CloudGateway.class) {
+            if (generation == configGeneration && current == null) {
+                replace(gateway);
+            } else if (gateway != null) {
+                gateway.close();
+            }
         }
     }
 
@@ -165,69 +166,119 @@ public final class CloudGateway {
         if (!config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
             return null;
         }
-
         final String endpoint = config.getStringElse("AnalysisA.cloud.endpoint", "");
         final String apiKey = config.getStringElse("AnalysisA.cloud.api-key", "");
         final String serverId = config.getStringElse("AnalysisA.cloud.server-id", "");
-        final int timeoutMs = config.getIntElse("AnalysisA.cloud.timeout-ms", 2000);
-
         if (endpoint.isBlank() || apiKey.isBlank() || serverId.isBlank()) {
             log(() -> LogUtil.warn("AnalysisA cloud is enabled but endpoint, api-key or server-id is missing"));
             return null;
         }
 
-        final HttpCloudTransport transport =
-                new HttpCloudTransport(endpoint, Duration.ofMillis(Math.max(1, timeoutMs)));
-        return attempt(transport, new CloudSettings(apiKey, serverId)).orElse(null);
-    }
-
-    private static synchronized void scheduleRecovery() {
-        if (recoveryScheduled) {
-            return;
+        final int timeout = Math.max(1, config.getIntElse("AnalysisA.cloud.timeout-ms", 2000));
+        final int version = config.getIntElse("AnalysisA.cloud.protocol-version", 1);
+        final int batchSize = Math.max(1, config.getIntElse("AnalysisA.batch-size", 8));
+        final int maximumBatchSize = config.getIntElse("AnalysisA.max-batch-size", batchSize);
+        final int batchWaitMillis = Math.max(0, config.getIntElse("AnalysisA.batch-wait-ms", InferenceBatcher.DEFAULT_WAIT_MS));
+        try {
+            final boolean shadow = switch (config.getStringElse("AnalysisA.cloud.mode", "auto")
+                    .trim().toLowerCase(Locale.ROOT)) {
+                case "auto" -> version == 2;
+                case "shadow" -> true;
+                case "active" -> false;
+                default -> throw new IllegalArgumentException("AnalysisA.cloud.mode must be auto, shadow or active");
+            };
+            return attempt(new HttpCloudTransport(endpoint, Duration.ofMillis(timeout)),
+                    new CloudSettings(apiKey, serverId, version, shadow), batchSize, maximumBatchSize, timeout,
+                    batchWaitMillis)
+                    .orElse(null);
+        } catch (IllegalArgumentException exception) {
+            log(() -> LogUtil.error("AnalysisA cloud settings are invalid", exception));
+            return null;
         }
-        recoveryScheduled = true;
-        RECOVERY.scheduleWithFixedDelay(
-                CloudGateway::recoverIfNeeded,
-                RECOVERY_INTERVAL_SECONDS,
-                RECOVERY_INTERVAL_SECONDS,
-                TimeUnit.SECONDS);
     }
 
-    public ModelMetadata metadata() {
-        return metadata;
+    public CompletableFuture<Answer> submit(final String player, final FeatureSample sample) {
+        submitted.increment();
+        return inference.submit(player, sample).whenComplete((answer, error) -> {
+            if (error == null) {
+                classified.increment();
+            } else {
+                dropped.increment();
+            }
+        });
     }
 
-    /** Sends a batch off the packet thread. */
-    public CompletableFuture<InferenceResult> inferAsync(final List<FeatureSample> samples) {
-        return CompletableFuture.supplyAsync(() -> client.infer(samples), EXECUTOR);
+    public void recordShadowAlert() {
+        shadowAlerts.increment();
     }
 
-    /** Uploads one recording session's labelled batch off the calling thread. */
+    public void discard(final String player) {
+        inference.discard(player);
+    }
+
     public CompletableFuture<SampleUploadResult> uploadAsync(
             final String sessionId, final Label label, final List<FeatureSample> samples) {
-        return CompletableFuture.supplyAsync(
-                () -> client.uploadSamples(sessionId, label, samples), EXECUTOR);
+        return uploadAsync(sessionId, label, samples, featureVersion());
     }
 
-    /**
-     * Runs a logging call, tolerating a logger that is unavailable.
-     *
-     * <p>The plugin's logger resolves through the running plugin instance, which does not exist in a
-     * headless context and is not yet ready during the earliest startup — and in that state it fails with
-     * an {@link Error}, not an {@link Exception}. Letting that propagate would make logging the thing that
-     * breaks detection, which is exactly backwards.
-     */
+    public CompletableFuture<SampleUploadResult> uploadAsync(
+            final String sessionId, final Label label, final List<FeatureSample> samples, final int version) {
+        final CompletableFuture<SampleUploadResult> result = new CompletableFuture<>();
+        pendingUploads.add(result);
+        result.whenComplete((value, error) -> pendingUploads.remove(result));
+        try {
+            uploads.execute(() -> {
+                if (result.isDone()) {
+                    return;
+                }
+                try {
+                    result.complete(client.uploadSamples(sessionId, label, samples, version));
+                } catch (RuntimeException error) {
+                    result.completeExceptionally(error);
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            result.completeExceptionally(error);
+        }
+        return result;
+    }
+
+    private static void replace(final CloudGateway next) {
+        final CloudGateway previous = current;
+        current = next;
+        if (previous != null) {
+            previous.close();
+        }
+    }
+
+    public static synchronized void shutdown() {
+        configGeneration++;
+        lastConfig = null;
+        reloading = false;
+        replace(null);
+        if (recovery != null) {
+            recovery.shutdownNow();
+            recovery = null;
+        }
+    }
+
+    private void close() {
+        inference.close();
+        pendingUploads.forEach(result -> result.cancel(false));
+        uploads.shutdownNow();
+    }
+
     private static void log(final Runnable action) {
         try {
             action.run();
-        } catch (Throwable ignored) {
-            // see the method comment: a missing logger is not a detection failure
+        } catch (RuntimeException ignored) {
+            // The transport also runs in tests without a plugin logger.
         }
     }
 
-    private static ThreadFactory daemonThreads(final String prefix) {
+    private static ThreadFactory daemonThreads(final String name) {
         return runnable -> {
-            final Thread thread = new Thread(runnable, prefix);
+            final Thread thread = new Thread(runnable, name);
             thread.setDaemon(true);
             return thread;
         };

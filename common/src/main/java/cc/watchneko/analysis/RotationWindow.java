@@ -1,117 +1,141 @@
 package cc.watchneko.analysis;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.Arrays;
 import java.util.Optional;
 
-/**
- * The trailing window of rotation updates a player produced, and the feature vector derived from it.
- *
- * <p>Per ADR-0001 the window is counted in <em>rotation updates</em>, not ticks and not wall-clock time.
- * A player holding their mouse still produces no rotation updates, so the window spans however long that
- * takes; what it always contains is a fixed number of samples.
- *
- * <p>The feature vector is the window flattened: for each rotation update, its yaw and pitch delta
- * normalised against the largest absolute delta of that axis inside the window. That yields
- * {@link #FEATURE_DIMENSIONS} values in {@code [-1, 1]}, and it is the only form in which a sample leaves
- * the server.
- *
- * <p>This class holds no policy and touches nothing outside the JDK, so the windowing rule can be tested
- * on its own.
- */
+/** A bounded stream of signed rotation updates around an attack. */
 public final class RotationWindow {
 
-    /** Rotation updates kept either side of the attack anchor. */
     public static final int RADIUS = 5;
-
-    /** Rotation updates in a complete window. */
-    public static final int WINDOW_SIZE = (RADIUS * 2) + 1;
-
-    /** A window flattened to yaw and pitch per rotation update. */
+    public static final int WINDOW_SIZE = 2 * RADIUS + 1;
     public static final int FEATURE_DIMENSIONS = WINDOW_SIZE * 2;
+    public static final int V2_FEATURE_DIMENSIONS = FEATURE_DIMENSIONS + 2 + WINDOW_SIZE - 1;
 
     private static final int CAPACITY = WINDOW_SIZE * 4;
     private static final double EPSILON = 1.0E-6;
+    private static final int WAITING = -1;
+    private static final int INVALID = -2;
 
-    private record Frame(long sequence, float deltaYaw, float deltaPitch) {
-    }
+    public enum State { READY, WAITING_FOR_ROTATIONS, INCOMPLETE }
 
-    /**
-     * One complete window: the normalised vector that goes on the wire, plus the raw movement energy that
-     * stays local.
-     *
-     * <p>The energy is kept because it is the cheap, local answer to "is this sample even worth sending" —
-     * a window where nothing moved carries no information about aim, and under quota pressure it is the
-     * first thing that can be dropped without losing anything.
-     *
-     * @param features the {@link #FEATURE_DIMENSIONS} normalised values
-     * @param energy   sum of absolute yaw and pitch deltas across the window, in degrees
-     */
-    public record ExtractedWindow(double[] features, double energy) {
-    }
+    private record Frame(long sequence, long nanos, float deltaYaw, float deltaPitch) {}
 
-    private final Deque<Frame> frames = new ArrayDeque<>(CAPACITY);
+    public record ExtractedWindow(double[] features, double energy) {}
 
-    /** Records one rotation update at the given sequence position. */
+    private final Frame[] frames = new Frame[CAPACITY];
+    private int start;
+    private int size;
+
     public void append(final long sequence, final float deltaYaw, final float deltaPitch) {
-        frames.addLast(new Frame(sequence, deltaYaw, deltaPitch));
-        while (frames.size() > CAPACITY) {
-            frames.removeFirst();
+        append(sequence, System.nanoTime(), deltaYaw, deltaPitch);
+    }
+
+    public void append(final long sequence, final long nanos, final float deltaYaw, final float deltaPitch) {
+        if (!Float.isFinite(deltaYaw) || !Float.isFinite(deltaPitch)) {
+            return;
+        }
+        if (size > 0 && sequence <= at(size - 1).sequence()) {
+            clear();
+        }
+        if (size == CAPACITY) {
+            frames[start] = new Frame(sequence, nanos, deltaYaw, deltaPitch);
+            start = (start + 1) % CAPACITY;
+        } else {
+            frames[(start + size++) % CAPACITY] = new Frame(sequence, nanos, deltaYaw, deltaPitch);
         }
     }
 
     public void clear() {
-        frames.clear();
+        Arrays.fill(frames, null);
+        start = 0;
+        size = 0;
     }
 
     public int size() {
-        return frames.size();
+        return size;
     }
 
     public long oldestSequence() {
-        final Frame oldest = frames.peekFirst();
-        return oldest == null ? Long.MAX_VALUE : oldest.sequence();
+        return size == 0 ? Long.MAX_VALUE : at(0).sequence();
     }
 
-    /**
-     * Extracts the window centred on {@code centerSequence}, or empty when it is not yet complete — either
-     * because the anchor is unknown to this buffer, or because fewer than {@link #RADIUS} rotation updates
-     * have arrived after it.
-     */
-    public Optional<ExtractedWindow> extract(final long centerSequence) {
-        final Frame[] all = frames.toArray(new Frame[0]);
-        int center = -1;
-        for (int i = 0; i < all.length; i++) {
-            if (all[i].sequence() == centerSequence) {
-                center = i;
-                break;
-            }
-        }
+    public State state(final long sequence) {
+        return switch (centerIndex(sequence)) {
+            case WAITING -> State.WAITING_FOR_ROTATIONS;
+            case INVALID -> State.INCOMPLETE;
+            default -> State.READY;
+        };
+    }
 
-        if (center < 0 || center < RADIUS || center + RADIUS >= all.length) {
+    public Optional<ExtractedWindow> extract(final long centerSequence) {
+        return extract(centerSequence, 1);
+    }
+
+    public Optional<ExtractedWindow> extract(final long centerSequence, final int featureVersion) {
+        final int center = centerIndex(centerSequence);
+        if (center < 0) {
             return Optional.empty();
         }
 
+        final int first = center - RADIUS;
+        final int last = center + RADIUS;
         double maxYaw = 0.0;
         double maxPitch = 0.0;
         double energy = 0.0;
-        for (int i = center - RADIUS; i <= center + RADIUS; i++) {
-            final double yaw = Math.abs(all[i].deltaYaw());
-            final double pitch = Math.abs(all[i].deltaPitch());
+        for (int i = first; i <= last; i++) {
+            final double yaw = Math.abs(at(i).deltaYaw());
+            final double pitch = Math.abs(at(i).deltaPitch());
             maxYaw = Math.max(maxYaw, yaw);
             maxPitch = Math.max(maxPitch, pitch);
             energy += yaw + pitch;
         }
 
-        final double yawDenominator = Math.max(maxYaw, EPSILON);
-        final double pitchDenominator = Math.max(maxPitch, EPSILON);
-
-        final double[] features = new double[FEATURE_DIMENSIONS];
-        int out = 0;
-        for (int i = center - RADIUS; i <= center + RADIUS; i++) {
-            features[out++] = all[i].deltaYaw() / yawDenominator;
-            features[out++] = all[i].deltaPitch() / pitchDenominator;
+        final double yawScale = Math.max(maxYaw, EPSILON);
+        final double pitchScale = Math.max(maxPitch, EPSILON);
+        final boolean timed = featureVersion == 2;
+        final double[] features = new double[timed ? V2_FEATURE_DIMENSIONS : FEATURE_DIMENSIONS];
+        int output = 0;
+        for (int i = first; i <= last; i++) {
+            features[output++] = at(i).deltaYaw() / yawScale;
+            features[output++] = at(i).deltaPitch() / pitchScale;
+        }
+        if (timed) {
+            features[output++] = maxYaw;
+            features[output++] = maxPitch;
+            for (int i = first + 1; i <= last; i++) {
+                features[output++] = Math.max(0L, at(i).nanos() - at(i - 1).nanos()) / 1_000_000.0;
+            }
         }
         return Optional.of(new ExtractedWindow(features, energy));
+    }
+
+    private int centerIndex(final long sequence) {
+        if (size == 0 || at(size - 1).sequence() < sequence) {
+            return WAITING;
+        }
+        int low = 0;
+        int high = size - 1;
+        while (low < high) {
+            final int mid = (low + high) >>> 1;
+            if (at(mid).sequence() < sequence) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        if (low < RADIUS || at(low).sequence() != sequence
+                || at(low - RADIUS).sequence() != sequence - RADIUS) {
+            return INVALID;
+        }
+
+        final int last = Math.min(size - 1, low + RADIUS);
+        if (at(last).sequence() != sequence + last - low) {
+            return INVALID;
+        }
+        return last - low < RADIUS ? WAITING : low;
+    }
+
+    private Frame at(final int index) {
+        return frames[(start + index) % CAPACITY];
     }
 }

@@ -506,15 +506,25 @@ AnalysisA:
         server-id: ""
         # Per-request timeout in milliseconds.
         timeout-ms: 2000
+        # Protocol 2 adds turn amplitude and intervals between rotation updates.
+        protocol-version: 1
+        # auto shadows protocol 2 and applies protocol 1 verdicts. Also accepts shadow or active.
+        mode: auto
     # How many samples to accumulate before sending. At most one request per player is ever in flight.
     batch-size: 8
+    # Maximum batching wait while an inference lane can send. 0 sends immediately.
+    batch-wait-ms: 100
+    # Optional request cap. Allows up to 1 ms to gather a burst once the send threshold is met.
+    # max-batch-size: 32
     # Voting window: how many sample verdicts to accumulate before judging.
     analysis-window-size: 10
     # How many cheat-like verdicts inside that window are needed to alert.
     min-cheat-votes: 8
-    # While over quota, only windows at least this energetic are sent; still windows carry no aim signal.
+    # Maximum span between attacks in a voting window, in milliseconds. 0 uses only the vote count.
+    max-vote-age-ms: 0
+    # Energy threshold for older servers that return 429 without quota advice.
     local-gate-min-energy: 1.25
-    # How long to keep sending only energetic samples after a 429, in milliseconds.
+    # Duration of the energy filter after a 429 without quota advice, in milliseconds.
     quota-cooldown-ms: 30000
     # How long the player deals no damage after a flag, in milliseconds.
     mitigate-damage-ms: 5000

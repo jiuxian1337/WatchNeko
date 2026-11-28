@@ -5,6 +5,7 @@ import cc.watchneko.cloud.CloudGateway;
 import cc.watchneko.cloud.Label;
 import cc.watchneko.cloud.RecordingSession;
 import cc.watchneko.cloud.RecordingSessions;
+import cc.watchneko.cloud.ReplayRecording;
 import cc.watchneko.cloud.SampleUploadResult;
 import cc.watchneko.command.BuildableCommand;
 import cc.watchneko.command.CommandUtils;
@@ -23,6 +24,9 @@ import org.incendo.cloud.suggestion.SuggestionProvider;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Records a player's samples as training data, labelled at the start and resolved at the end.
@@ -51,7 +55,7 @@ public class GrimRecord implements BuildableCommand {
 
     /** The only two ways to resolve a stopped session. */
     private static final SuggestionProvider<Sender> ACTION_SUGGESTIONS =
-            CommandUtils.fromStrings("upload", "discard");
+            CommandUtils.fromStrings("upload", "save", "discard");
 
     /**
      * The names of players who are currently being recorded.
@@ -77,7 +81,17 @@ public class GrimRecord implements BuildableCommand {
                         .required("target", WatchNekoAPI.INSTANCE.getCommandAdapter().singlePlayerSelectorParser(),
                                 WatchNekoAPI.INSTANCE.getCommandAdapter().onlinePlayerSuggestions())
                         .required("label", StringParser.stringParser(), LABEL_SUGGESTIONS)
-                        .handler(this::handleStart));
+                        .handler(context -> handleStart(context, false)));
+
+        commandManager.command(
+                commandManager.commandBuilder("watchneko")
+                        .literal("record")
+                        .literal("start-replay")
+                        .permission(PERMISSION)
+                        .required("target", WatchNekoAPI.INSTANCE.getCommandAdapter().singlePlayerSelectorParser(),
+                                WatchNekoAPI.INSTANCE.getCommandAdapter().onlinePlayerSuggestions())
+                        .required("label", StringParser.stringParser(), LABEL_SUGGESTIONS)
+                        .handler(context -> handleStart(context, true)));
 
         commandManager.command(
                 commandManager.commandBuilder("watchneko")
@@ -91,7 +105,7 @@ public class GrimRecord implements BuildableCommand {
                         .handler(this::handleStop));
     }
 
-    private void handleStart(final @NonNull CommandContext<Sender> context) {
+    private void handleStart(final @NonNull CommandContext<Sender> context, final boolean localReplay) {
         final Sender sender = context.sender();
         final PlatformPlayer target = resolveTarget(context, sender);
         if (target == null) {
@@ -104,7 +118,8 @@ public class GrimRecord implements BuildableCommand {
             return;
         }
 
-        if (CloudGateway.current() == null) {
+        final CloudGateway gateway = CloudGateway.current();
+        if (!localReplay && gateway == null) {
             sender.sendMessage(Component.text(
                     "Cloud is not available, so nothing could be recorded or uploaded.",
                     NamedTextColor.RED));
@@ -115,7 +130,8 @@ public class GrimRecord implements BuildableCommand {
         final String sessionId = "rs-" + UUID.randomUUID();
 
         final Optional<RecordingSession> started =
-                RecordingSessions.start(uuid, target.getName(), label.get(), sessionId);
+                RecordingSessions.start(uuid, target.getName(), label.get(), sessionId,
+                        gateway == null ? 1 : gateway.featureVersion(), localReplay);
 
         if (started.isEmpty()) {
             final String state = RecordingSessions.active(uuid)
@@ -128,12 +144,12 @@ public class GrimRecord implements BuildableCommand {
         }
 
         sender.sendMessage(Component.text()
-                .append(Component.text("Recording ", NamedTextColor.GRAY))
+                .append(Component.text(localReplay ? "Recording local replay for " : "Recording ", NamedTextColor.GRAY))
                 .append(Component.text(target.getName(), NamedTextColor.AQUA))
                 .append(Component.text(" as ", NamedTextColor.GRAY))
                 .append(Component.text(label.get().name().toLowerCase(Locale.ROOT), NamedTextColor.YELLOW))
                 .append(Component.text(". Session " + sessionId, NamedTextColor.GRAY))
-                .append(cloudHasNoModel()
+                .append(!localReplay && cloudHasNoModel()
                         ? Component.text(
                                 " (no model published yet; samples are being collected as training data)",
                                 NamedTextColor.GRAY)
@@ -152,9 +168,9 @@ public class GrimRecord implements BuildableCommand {
         final String action = String.valueOf(context.<String>get("action")).toLowerCase(Locale.ROOT);
 
         // Validate before touching the session. A mistyped action must not cost the admin their recording.
-        if (!action.equals("upload") && !action.equals("discard")) {
+        if (!action.equals("upload") && !action.equals("save") && !action.equals("discard")) {
             sender.sendMessage(Component.text(
-                    "Action must be 'upload' or 'discard'; nothing was changed.", NamedTextColor.RED));
+                    "Action must be 'upload', 'save' or 'discard'.", NamedTextColor.RED));
             return;
         }
 
@@ -172,12 +188,17 @@ public class GrimRecord implements BuildableCommand {
         }
 
         final RecordingSession session = found.get();
+        if (!action.equals("discard") && session.localReplay() != action.equals("save")) {
+            sender.sendMessage(Component.text(session.localReplay() ? "Use 'save' for a local replay."
+                    : "Use 'upload' for a cloud recording.", NamedTextColor.RED));
+            return;
+        }
         // Closing freezes the sample set. It is idempotent, so running stop again after a failed upload
         // closes an already-closed session and retries the very same samples.
         session.close();
 
         if (action.equals("discard")) {
-            RecordingSessions.stop(session.player());
+            RecordingSessions.stopIfCurrent(session.player(), session);
             sender.sendMessage(Component.text(
                     "Discarded " + session.size() + " samples from " + session.playerName()
                             + describeInterruptions(session) + ".",
@@ -185,7 +206,35 @@ public class GrimRecord implements BuildableCommand {
             return;
         }
 
-        upload(sender, session);
+        if (session.localReplay()) {
+            save(sender, session);
+        } else {
+            upload(sender, session);
+        }
+    }
+
+    private void save(final Sender sender, final RecordingSession session) {
+        if (!session.beginUpload()) {
+            sender.sendMessage(Component.text("This replay is already being saved.", NamedTextColor.RED));
+            return;
+        }
+        final var folder = WatchNekoAPI.INSTANCE.getGrimPlugin().getDataFolder().toPath();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return ReplayRecording.save(folder, session);
+            } catch (IOException error) {
+                throw new UncheckedIOException(error);
+            }
+        }).whenComplete((path, error) -> {
+            session.endUpload();
+            if (error != null) {
+                sender.sendMessage(Component.text("Replay kept for retry. " + describeError(error),
+                        NamedTextColor.RED));
+                return;
+            }
+            RecordingSessions.stopIfCurrent(session.player(), session);
+            sender.sendMessage(Component.text("Saved analysis-replays/" + path.getFileName(), NamedTextColor.GREEN));
+        });
     }
 
     /**
@@ -217,7 +266,7 @@ public class GrimRecord implements BuildableCommand {
                         + describeInterruptions(session) + "...",
                 NamedTextColor.GRAY));
 
-        gateway.uploadAsync(session.sessionId(), session.label(), session.samples())
+        gateway.uploadAsync(session.sessionId(), session.label(), session.samples(), session.featureVersion())
                 .whenComplete((result, error) -> {
                     session.endUpload();
                     if (error != null) {

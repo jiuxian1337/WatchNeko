@@ -83,8 +83,14 @@ public class PlayerDataManager {
 
     public void onDisconnect(User user) {
         PlayerData grimPlayer = remove(user);
-        if (grimPlayer != null)
+        if (grimPlayer != null) {
+            final var analysis = grimPlayer.checkManager.getRotationCheck(
+                    cc.watchneko.checks.impl.analysis.AnalysisA.class);
+            if (analysis != null) {
+                analysis.disconnect();
+            }
             WatchNekoAPI.INSTANCE.getEventBus().post(new GrimQuitEvent(grimPlayer));
+        }
         exemptUsers.remove(user);
 
         UUID uuid = user.getProfile().getUUID();
