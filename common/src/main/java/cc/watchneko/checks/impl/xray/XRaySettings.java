@@ -106,7 +106,15 @@ public record XRaySettings(Blast blast, Path path, SmallVeins smallVeins) {
     }
 
     public boolean tracksFamily(String family) {
-        return tracksFamily(blast.targets, family) || tracksFamily(path.targets, family) || tracksFamily(smallVeins.targets, family);
+        return tracksMiningFamily(family) || tracksSmallVeinFamily(family);
+    }
+
+    public boolean tracksMiningFamily(String family) {
+        return tracksFamily(blast.targets, family) || tracksFamily(path.targets, family);
+    }
+
+    public boolean tracksSmallVeinFamily(String family) {
+        return tracksFamily(smallVeins.targets, family);
     }
 
     private static boolean tracksFamily(Targets targets, String family) {

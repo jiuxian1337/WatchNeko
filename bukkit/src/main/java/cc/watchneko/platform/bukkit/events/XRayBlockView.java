@@ -85,6 +85,10 @@ final class XRayBlockView {
         return Map.copyOf(chunkEpochs);
     }
 
+    boolean hasCurrentChunks() {
+        return stillObserved(history, chunkEpochs, key -> true);
+    }
+
     static boolean stillObserved(XRayWorldHistory history, Map<Long, Long> epochs, LongPredicate readable) {
         for (var chunk : epochs.entrySet()) {
             if (!history.matchesChunk(chunk.getKey(), chunk.getValue()) || !readable.test(chunk.getKey())) return false;
@@ -93,6 +97,13 @@ final class XRayBlockView {
     }
 
     MiningSample.Environment environment(Vector3i ore, XRaySettings.Environment settings) {
+        boolean adjacentOpening = false;
+        for (Vector3i neighbor : MiningGeometry.faces(ore)) {
+            if (!inWorld(neighbor)) continue;
+            Cell cover = cell(neighbor);
+            if (cover == null || !cover.evidence.known()) return MiningSample.Environment.UNKNOWN;
+            adjacentOpening |= !cover.occluding() && !cover.evidence.artificialAir();
+        }
         int air = 0;
         int water = 0;
         int lava = 0;
@@ -112,7 +123,7 @@ final class XRayBlockView {
                 }
             }
         }
-        if (air >= settings.airCount() || water >= settings.waterCount() || lava >= settings.lavaCount()) {
+        if (adjacentOpening || air >= settings.airCount() || water >= settings.waterCount() || lava >= settings.lavaCount()) {
             return MiningSample.Environment.OPEN;
         }
         return MiningSample.Environment.ENCLOSED;

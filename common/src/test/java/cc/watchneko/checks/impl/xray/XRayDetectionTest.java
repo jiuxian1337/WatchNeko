@@ -1,10 +1,12 @@
 package cc.watchneko.checks.impl.xray;
 
 import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static cc.watchneko.checks.impl.xray.MiningSample.Discovery.FIRST;
@@ -19,30 +21,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class XRayDetectionTest {
     private static final XRaySettings.Environment ENVIRONMENT = new XRaySettings.Environment(3, 14, 5, 14, 14);
+    private static final UUID MINER = new UUID(0, 1);
 
     @Test
     void repeatedHitsInTheSameBlastCountOnce() {
         var config = new XRaySettings.Blast(targets(2), 600, 1, 0.1, 2, 8, 2);
         var window = new XRayA.Window();
         for (int sample = 0; sample < 8; sample++) {
-            assertNull(window.add(sample, sample < 4 ? 1 : 0, true, config));
+            assertNull(addBlast(window, sample, sample < 4 ? 1 : 0, true, config));
         }
-        assertNull(window.add(20, 2, true, config));
-        assertNull(window.add(21, 3, false, config));
-        assertNull(window.add(22, 3, true, config));
-        for (int sample = 23; sample < 27; sample++) assertNull(window.add(sample, 0, false, config));
-        assertEquals(new XRayA.Result(2, 8, 2), window.add(27, 0, false, config));
+        assertNull(addBlast(window, 20, 2, true, config));
+        assertNull(addBlast(window, 21, 3, false, config));
+        assertNull(addBlast(window, 22, 3, true, config));
+        for (int sample = 23; sample < 27; sample++) assertNull(addBlast(window, sample, 0, false, config));
+        assertEquals(new XRayA.Result(2, 8, 2), addBlast(window, 27, 0, false, config));
     }
 
     @Test
     void rateThresholdIsStrictAndWindowsExpire() {
         var config = new XRaySettings.Blast(targets(1), 600, 1, 0.1, 2, 10, 1);
         var window = new XRayA.Window();
-        assertNull(window.add(0, 1, true, config));
-        for (int time = 1; time < 10; time++) assertNull(window.add(time, 0, false, config));
-        assertNull(window.add(100, 2, true, config));
-        assertNull(window.add(101, 3, true, config));
-        for (int time = 700; time < 710; time++) assertNull(window.add(time, 0, false, config));
+        assertNull(addBlast(window, 0, 1, true, config));
+        for (int time = 1; time < 10; time++) assertNull(addBlast(window, time, 0, false, config));
+        assertNull(addBlast(window, 100, 2, true, config));
+        assertNull(addBlast(window, 101, 3, true, config));
+        for (int time = 700; time < 710; time++) assertNull(addBlast(window, time, 0, false, config));
+    }
+
+    @Test
+    void ignoresTheMinersOwnBlastAndOreTargetedAfterExposure() {
+        var config = new XRaySettings.Blast(targets(2), 600, 1, 0.1, 2, 8, 2);
+        var window = new XRayA.Window();
+        var ownBlast = new MiningSample.BlastExposure(1, true, 3, MINER);
+        var exposedOre = new MiningSample.BlastExposure(2, true, 7, null);
+        assertNull(window.add(4, ownBlast, MINER, 2L, config));
+        assertNull(window.add(9, exposedOre, MINER, 8L, config));
+        for (int now = 10; now < 16; now++) assertNull(addBlast(window, now, 0, false, config));
     }
 
     @Test
@@ -71,25 +85,48 @@ class XRayDetectionTest {
     void smallVeinStreakSkipsDuplicatesAndBreaksOnLargeOrUnknownVeins() {
         var config = new XRaySettings.SmallVeins(targets(1), 5, 4, 3, 96);
         var streak = new XRayC.Streak();
-        assertFalse(streak.add(ore(FIRST, 3), 1, 100, config));
-        assertFalse(streak.add(ore(PREVIOUS, 1), 2, 100, config));
-        assertFalse(streak.add(ore(FIRST, 3), 3, 100, config));
-        assertFalse(streak.add(ore(UNKNOWN, 1), 4, 100, config));
-        assertFalse(streak.add(ore(FIRST, 2), 5, 100, config));
-        assertFalse(streak.add(ore(FIRST, 4), 6, 100, config));
-        assertFalse(streak.add(ore(FIRST, 1), 7, 100, config));
-        assertFalse(streak.add(ore(FIRST, 2), 8, 100, config));
-        assertTrue(streak.add(ore(FIRST, 3), 9, 100, config));
-        assertFalse(streak.add(ore(FIRST, 3), 10, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 3), -1L, 1, 100, config));
+        assertFalse(streak.add(smallVein(PREVIOUS, 1), -1L, 2, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 3), -1L, 3, 100, config));
+        assertFalse(streak.add(smallVein(UNKNOWN, 1), -1L, 4, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 2), -1L, 5, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 4), -1L, 6, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 1), -1L, 7, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 2), -1L, 8, 100, config));
+        assertTrue(streak.add(smallVein(FIRST, 3), -1L, 9, 100, config));
+        assertFalse(streak.add(smallVein(FIRST, 3), -1L, 10, 100, config));
     }
 
     @Test
     void partialViolationBufferDoesNotSurviveAnIdleSession() {
         var config = new XRaySettings.SmallVeins(targets(2), 5, 4, 3, 96);
         var streak = new XRayC.Streak();
-        for (int i = 0; i < 3; i++) assertFalse(streak.add(ore(FIRST, 1), i, 100, config));
-        for (int i = 103; i < 108; i++) assertFalse(streak.add(ore(FIRST, 1), i, 100, config));
-        assertTrue(streak.add(ore(FIRST, 1), 108, 100, config));
+        for (int i = 0; i < 3; i++) assertFalse(streak.add(smallVein(FIRST, 1), -1L, i, 100, config));
+        for (int i = 103; i < 108; i++) assertFalse(streak.add(smallVein(FIRST, 1), -1L, i, 100, config));
+        assertTrue(streak.add(smallVein(FIRST, 1), -1L, 108, 100, config));
+    }
+
+    @Test
+    void ordinarySmallVeinsDoNotAccumulateAStreak() {
+        var config = new XRaySettings.SmallVeins(targets(1), 5, 4, 3, 96);
+        var streak = new XRayC.Streak();
+        var exposed = smallVein(FIRST, 2);
+        var noObservedReveal = new MiningSample.SmallVein(FIRST, 2, 2, ENCLOSED, null);
+        for (long now = 2; now <= 8; now++) {
+            assertFalse(streak.add(exposed, 1L, now, 100, config));
+            assertFalse(streak.add(noObservedReveal, -1L, now, 100, config));
+            assertFalse(streak.add(exposed, null, now, 100, config));
+        }
+    }
+
+    @Test
+    void finishingADigPreservesOnlyTheMostRecentEnclosedStart() {
+        var enclosed = XRayProcessor.DigRequest.accepted(DiggingAction.START_DIGGING, null, 1, true);
+        var finish = XRayProcessor.DigRequest.accepted(DiggingAction.FINISHED_DIGGING, enclosed, 3, false);
+        assertEquals(1L, finish.enclosedStart());
+        var visibleRestart = XRayProcessor.DigRequest.accepted(DiggingAction.START_DIGGING, enclosed, 2, false);
+        assertNull(XRayProcessor.DigRequest.accepted(DiggingAction.FINISHED_DIGGING, visibleRestart, 3, false).enclosedStart());
+        assertNull(XRayProcessor.DigRequest.accepted(DiggingAction.FINISHED_DIGGING, null, 3, false).enclosedStart());
     }
 
     @Test
@@ -138,26 +175,44 @@ class XRayDetectionTest {
     }
 
     @Test
+    void explorationPitsDoNotChangeTheHeightOfAHorizontallyConnectedTunnel() {
+        Set<Vector3i> tunnel = new HashSet<>();
+        for (int x = 1; x <= 13; x++) {
+            tunnel.add(pos(x, 10, 0));
+            tunnel.add(pos(x, 11, 0));
+            if (x % 2 == 0) {
+                for (int y = 7; y <= 9; y++) tunnel.add(pos(x, y, 0));
+            }
+        }
+        var metrics = MiningPath.measure(pos(0, 10, 0), pos(14, 10, 0), pos(13, 10, 0), tunnel, 3);
+        assertNotNull(metrics);
+        assertEquals(44, metrics.blocks());
+        assertEquals(0, metrics.yShifts());
+        assertEquals(0, metrics.branches());
+        assertTrue(metrics.straight());
+    }
+
+    @Test
     void pathRequiresAnExcavatedOpeningAndFakeCaveOnlyChangesTheContext() {
         var config = new XRaySettings.Path(targets(1), 1000, 100, 10, 0, 6, 4, 3,
                 new XRaySettings.FakeCave(true, 10, 1, 20, 0.3, 5, 200));
         var terrain = new XRayB.PathState();
         var plain = new XRayB.PathState();
         var unsettled = new XRayB.PathState();
-        var start = new MiningSample("diamond_ore", ore(FIRST, 2), null);
+        var start = new MiningSample("diamond_ore", new MiningSample.Ore(FIRST, ENCLOSED, ENCLOSED, null, null), null, null);
         assertNull(terrain.observe(config, pos(0, 10, 0), 1, start));
         assertNull(plain.observe(config, pos(0, 10, 0), 1, start));
         assertNull(unsettled.observe(config, pos(0, 10, 0), 1, start));
-        var carved = new MiningSample("stone", null, new MiningSample.AirSample(12, 24));
-        var solid = new MiningSample("stone", null, new MiningSample.AirSample(0, 24));
+        var carved = new MiningSample("stone", null, null, new MiningSample.AirSample(12, 24));
+        var solid = new MiningSample("stone", null, null, new MiningSample.AirSample(0, 24));
         for (int index = 1; index <= 12; index++) {
             Vector3i block = pos(Math.min(index, 6), 10, Math.max(0, index - 6));
             terrain.observe(config, block, index + 1, carved);
             plain.observe(config, block, index + 1, solid);
             unsettled.observe(config, block, index + 1, carved);
         }
-        var endpoint = new MiningSample("diamond_ore", new MiningSample.Ore(FIRST, 2, 2, ENCLOSED, ENCLOSED,
-                ENCLOSED, true, 0, false, new MiningSample.Reveal(pos(6, 10, 6), 13)), null);
+        var endpoint = new MiningSample("diamond_ore", new MiningSample.Ore(FIRST, ENCLOSED, ENCLOSED, null,
+                new MiningSample.Reveal(pos(6, 10, 6), 13)), null, null);
         assertNull(unsettled.observe(config, pos(6, 10, 7), 14, start));
         var artificial = terrain.observe(config, pos(6, 10, 7), 14, endpoint);
         var unmarked = plain.observe(config, pos(6, 10, 7), 14, endpoint);
@@ -172,8 +227,13 @@ class XRayDetectionTest {
         return new XRaySettings.Targets(true, Set.of("diamond_ore"), ENVIRONMENT, buffer);
     }
 
-    private static MiningSample.Ore ore(MiningSample.Discovery discovery, int size) {
-        return new MiningSample.Ore(discovery, size, size, ENCLOSED, ENCLOSED, ENCLOSED, true, 0, false, null);
+    private static XRayA.Result addBlast(XRayA.Window window, long now, long id, boolean exact, XRaySettings.Blast config) {
+        var exposure = id == 0 ? MiningSample.BlastExposure.NO_MATCH : new MiningSample.BlastExposure(id, exact, now - 1, null);
+        return window.add(now, exposure, MINER, now - 2, config);
+    }
+
+    private static MiningSample.SmallVein smallVein(MiningSample.Discovery discovery, int size) {
+        return new MiningSample.SmallVein(discovery, size, size, ENCLOSED, new MiningSample.Reveal(pos(2, 20, 0), 0));
     }
 
     private static MiningGeometry.OreCell cell(Set<Vector3i> ores, Vector3i position) {

@@ -18,6 +18,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -47,6 +48,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class XRayListener implements Listener {
     private static final int MAX_BLAST_BLOCKS = 2048;
+    private static final int MINING_VEIN_RADIUS = 5;
+    private static final int MINING_VEIN_READS = 96;
     private final boolean folia = WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA;
     private final boolean supportsWorldMinHeight = PacketEvents.getAPI().getServerManager().getVersion()
             .isNewerThanOrEquals(ServerVersion.V_1_17);
@@ -76,78 +79,117 @@ public final class XRayListener implements Listener {
             return;
         }
         XRaySettings settings = context.settings;
-        OreSnapshot ore = settings.tracksFamily(source.family()) ? captureOre(before, settings, position, source, player.getUniqueId(), now) : null;
+        var smallTargets = settings.smallVeins().targets();
+        XRayBlockView smallBefore = smallTargets.enabled() ? view(world, context, now) : null;
+        OreSnapshot ore = settings.tracksFamily(source.family()) ? captureOre(before, smallBefore, settings, position, source, now) : null;
         MiningSample.AirSample nearbyAir = data != null && settings.path().targets().enabled() && settings.path().fakeCave().enabled()
                 ? before.artificialAir(position, settings.path().fakeCave().radius()) : null;
-        Map<Vector3i, XRayBlockView.EnclosedOre> enclosed = settings.path().targets().enabled() && source.occluding()
+        Map<Vector3i, XRayBlockView.EnclosedOre> enclosed = source.occluding() && settings.path().targets().enabled()
                 ? before.enclosedNeighbors(Set.of(position), settings.path().targets()::includes) : Map.of();
-        XRayWorldHistory.Change change = context.history.begin(position, source.material(), now);
+        Map<Vector3i, XRayBlockView.EnclosedOre> enclosedSmall = source.occluding() && smallBefore != null
+                ? smallBefore.enclosedNeighbors(Set.of(position), smallTargets::includes) : Map.of();
+        XRayWorldHistory.Change change = begin(context, position, source.material(), now);
         if (change == null) {
             deliver(data, ticket, null, true);
             return;
         }
         Map<Long, Long> chunkEpochs = before.chunkEpochs();
+        Map<Long, Long> smallChunkEpochs = smallBefore == null ? Map.of() : smallBefore.chunkEpochs();
         UUID miner = player.getUniqueId();
         nextTick(world, position, () -> {
             if (!current(context)) return;
-            boolean sameChunks = sameChunks(world, context, chunkEpochs);
+            boolean sameMiningChunks = sameChunks(world, context, chunkEpochs);
+            boolean sameSmallChunks = sameChunks(world, context, smallChunkEpochs);
             XRayBlockView after = view(world, context, System.nanoTime());
             XRayBlockView.Cell result = after.cell(position);
             boolean removed = result != null && result.opening();
-            MiningSample.Ore discovery;
+            MiningSample.Ore discovery = null;
+            MiningSample.SmallVein smallVein = null;
             XRayWorldHistory.Outcome outcome;
             synchronized (context.history) {
-                boolean seen = ore != null && (ore.previouslyMined || context.history.hasSeenVein(position, source.material()));
+                sameMiningChunks &= before.hasCurrentChunks();
+                sameSmallChunks &= smallBefore == null || smallBefore.hasCurrentChunks();
+                var miningKind = XRayWorldHistory.VeinKind.MINING;
+                var smallKind = XRayWorldHistory.VeinKind.SMALL;
+                boolean miningSeen = ore != null && context.history.hasSeenVein(position, source.material(), miningKind);
+                boolean smallSeen = ore != null && context.history.hasSeenVein(position, source.material(), smallKind);
                 outcome = context.history.finish(change, material(result), !event.isCancelled(), removed,
                         removed && result.air(), false, ore == null || source.evidence().placed() ? null : source.family(), now);
-                discovery = outcome == XRayWorldHistory.Outcome.CONFIRMED && sameChunks && ore != null
-                        ? recordDiscovery(context.history, ore, position, seen, now) : null;
+                if (outcome == XRayWorldHistory.Outcome.CONFIRMED && source.evidence().known() && ore != null) {
+                    if (ore.mining != null) {
+                        var first = sameMiningChunks ? recordDiscovery(context.history, ore.mining, miningKind, position, miningSeen, now)
+                                : MiningSample.Discovery.UNKNOWN;
+                        var reveal = ore.exposure != null && ore.exposure.blastId() == 0 && miner.equals(ore.exposure.player())
+                                ? reveal(ore.exposure) : null;
+                        discovery = new MiningSample.Ore(first, ore.blastEnvironment, ore.pathEnvironment, ore.blast, reveal);
+                    }
+                    if (ore.small != null) {
+                        var first = sameSmallChunks ? recordDiscovery(context.history, ore.small, smallKind, position, smallSeen, now)
+                                : MiningSample.Discovery.UNKNOWN;
+                        var vein = ore.small.vein;
+                        smallVein = new MiningSample.SmallVein(first, vein.members().size(),
+                                vein.complete() ? vein.faceConnectedSize(position) : -1, ore.smallEnvironment, reveal(ore.exposure));
+                    }
+                }
             }
             if (outcome != XRayWorldHistory.Outcome.CONFIRMED) {
                 deliver(data, ticket, null, outcome == XRayWorldHistory.Outcome.UNKNOWN);
                 return;
             }
-            if (!sameChunks || !source.evidence().known()) {
+            if (!source.evidence().known()) {
                 deliver(data, ticket, null, true);
                 return;
             }
-            recordExposures(after, context.history, enclosed, Set.of(position), 0, miner, now);
-            deliver(data, ticket, new MiningSample(source.material(), discovery, nearbyAir), false);
+            if (sameMiningChunks) recordExposures(before, after, enclosed, Set.of(position), 0, miner, now);
+            if (sameSmallChunks && smallBefore != null) recordExposures(smallBefore, after, enclosedSmall, Set.of(position), 0, miner, now);
+            deliver(data, ticket, new MiningSample(source.material(), discovery, smallVein, nearbyAir), false);
         });
     }
 
-    private static OreSnapshot captureOre(XRayBlockView before, XRaySettings settings, Vector3i position,
-                                          XRayBlockView.Cell source, UUID miner, long now) {
-        boolean[] seen = {source.evidence().seenVein()};
+    static OreSnapshot captureOre(XRayBlockView before, @Nullable XRayBlockView smallBefore, XRaySettings settings,
+                                  Vector3i position, XRayBlockView.Cell source, long now) {
+        VeinSnapshot mining = settings.tracksMiningFamily(source.family())
+                ? captureVein(before, position, source, XRayWorldHistory.VeinKind.MINING, MINING_VEIN_RADIUS, MINING_VEIN_READS) : null;
+        var smallSettings = settings.smallVeins();
+        VeinSnapshot small = smallBefore != null && settings.tracksSmallVeinFamily(source.family())
+                ? captureVein(smallBefore, position, source, XRayWorldHistory.VeinKind.SMALL,
+                smallSettings.distance(), smallSettings.maxScanBlocks()) : null;
+        var environment = new HashMap<XRaySettings.Environment, MiningSample.Environment>();
+        var blast = MiningSample.Environment.UNKNOWN;
+        var path = MiningSample.Environment.UNKNOWN;
+        var smallEnvironment = MiningSample.Environment.UNKNOWN;
+        if (mining != null && mining.independent()) {
+            blast = environment(before, settings.blast().targets(), position, source, environment);
+            path = environment(before, settings.path().targets(), position, source, environment);
+        }
+        if (small != null && small.independent()) {
+            smallEnvironment = environment(smallBefore, smallSettings.targets(), position, source, new HashMap<>());
+        }
+        var exposure = blast == MiningSample.Environment.ENCLOSED ? blastMatch(before, position, mining.vein, settings.blast(), now) : null;
+        return new OreSnapshot(mining, small, blast, path, smallEnvironment, exposure, source.evidence().exposure());
+    }
+
+    private static VeinSnapshot captureVein(XRayBlockView before, Vector3i position, XRayBlockView.Cell source,
+                                             XRayWorldHistory.VeinKind kind, int radius, int budget) {
+        boolean[] seen = {source.evidence().seenVein(kind)};
         boolean[] placed = {source.evidence().placed()};
-        MiningGeometry.Vein vein = MiningGeometry.scanVein(position, settings.smallVeins().distance(),
-                settings.smallVeins().maxScanBlocks(), candidate -> {
+        MiningGeometry.Vein vein = MiningGeometry.scanVein(position, radius, budget, candidate -> {
                     if (!before.inWorld(candidate)) return MiningGeometry.OreCell.OTHER;
                     XRayBlockView.Cell cell = before.cell(candidate);
                     if (cell == null || !cell.evidence().known()) return MiningGeometry.OreCell.UNKNOWN;
                     if (source.family().equals(cell.evidence().removedFamily())) seen[0] = true;
                     if (!source.family().equals(cell.family())) return MiningGeometry.OreCell.OTHER;
-                    seen[0] |= cell.evidence().seenVein();
+                    seen[0] |= cell.evidence().seenVein(kind);
                     placed[0] |= cell.evidence().placed();
                     return MiningGeometry.OreCell.ORE;
                 });
         Map<Vector3i, String> members = new HashMap<>();
         for (Vector3i member : vein.members()) members.put(member, before.cell(member).material());
-        boolean independent = vein.complete() && !placed[0] && !seen[0];
-        var blast = MiningSample.Environment.UNKNOWN;
-        var path = MiningSample.Environment.UNKNOWN;
-        var small = MiningSample.Environment.UNKNOWN;
-        if (independent) {
-            var environment = new HashMap<XRaySettings.Environment, MiningSample.Environment>();
-            blast = environment(before, settings.blast().targets(), position, source, environment);
-            path = environment(before, settings.path().targets(), position, source, environment);
-            small = environment(before, settings.smallVeins().targets(), position, source, environment);
-        }
-        BlastMatch match = blast == MiningSample.Environment.ENCLOSED ? blastMatch(before, position, vein, settings.blast(), now) : null;
-        XRayWorldHistory.Exposure exposure = source.evidence().exposure();
-        MiningSample.Reveal reveal = exposure != null && miner.equals(exposure.player())
-                ? new MiningSample.Reveal(exposure.opening(), exposure.nanos()) : null;
-        return new OreSnapshot(vein, members, seen[0], placed[0], blast, path, small, match, reveal);
+        return new VeinSnapshot(vein, members, seen[0], placed[0]);
+    }
+
+    private static @Nullable MiningSample.Reveal reveal(@Nullable XRayWorldHistory.Exposure exposure) {
+        return exposure == null ? null : new MiningSample.Reveal(exposure.opening(), exposure.nanos());
     }
 
     private static MiningSample.Environment environment(XRayBlockView before, XRaySettings.Targets targets,
@@ -156,29 +198,34 @@ public final class XRayListener implements Listener {
         return cache.computeIfAbsent(targets.environment(), limits -> before.environment(position, limits));
     }
 
-    static @Nullable BlastMatch blastMatch(XRayBlockView before, Vector3i position, MiningGeometry.Vein vein,
-                                           XRaySettings.Blast config, long now) {
+    static @Nullable MiningSample.BlastExposure blastMatch(XRayBlockView before, Vector3i position, MiningGeometry.Vein vein,
+                                                           XRaySettings.Blast config, long now) {
         if (!before.history().knowsBlastCoverage(now, config)) return null;
         long bestDistance = (long) config.matchRadius() * config.matchRadius();
-        long bestBlast = 0;
+        XRayWorldHistory.Exposure bestBlast = null;
         for (Vector3i member : vein.members()) {
             long distance = MiningGeometry.distanceSquared(position, member);
             if (distance > bestDistance) continue;
-            XRayWorldHistory.Exposure exposure = before.cell(member).evidence().exposure();
+            XRayBlockView.Cell cell = before.cell(member);
+            if (!config.targets().includes(cell.material())) continue;
+            XRayWorldHistory.Exposure exposure = cell.evidence().exposure();
             if (exposure == null || exposure.blastId() == 0 || now - exposure.nanos() < 0
                     || now - exposure.nanos() >= config.retentionNanos()) continue;
-            if (distance < bestDistance || bestBlast == 0 || exposure.blastId() < bestBlast) {
+            if (distance < bestDistance || bestBlast == null || exposure.blastId() < bestBlast.blastId()) {
                 bestDistance = distance;
-                bestBlast = exposure.blastId();
+                bestBlast = exposure;
             }
         }
-        return new BlastMatch(bestBlast, bestBlast != 0 && bestDistance == 0);
+        return bestBlast == null ? MiningSample.BlastExposure.NO_MATCH
+                : new MiningSample.BlastExposure(bestBlast.blastId(), bestDistance == 0, bestBlast.nanos(), bestBlast.player());
     }
 
-    static MiningSample.Ore recordDiscovery(XRayWorldHistory history, OreSnapshot capture, Vector3i seed, boolean seen, long now) {
+    static MiningSample.Discovery recordDiscovery(XRayWorldHistory history, VeinSnapshot capture,
+                                                  XRayWorldHistory.VeinKind kind, Vector3i seed, boolean seen, long now) {
+        seen |= capture.previouslyMined;
         if (!seen) {
             for (var member : capture.members.entrySet()) {
-                if (history.hasSeenVein(member.getKey(), member.getValue())) {
+                if (history.hasSeenVein(member.getKey(), member.getValue(), kind)) {
                     seen = true;
                     break;
                 }
@@ -190,27 +237,26 @@ public final class XRayListener implements Listener {
         } else if (capture.vein.complete() && !capture.placed) {
             type = MiningSample.Discovery.FIRST;
             for (var member : capture.members.entrySet()) {
-                if (!member.getKey().equals(seed)) history.markVein(member.getKey(), member.getValue(), now);
+                if (!member.getKey().equals(seed)) history.markVein(member.getKey(), member.getValue(), kind, now);
             }
         }
-        BlastMatch blast = capture.match;
-        int faceSize = capture.vein.complete() ? capture.vein.faceConnectedSize(seed) : -1;
-        return new MiningSample.Ore(type, capture.vein.members().size(), faceSize, capture.blastEnvironment,
-                capture.pathEnvironment, capture.smallEnvironment, blast != null, blast == null ? 0 : blast.id,
-                blast != null && blast.exact, capture.reveal);
+        return type;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityBlast(EntityExplodeEvent event) {
-        if (!event.isAsynchronous()) blast(event.getLocation().getWorld(), event.blockList(), event);
+        if (event.isAsynchronous()) return;
+        UUID originator = event.getEntity() instanceof TNTPrimed tnt && tnt.getSource() instanceof Player player
+                ? player.getUniqueId() : null;
+        blast(event.getLocation().getWorld(), event.blockList(), event, originator);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBlast(BlockExplodeEvent event) {
-        if (!event.isAsynchronous()) blast(event.getBlock().getWorld(), event.blockList(), event);
+        if (!event.isAsynchronous()) blast(event.getBlock().getWorld(), event.blockList(), event, null);
     }
 
-    private void blast(World world, List<Block> blocks, Cancellable event) {
+    private void blast(World world, List<Block> blocks, Cancellable event, @Nullable UUID originator) {
         if (blocks.isEmpty()) return;
         Context context = context(world);
         if (context == null) return;
@@ -222,13 +268,13 @@ public final class XRayListener implements Listener {
         Set<Vector3i> affected = new HashSet<>();
         for (Block block : blocks) affected.add(position(block));
         XRayBlockView before = view(world, context, now);
-        Map<Vector3i, XRayBlockView.EnclosedOre> enclosed = context.settings.blast().targets().enabled()
-                ? before.enclosedNeighbors(affected, context.settings::tracksOre) : Map.of();
+        Map<Vector3i, XRayBlockView.EnclosedOre> enclosed = before.enclosedNeighbors(affected,
+                material -> context.settings.blast().targets().includes(material) || context.settings.smallVeins().targets().includes(material));
         List<BlastedBlock> changes = new ArrayList<>();
         for (Vector3i position : affected) {
             XRayBlockView.Cell cell = before.cell(position);
             if (cell == null || cell.opening()) continue;
-            XRayWorldHistory.Change change = context.history.begin(position, cell.material(), now);
+            XRayWorldHistory.Change change = begin(context, position, cell.material(), now);
             if (change != null) {
                 String family = context.settings.tracksFamily(cell.family()) && !cell.evidence().placed() ? cell.family() : null;
                 changes.add(new BlastedBlock(change, family));
@@ -250,19 +296,23 @@ public final class XRayListener implements Listener {
                 if (outcome == XRayWorldHistory.Outcome.CONFIRMED) removed.add(position);
             }
             if (sameChunks(world, context, chunkEpochs)) {
-                recordExposures(after, context.history, enclosed, removed, blastId, null, now);
+                recordExposures(before, after, enclosed, removed, blastId, originator, now);
             }
         });
     }
 
-    static void recordExposures(XRayBlockView after, XRayWorldHistory history,
+    static void recordExposures(XRayBlockView before, XRayBlockView after,
             Map<Vector3i, XRayBlockView.EnclosedOre> enclosed, Set<Vector3i> removed, long blastId, @Nullable UUID miner, long now) {
         if (removed.isEmpty()) return;
+        XRayWorldHistory history = before.history();
         for (var candidate : enclosed.entrySet()) {
             Vector3i opening = after.confirmExposure(candidate.getKey(), candidate.getValue(), removed);
             if (opening != null) {
-                history.expose(candidate.getKey(), candidate.getValue().material(),
-                        new XRayWorldHistory.Exposure(blastId, miner, opening, now));
+                synchronized (history) {
+                    if (!before.hasCurrentChunks() || !after.hasCurrentChunks()) return;
+                    history.expose(candidate.getKey(), candidate.getValue().material(),
+                            new XRayWorldHistory.Exposure(blastId, miner, opening, now));
+                }
             }
         }
     }
@@ -324,7 +374,7 @@ public final class XRayListener implements Listener {
 
     private void scheduleReplacement(World world, Context context, Vector3i position, String previous,
                                      @Nullable String expected, long now, Cancellable event, int delay) {
-        var change = context.history.begin(position, previous, now);
+        var change = begin(context, position, previous, now);
         if (change == null) return;
         WatchNekoAPI api = WatchNekoAPI.INSTANCE;
         api.getScheduler().getRegionScheduler().runDelayed(api.getGrimPlugin(), new BukkitPlatformWorld(world),
@@ -375,26 +425,32 @@ public final class XRayListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public synchronized void onWorldUnload(WorldUnloadEvent event) {
-        XRayWorldHistory history = worlds.remove(event.getWorld().getUID());
-        if (history != null) history.close();
+        XRayWorldHistory history = worlds.get(event.getWorld().getUID());
+        if (history != null && generation != null) history.resetTransient(generation.historyNanos());
     }
 
     private synchronized @Nullable Context context(World world) {
         XRaySettings settings = WatchNekoAPI.INSTANCE.getConfigManager().getXRaySettings();
+        if (settings == null) return null;
         if (generation != settings) {
-            worlds.values().forEach(XRayWorldHistory::close);
-            worlds.clear();
+            worlds.values().forEach(history -> history.resetTransient(settings.historyNanos()));
             generation = settings;
         }
-        if (settings == null || !settings.enabled()) return null;
+        if (!settings.enabled()) return null;
         UUID id = world.getUID();
         XRayWorldHistory history = worlds.computeIfAbsent(id, ignored -> new XRayWorldHistory(settings.historyNanos()));
-        return new Context(settings, id, history);
+        return new Context(settings, id, history, history.revision());
     }
 
     private synchronized boolean current(Context context) {
         return context.settings == WatchNekoAPI.INSTANCE.getConfigManager().getXRaySettings()
-                && worlds.get(context.worldId) == context.history;
+                && context.history.revision() == context.revision;
+    }
+
+    private static @Nullable XRayWorldHistory.Change begin(Context context, Vector3i position, String material, long now) {
+        synchronized (context.history) {
+            return context.history.revision() == context.revision ? context.history.begin(position, material, now) : null;
+        }
     }
 
     private XRayBlockView view(World world, Context context, long now) {
@@ -445,13 +501,18 @@ public final class XRayListener implements Listener {
         return cell == null ? null : cell.material();
     }
 
-    private record Context(XRaySettings settings, UUID worldId, XRayWorldHistory history) {}
+    private record Context(XRaySettings settings, UUID worldId, XRayWorldHistory history, long revision) {}
 
     private record BlastedBlock(XRayWorldHistory.Change change, @Nullable String family) {}
 
-    record BlastMatch(long id, boolean exact) {}
+    record VeinSnapshot(MiningGeometry.Vein vein, Map<Vector3i, String> members, boolean previouslyMined, boolean placed) {
+        boolean independent() {
+            return vein.complete() && !placed && !previouslyMined;
+        }
+    }
 
-    record OreSnapshot(MiningGeometry.Vein vein, Map<Vector3i, String> members, boolean previouslyMined, boolean placed,
+    record OreSnapshot(@Nullable VeinSnapshot mining, @Nullable VeinSnapshot small,
                        MiningSample.Environment blastEnvironment, MiningSample.Environment pathEnvironment,
-                       MiningSample.Environment smallEnvironment, @Nullable BlastMatch match, @Nullable MiningSample.Reveal reveal) {}
+                       MiningSample.Environment smallEnvironment, @Nullable MiningSample.BlastExposure blast,
+                       @Nullable XRayWorldHistory.Exposure exposure) {}
 }

@@ -3,8 +3,11 @@ package cc.watchneko.checks.impl.xray;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.predictionengine.MovementBlockShapes;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
+import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.util.Vector3i;
 import org.jetbrains.annotations.Nullable;
 
@@ -24,7 +27,7 @@ public final class XRayProcessor {
     private final XRayA blast;
     private final XRayB path;
     private final XRayC smallVeins;
-    private final Map<Vector3i, Long> digging = new LinkedHashMap<>();
+    private final Map<Vector3i, DigRequest> digging = new LinkedHashMap<>();
     private final ArrayDeque<PendingBreak> pending = new ArrayDeque<>();
     private XRaySettings settings;
     private UUID world;
@@ -37,13 +40,32 @@ public final class XRayProcessor {
         this.smallVeins = smallVeins;
     }
 
-    public void onDig(XRaySettings generation, Vector3i position, DiggingAction action, boolean accepted, long now) {
+    /** Check the acknowledged view and latest sent blocks before this dig changes the prediction. */
+    public boolean isEnclosedTarget(XRaySettings generation, Vector3i position, WrappedBlockState target) {
+        String material = XRaySettings.materialName(target.getType().getName());
+        if (!(enabled(blast, generation.blast().targets()) && generation.blast().targets().includes(material))
+                && !(enabled(smallVeins, generation.smallVeins().targets()) && generation.smallVeins().targets().includes(material))) {
+            return false;
+        }
+        var worldView = player.compensatedWorld;
+        if (worldView.getServerSentBlockId(position.x, position.y, position.z) != target.getGlobalId()) return false;
+        for (Vector3i neighbor : MiningGeometry.faces(position)) {
+            WrappedBlockState cover = worldView.getBlock(neighbor);
+            if (!cover.getType().isBlocking() || worldView.getServerSentBlockId(neighbor.x, neighbor.y, neighbor.z) != cover.getGlobalId()
+                    || !MovementBlockShapes.interaction(player, StateTypes.AIR, cover, neighbor.x, neighbor.y, neighbor.z).isFullBlock()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void onDig(XRaySettings generation, Vector3i position, DiggingAction action, boolean accepted, long now, boolean enclosed) {
         if (!updateContext() || settings != generation) return;
         drain(now);
-        digging.remove(position);
+        DigRequest previous = digging.remove(position);
         if (accepted && action != DiggingAction.CANCELLED_DIGGING) {
             if (digging.size() == MAX_PENDING) digging.remove(digging.keySet().iterator().next());
-            digging.put(position, now);
+            digging.put(position, DigRequest.accepted(action, previous, now, enclosed));
         }
     }
 
@@ -54,8 +76,8 @@ public final class XRayProcessor {
         }
         world = change.world;
         drain(change.nanos);
-        Long request = digging.remove(change.position);
-        change.matched = request != null && change.nanos - request >= 0 && change.nanos - request <= DIG_EXPIRY;
+        DigRequest request = digging.remove(change.position);
+        change.dig = request != null && request.isRecent(change.nanos) ? request : null;
         if (pending.size() == MAX_PENDING) {
             clearPending();
             interruptSampling();
@@ -93,19 +115,21 @@ public final class XRayProcessor {
             if (!change.completed && !expired) return;
             pending.removeFirst();
             change.queued = false;
-            if (expired || change.uncertain || (change.sample != null && !change.matched)) {
+            if (expired || change.uncertain || (change.sample != null && change.dig == null)) {
                 interruptSampling();
                 continue;
             }
             if (change.sample == null) continue;
+            Long enclosedStart = change.dig.enclosedStart;
+            if (enclosedStart != null && change.nanos - enclosedStart > DIG_EXPIRY) enclosedStart = null;
             if (enabled(blast, settings.blast().targets())) {
-                blast.observe(settings.blast(), world, change.position, change.nanos, change.sample);
+                blast.observe(settings.blast(), world, change.position, change.nanos, change.sample, enclosedStart);
             }
             if (enabled(path, settings.path().targets())) {
                 path.observe(settings.path(), world, change.position, change.nanos, change.sample);
             }
             if (enabled(smallVeins, settings.smallVeins().targets())) {
-                smallVeins.observe(settings.smallVeins(), world, change.position, change.nanos, change.sample);
+                smallVeins.observe(settings.smallVeins(), world, change.position, change.nanos, change.sample, enclosedStart);
             }
         }
     }
@@ -136,13 +160,29 @@ public final class XRayProcessor {
         return targets.enabled() && check.isEnabled() && !check.isExemptPermission();
     }
 
+    record DigRequest(long nanos, @Nullable Long enclosedStart) {
+        boolean isRecent(long now) {
+            return now - nanos >= 0 && now - nanos <= DIG_EXPIRY;
+        }
+
+        static DigRequest accepted(DiggingAction action, @Nullable DigRequest previous, long now, boolean enclosed) {
+            Long start = null;
+            if (action == DiggingAction.START_DIGGING) {
+                if (enclosed) start = now;
+            } else if (previous != null && previous.isRecent(now)) {
+                start = previous.enclosedStart;
+            }
+            return new DigRequest(now, start);
+        }
+    }
+
     public static final class PendingBreak {
         private final XRaySettings settings;
         private final UUID world;
         private final Vector3i position;
         private final long nanos;
         private boolean queued;
-        private boolean matched;
+        private @Nullable DigRequest dig;
         private boolean completed;
         private boolean uncertain;
         private MiningSample sample;

@@ -6,7 +6,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,9 +13,6 @@ import java.util.Map;
 import java.util.Set;
 
 final class MiningPath {
-    private static final Comparator<Column> COLUMN_ORDER = Comparator.comparingInt((Column column) -> column.x)
-            .thenComparingInt(column -> column.z).thenComparingInt(column -> column.floor);
-
     record Metrics(int blocks, int turns, int branches, int yShifts, boolean straight, Set<Vector3i> connected) {}
 
     @Nullable
@@ -24,55 +20,48 @@ final class MiningPath {
         if (MiningGeometry.distanceSquared(ore, opener) != 1 || !excavated.contains(opener)) return null;
         Set<Vector3i> cells = new HashSet<>(excavated);
         cells.add(start);
-        // Collapse vertically contiguous cells before measuring bends and branches.
-        Map<Vector3i, Column> columns = columns(cells);
-        Column startColumn = columns.get(start);
-        Column endColumn = columns.get(opener);
-        Map<Column, Column> parents = new HashMap<>();
-        ArrayDeque<Column> queue = new ArrayDeque<>();
-        parents.put(startColumn, null);
-        queue.add(startColumn);
+        Map<Vector3i, Vector3i> parents = new HashMap<>();
+        ArrayDeque<Vector3i> queue = new ArrayDeque<>();
+        parents.put(start, null);
+        queue.add(start);
         while (!queue.isEmpty()) {
-            Column column = queue.remove();
-            for (Column neighbor : column.neighbors.stream().sorted(COLUMN_ORDER).toList()) {
-                if (parents.containsKey(neighbor)) continue;
-                parents.put(neighbor, column);
+            Vector3i position = queue.remove();
+            for (Vector3i neighbor : MiningGeometry.faces(position)) {
+                if (!cells.contains(neighbor) || parents.containsKey(neighbor)) continue;
+                parents.put(neighbor, position);
                 queue.add(neighbor);
             }
         }
-        if (!parents.containsKey(endColumn)) return null;
-        List<Column> route = new ArrayList<>();
-        for (Column column = endColumn; column != null; column = parents.get(column)) route.add(column);
+        if (!parents.containsKey(opener)) return null;
+        List<Vector3i> route = new ArrayList<>();
+        for (Vector3i position = opener; position != null; position = parents.get(position)) route.add(position);
         Collections.reverse(route);
 
-        Set<Vector3i> connected = new HashSet<>();
-        for (Vector3i cell : excavated) {
-            if (!cell.equals(start) && parents.containsKey(columns.get(cell))) connected.add(cell);
-        }
-        int previousY = start.y;
-        int minY = previousY;
+        Set<Vector3i> connected = new HashSet<>(parents.keySet());
+        connected.remove(start);
+        int minY = start.y;
         int maxY = minY;
         int turns = 0;
         int previousX = 0;
         int previousZ = 0;
+        int horizontalSteps = 0;
         int yShifts = 0;
         int verticalDirection = 0;
         int verticalTravel = 0;
         for (int index = 1; index < route.size(); index++) {
-            Column previous = route.get(index - 1);
-            Column current = route.get(index);
+            Vector3i previous = route.get(index - 1);
+            Vector3i current = route.get(index);
             int dx = current.x - previous.x;
             int dz = current.z - previous.z;
-            if (index > 1 && (dx != previousX || dz != previousZ)) turns++;
-            previousX = dx;
-            previousZ = dz;
-
-            int y = index == route.size() - 1 ? opener.y : current.floor;
-            minY = Math.min(minY, y);
-            maxY = Math.max(maxY, y);
-            int dy = y - previousY;
-            previousY = y;
-            if (dy == 0) continue;
+            int dy = current.y - previous.y;
+            if (dy == 0) {
+                if (horizontalSteps++ > 0 && (dx != previousX || dz != previousZ)) turns++;
+                previousX = dx;
+                previousZ = dz;
+                continue;
+            }
+            minY = Math.min(minY, current.y);
+            maxY = Math.max(maxY, current.y);
             int direction = Integer.signum(dy);
             if (direction != verticalDirection) {
                 if (verticalTravel >= yShiftMin) yShifts++;
@@ -82,17 +71,28 @@ final class MiningPath {
             verticalTravel += Math.abs(dy);
         }
         if (verticalTravel >= yShiftMin) yShifts++;
-        if (route.size() == 1 && Math.abs(opener.y - start.y) >= yShiftMin) yShifts = 1;
-        double displacement = Math.hypot(endColumn.x - startColumn.x, endColumn.z - startColumn.z);
-        boolean straight = displacement >= 10 && maxY - minY <= 2 && displacement >= 0.66 * (route.size() - 1);
-        return new Metrics(connected.size(), turns, branches(route), yShifts, straight, Set.copyOf(connected));
+        double displacement = Math.hypot(opener.x - start.x, opener.z - start.z);
+        boolean straight = displacement >= 10 && maxY - minY <= 2 && displacement >= 0.66 * horizontalSteps;
+
+        // Group vertical cells for branch counting so headroom and floor pits stay on the route.
+        Map<Vector3i, Column> columns = columns(cells);
+        List<Column> routeColumns = new ArrayList<>();
+        Column previousColumn = null;
+        for (Vector3i position : route) {
+            Column column = columns.get(position);
+            if (column != previousColumn) {
+                routeColumns.add(column);
+                previousColumn = column;
+            }
+        }
+        return new Metrics(connected.size(), turns, branches(routeColumns), yShifts, straight, Set.copyOf(connected));
     }
 
     private static Map<Vector3i, Column> columns(Set<Vector3i> cells) {
         Map<Vector3i, Column> columns = new HashMap<>();
         for (Vector3i cell : cells) {
             if (cells.contains(MiningGeometry.offset(cell, 0, -1, 0))) continue;
-            Column column = new Column(cell.x, cell.y, cell.z);
+            Column column = new Column();
             Vector3i position = cell;
             do {
                 columns.put(position, column);
@@ -140,15 +140,6 @@ final class MiningPath {
     }
 
     private static final class Column {
-        private final int x;
-        private final int floor;
-        private final int z;
         private final Set<Column> neighbors = new HashSet<>(4);
-
-        Column(int x, int floor, int z) {
-            this.x = x;
-            this.floor = floor;
-            this.z = z;
-        }
     }
 }

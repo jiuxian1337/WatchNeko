@@ -14,13 +14,25 @@ final class XRayWorldHistory {
     private static final int MAX_POSITIONS_PER_CHUNK = 4096;
     private static final long CLEANUP_INTERVAL = TimeUnit.SECONDS.toNanos(20);
 
-    static final Evidence EMPTY = new Evidence(true, false, false, false, null, null);
-    static final Evidence UNKNOWN = new Evidence(false, false, false, false, null, null);
+    static final Evidence EMPTY = new Evidence(true, false, false, 0, null, null);
+    static final Evidence UNKNOWN = new Evidence(false, false, false, 0, null, null);
+
+    enum VeinKind {
+        MINING, SMALL;
+
+        int mask() {
+            return 1 << ordinal();
+        }
+    }
 
     record Exposure(long blastId, @Nullable UUID player, Vector3i opening, long nanos) {}
 
-    record Evidence(boolean known, boolean artificialAir, boolean placed, boolean seenVein,
-                    @Nullable String removedFamily, @Nullable Exposure exposure) {}
+    record Evidence(boolean known, boolean artificialAir, boolean placed, int seenVeins,
+                    @Nullable String removedFamily, @Nullable Exposure exposure) {
+        boolean seenVein(VeinKind kind) {
+            return (seenVeins & kind.mask()) != 0;
+        }
+    }
 
     enum Outcome {
         CONFIRMED, UNCHANGED, UNKNOWN
@@ -28,10 +40,10 @@ final class XRayWorldHistory {
 
     record Change(Vector3i position, String previous, boolean conflict) {}
 
-    private final long retention;
+    private long retention;
     private final Map<Long, ChunkHistory> chunks = new HashMap<>();
     private long nextChunkEpoch;
-    private boolean closed;
+    private long revision;
     private long omittedBlastAt;
     private boolean omittedBlast;
 
@@ -67,27 +79,27 @@ final class XRayWorldHistory {
 
     synchronized Evidence observe(Vector3i position, String material, long now) {
         ChunkHistory chunk = chunks.get(chunkKey(position.x >> 4, position.z >> 4));
-        if (closed || (chunk != null && chunk.overflow)) return UNKNOWN;
+        if (chunk != null && chunk.overflow) return UNKNOWN;
         Entry entry = chunk == null ? null : chunk.positions.get(position);
         if (entry == null) return EMPTY;
         entry.expire(now, retention);
         if (entry.pending != null || entry.uncertain || (entry.material != null && !entry.material.equals(material))) {
             return UNKNOWN;
         }
-        return new Evidence(true, entry.artificialAir, entry.placed, entry.seenVein, entry.removedFamily, entry.exposure);
+        return new Evidence(true, entry.artificialAir, entry.placed, entry.seenVeins, entry.removedFamily, entry.exposure);
     }
 
-    synchronized boolean hasSeenVein(Vector3i position, String material) {
+    synchronized boolean hasSeenVein(Vector3i position, String material, VeinKind kind) {
         Entry entry = entry(position);
-        return entry != null && entry.seenVein && material.equals(entry.material);
+        return entry != null && (entry.seenVeins & kind.mask()) != 0 && material.equals(entry.material);
     }
 
-    synchronized void markVein(Vector3i position, String material, long now) {
+    synchronized void markVein(Vector3i position, String material, VeinKind kind, long now) {
         Entry entry = writable(position, now);
         if (entry == null || entry.uncertain || (entry.material != null && !entry.material.equals(material))
                 || (entry.pending != null && !entry.pending.previous.equals(material))) return;
         entry.material = material;
-        entry.seenVein = true;
+        entry.seenVeins |= kind.mask();
     }
 
     synchronized void expose(Vector3i position, String material, Exposure exposure) {
@@ -113,11 +125,13 @@ final class XRayWorldHistory {
     }
 
     synchronized void unloadChunk(int x, int z) {
-        chunks.remove(chunkKey(x, z));
+        long key = chunkKey(x, z);
+        ChunkHistory chunk = chunks.get(key);
+        if (chunk != null && discardTransient(chunk)) chunks.remove(key);
     }
 
     synchronized long chunkEpoch(long key, long now) {
-        return closed ? 0 : chunks.computeIfAbsent(key, ignored -> new ChunkHistory(++nextChunkEpoch, now)).epoch;
+        return chunks.computeIfAbsent(key, ignored -> new ChunkHistory(++nextChunkEpoch, now)).epoch;
     }
 
     synchronized boolean matchesChunk(long key, long epoch) {
@@ -125,9 +139,21 @@ final class XRayWorldHistory {
         return chunk != null && chunk.epoch == epoch && !chunk.overflow;
     }
 
-    synchronized void close() {
-        closed = true;
-        chunks.clear();
+    synchronized long revision() {
+        return revision;
+    }
+
+    synchronized void resetTransient(long retention) {
+        this.retention = retention;
+        revision++;
+        omittedBlast = false;
+        chunks.values().removeIf(this::discardTransient);
+    }
+
+    private boolean discardTransient(ChunkHistory chunk) {
+        chunk.epoch = ++nextChunkEpoch;
+        chunk.positions.values().removeIf(Entry::discardTransient);
+        return chunk.positions.isEmpty() && !chunk.overflow;
     }
 
     private @Nullable Entry entry(Vector3i position) {
@@ -136,7 +162,6 @@ final class XRayWorldHistory {
     }
 
     private @Nullable Entry writable(Vector3i position, long now) {
-        if (closed) return null;
         long key = chunkKey(position.x >> 4, position.z >> 4);
         ChunkHistory chunk = chunks.computeIfAbsent(key, ignored -> new ChunkHistory(++nextChunkEpoch, now));
         if (chunk.overflow) return null;
@@ -161,7 +186,7 @@ final class XRayWorldHistory {
     }
 
     private static final class ChunkHistory {
-        private final long epoch;
+        private long epoch;
         private final Map<Vector3i, Entry> positions = new HashMap<>();
         private long lastCleanup;
         private boolean overflow;
@@ -177,7 +202,7 @@ final class XRayWorldHistory {
         private Change pending;
         private boolean artificialAir;
         private boolean placed;
-        private boolean seenVein;
+        private int seenVeins;
         private boolean uncertain;
         private String removedFamily;
         private Exposure exposure;
@@ -191,21 +216,29 @@ final class XRayWorldHistory {
             this.removedFamily = removedFamily;
             this.uncertain = uncertain;
             changedAt = now;
-            seenVein = false;
+            seenVeins = 0;
             exposure = null;
         }
 
         boolean expire(long now, long retention) {
             if (now - changedAt >= retention) {
                 artificialAir = false;
-                uncertain = false;
                 removedFamily = null;
             }
             if (exposure != null && now - exposure.nanos >= retention) exposure = null;
-            boolean empty = pending == null && !artificialAir && !placed && !seenVein && !uncertain
+            boolean empty = pending == null && !artificialAir && !placed && seenVeins == 0 && !uncertain
                     && removedFamily == null && exposure == null;
             if (empty) material = null;
             return empty;
+        }
+
+        boolean discardTransient() {
+            uncertain |= pending != null;
+            pending = null;
+            artificialAir = false;
+            exposure = null;
+            removedFamily = null;
+            return !placed && seenVeins == 0 && !uncertain;
         }
     }
 }

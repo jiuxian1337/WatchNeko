@@ -4,11 +4,12 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.util.Vector3i;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "XRayC", alternativeName = "XRayF", description = "Consecutive discoveries of small ore veins", setback = -1)
+@CheckData(name = "XRayC", alternativeName = "XRayF", description = "Consecutive small ore veins targeted while enclosed", setback = -1)
 public final class XRayC extends Check {
     private static final long IDLE_EXPIRY = TimeUnit.MINUTES.toNanos(15);
     private final Streak streak = new Streak();
@@ -17,13 +18,14 @@ public final class XRayC extends Check {
         super(player);
     }
 
-    void observe(XRaySettings.SmallVeins config, UUID world, Vector3i position, long now, MiningSample sample) {
-        MiningSample.Ore ore = sample.ore();
-        if (!config.targets().includes(sample.material()) || ore == null) return;
-        if (streak.add(ore, now, IDLE_EXPIRY, config)) {
+    void observe(XRaySettings.SmallVeins config, UUID world, Vector3i position, long now, MiningSample sample,
+                 @Nullable Long enclosedStart) {
+        MiningSample.SmallVein vein = sample.smallVein();
+        if (!config.targets().includes(sample.material()) || vein == null) return;
+        if (streak.add(vein, enclosedStart, now, IDLE_EXPIRY, config)) {
             flagAndAlert("world=" + world + " pos=" + position.x + "/" + position.y + "/" + position.z
-                    + " ore=" + sample.material() + " streak=" + config.triggerCount() + " size=" + ore.size()
-                    + " face-connected-size=" + ore.faceConnectedSize());
+                    + " ore=" + sample.material() + " streak=" + config.triggerCount() + " size=" + vein.size()
+                    + " face-connected-size=" + vein.faceConnectedSize());
         }
     }
 
@@ -41,15 +43,16 @@ public final class XRayC extends Check {
         private long lastDiscovery;
         private double score;
 
-        boolean add(MiningSample.Ore ore, long now, long expiry, XRaySettings.SmallVeins settings) {
-            if (ore.discovery() == MiningSample.Discovery.PREVIOUS) return false;
+        boolean add(MiningSample.SmallVein vein, @Nullable Long enclosedStart, long now, long expiry,
+                    XRaySettings.SmallVeins settings) {
+            if (vein.discovery() == MiningSample.Discovery.PREVIOUS) return false;
             if ((consecutive != 0 || score != 0) && now - lastDiscovery >= expiry) {
                 consecutive = 0;
                 score = 0;
             }
             lastDiscovery = now;
-            if (ore.discovery() != MiningSample.Discovery.FIRST || ore.smallVeinEnvironment() != MiningSample.Environment.ENCLOSED
-                    || ore.size() >= settings.smallSize()) {
+            if (vein.discovery() != MiningSample.Discovery.FIRST || vein.environment() != MiningSample.Environment.ENCLOSED
+                    || vein.size() >= settings.smallSize() || vein.reveal() == null || !vein.reveal().follows(enclosedStart)) {
                 consecutive = 0;
                 return false;
             }
