@@ -30,13 +30,12 @@ public final class Baritone extends Check {
     private final Window traverseWindow = new Window(4, 4, 90, 0);
     private final Window holdWindow = new Window(12, 15, 90, 8);
     private final Placements placements = new Placements();
+    private final LookHistory looks = new LookHistory();
 
     private UUID world;
     private long lastTeleport;
     private Settings appliedSettings;
     private boolean havePosition;
-    private Look previousLook;
-    private Look currentLook;
     private MiningSession mining;
 
     public Baritone(PlayerData player) {
@@ -67,8 +66,8 @@ public final class Baritone extends Check {
             return;
         }
         long now = System.nanoTime();
-        previousLook = currentLook;
-        currentLook = new Look(player.x, player.y, player.z, eyeHeight, player.xRot, player.yRot, now);
+        Look currentLook = new Look(player.x, player.y, player.z, eyeHeight, player.xRot, player.yRot, now);
+        looks.add(currentLook);
         if (mining != null) {
             if (mining.expired(now)) {
                 mining = null;
@@ -78,7 +77,7 @@ public final class Baritone extends Check {
         }
     }
 
-    public void onDig(BlockBreak block, boolean accepted) {
+    public void onDig(BlockBreak block, boolean accepted, long now) {
         if (!updateContext()) {
             return;
         }
@@ -86,7 +85,6 @@ public final class Baritone extends Check {
             mining = null;
             return;
         }
-        long now = System.nanoTime();
         switch (block.action) {
             case START_DIGGING -> {
                 mining = new MiningSession(block.position, now);
@@ -110,6 +108,8 @@ public final class Baritone extends Check {
     }
 
     private void checkMiningAim(BlockBreak block, long now) {
+        Look currentLook = looks.current();
+        Look previousLook = looks.previous();
         Aim aim = null;
         if (fresh(previousLook, currentLook, now, 300, 200)
                 && stableMiningPosition(previousLook, currentLook, player.x, player.y, player.z, eyeHeight())) {
@@ -131,18 +131,8 @@ public final class Baritone extends Check {
             return;
         }
         long now = System.nanoTime();
-        Aim match = null;
-        double eyeHeight = eyeHeight();
-        if (fresh(previousLook, currentLook, now, 150, 500) && currentLook.eyeHeight() == eyeHeight) {
-            Look actionLook = new Look(player.x, player.y, player.z, eyeHeight,
-                    currentLook.yaw(), currentLook.pitch(), currentLook.nanos());
-            Aim aim = placementAim(previousLook, actionLook, block.position, face);
-            if (aim.placementSnap()) {
-                match = aim;
-            }
-        }
-        Vector3i placed = new Vector3i(block.position.x + face.getModX(), block.position.y + face.getModY(),
-                block.position.z + face.getModZ());
+        Vector3i placed = block.getPlacedBlockPos();
+        Aim match = looks.matchPlacement(block.position, placed, face, player.x, player.y, player.z, eyeHeight(), now);
         placements.add(block.position, placed, match, now);
     }
 
@@ -152,7 +142,7 @@ public final class Baritone extends Check {
         }
         Aim match = placements.confirm(support, placed, now);
         if (match != null) {
-            report("B", placementWindow.add(support, 0, System.nanoTime()));
+            report("B", placementWindow.add(support, 0, now));
         }
     }
 
@@ -195,8 +185,7 @@ public final class Baritone extends Check {
     }
 
     private void clearLookAndMining() {
-        previousLook = null;
-        currentLook = null;
+        looks.clear();
         mining = null;
     }
 
@@ -276,8 +265,9 @@ public final class Baritone extends Check {
     }
 
     static Aim placementAim(Look previous, Look current, Vector3i support, BlockFace face) {
-        return aimAt(previous, current, support.x + 0.5 + face.getModX() * 0.5,
+        Angles expected = anglesTo(current, support.x + 0.5 + face.getModX() * 0.5,
                 support.y + 0.25 + face.getModY() * 0.5, support.z + 0.5 + face.getModZ() * 0.5);
+        return aim(previous, current, expected, expected);
     }
 
     static boolean validFace(BlockFace face) {
@@ -288,6 +278,10 @@ public final class Baritone extends Check {
     private static Aim aimAt(Look previous, Look current, double targetX, double targetY, double targetZ) {
         Angles before = anglesTo(previous, targetX, targetY, targetZ);
         Angles now = anglesTo(current, targetX, targetY, targetZ);
+        return aim(previous, current, before, now);
+    }
+
+    private static Aim aim(Look previous, Look current, Angles before, Angles now) {
         return new Aim(yawDistance(current.yaw(), now.yaw()), Math.abs(current.pitch() - now.pitch()),
                 yawDistance(previous.yaw(), before.yaw()), Math.abs(previous.pitch() - before.pitch()),
                 now.distance(), yawDistance(previous.yaw(), current.yaw()) + Math.abs(previous.pitch() - current.pitch()),
@@ -308,6 +302,62 @@ public final class Baritone extends Check {
     }
 
     private record Angles(float yaw, float pitch, double distance) {
+    }
+
+    static final class LookHistory {
+        private static final int MAX_SAMPLES = 32;
+        private static final long PLACEMENT_HISTORY_MILLIS = 500;
+        private static final long PLACEMENT_ACTION_MILLIS = 150;
+        private final Deque<Look> looks = new ArrayDeque<>(MAX_SAMPLES);
+
+        void add(Look look) {
+            while (!looks.isEmpty() && look.nanos() - looks.getFirst().nanos()
+                    > TimeUnit.MILLISECONDS.toNanos(PLACEMENT_HISTORY_MILLIS)) {
+                looks.removeFirst();
+            }
+            if (looks.size() == MAX_SAMPLES) {
+                looks.removeFirst();
+            }
+            looks.addLast(look);
+        }
+
+        Look current() {
+            return looks.peekLast();
+        }
+
+        Look previous() {
+            if (looks.size() < 2) {
+                return null;
+            }
+            Iterator<Look> history = looks.descendingIterator();
+            history.next();
+            return history.next();
+        }
+
+        Aim matchPlacement(Vector3i support, Vector3i placed, BlockFace face,
+                           double x, double y, double z, double eyeHeight, long now) {
+            Look current = current();
+            if (current == null || current.eyeHeight() != eyeHeight || support.equals(placed)) {
+                return null;
+            }
+            Look actionLook = new Look(x, y, z, eyeHeight, current.yaw(), current.pitch(), current.nanos());
+            Iterator<Look> history = looks.descendingIterator();
+            history.next();
+            while (history.hasNext()) {
+                Look previous = history.next();
+                if (fresh(previous, actionLook, now, PLACEMENT_ACTION_MILLIS, PLACEMENT_HISTORY_MILLIS)) {
+                    Aim candidate = placementAim(previous, actionLook, support, face);
+                    if (candidate.placementSnap()) {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
+        }
+
+        void clear() {
+            looks.clear();
+        }
     }
 
     static final class Window {
@@ -413,7 +463,10 @@ public final class Baritone extends Check {
         private final long started;
         private Look previous;
         private int count;
-        private double yawTravel;
+        private double positiveYawTravel;
+        private double negativeYawTravel;
+        private int yawDirection;
+        private int yawReversals;
         private double pitchTravel;
         private double totalPitch;
         private float minimumPitch = Float.POSITIVE_INFINITY;
@@ -434,7 +487,16 @@ public final class Baritone extends Check {
 
         void add(Look frame) {
             if (previous != null) {
-                yawTravel += yawDistance(frame.yaw(), previous.yaw());
+                double deltaYaw = GrimMath.wrapAngleTo180(frame.yaw() - previous.yaw());
+                positiveYawTravel += Math.max(0, deltaYaw);
+                negativeYawTravel += Math.max(0, -deltaYaw);
+                if (Math.abs(deltaYaw) >= 0.1) {
+                    int direction = deltaYaw > 0 ? 1 : -1;
+                    if (yawDirection != 0 && direction != yawDirection) {
+                        yawReversals++;
+                    }
+                    yawDirection = direction;
+                }
                 pitchTravel += Math.abs(frame.pitch() - previous.pitch());
             }
             previous = frame;
@@ -446,7 +508,9 @@ public final class Baritone extends Check {
 
         boolean matches(Vector3i position, long now) {
             return isTarget(position) && !expired(now) && now - started >= TimeUnit.MILLISECONDS.toNanos(150)
-                    && count >= 10 && yawTravel >= 4.0 && pitchTravel <= 0.02 && maximumPitch - minimumPitch <= 0.01
+                    && count >= 10 && yawReversals >= 2 && positiveYawTravel + negativeYawTravel >= 4.0
+                    && Math.min(positiveYawTravel, negativeYawTravel) >= 1.0
+                    && pitchTravel <= 0.02 && maximumPitch - minimumPitch <= 0.01
                     && Math.abs(totalPitch / count - 26.0) <= 0.75;
         }
     }

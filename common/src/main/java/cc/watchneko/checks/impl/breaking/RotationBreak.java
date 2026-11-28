@@ -26,7 +26,6 @@ import java.util.List;
 @CheckData(name = "RotationBreak", experimental = true)
 public class RotationBreak extends Check implements BlockBreakCheck {
     private double flagBuffer = 0; // If the player flags once, force them to play legit, or we will cancel the tick before.
-    private boolean ignorePost = false;
 
     public RotationBreak(PlayerData player) {
         super(player);
@@ -39,10 +38,10 @@ public class RotationBreak extends Check implements BlockBreakCheck {
         if (player.inVehicle()) return; // falses
         if (blockBreak.action == DiggingAction.CANCELLED_DIGGING) return; // falses
 
-        if (flagBuffer > 0 && !didRayTraceHit(blockBreak)) {
-            ignorePost = true;
-            // If the player hit and has flagged this check recently
-            if (flagAndAlert("pre-flying, action=" + blockBreak.action) && shouldModifyPackets()) {
+        if (flagBuffer > 0 && isDetectionEnabled() && !didRayTraceHit(blockBreak)) {
+            if (!flagAndAlert("pre-flying, action=" + blockBreak.action)) return;
+            blockBreak.setRotationViolationReported(true);
+            if (shouldModifyPackets()) {
                 blockBreak.cancel();
             }
         }
@@ -56,10 +55,7 @@ public class RotationBreak extends Check implements BlockBreakCheck {
         if (blockBreak.action == DiggingAction.CANCELLED_DIGGING) return; // falses
 
         // Don't flag twice
-        if (ignorePost) {
-            ignorePost = false;
-            return;
-        }
+        if (blockBreak.isRotationViolationReported() || !isDetectionEnabled()) return;
 
         if (didRayTraceHit(blockBreak)) {
             flagBuffer = Math.max(0, flagBuffer - 0.1);

@@ -29,7 +29,7 @@ public class MultiBreak extends Check implements BlockBreakCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
-        if (blockBreak.action == DiggingAction.CANCELLED_DIGGING) {
+        if (blockBreak.isCancelled() || blockBreak.action == DiggingAction.CANCELLED_DIGGING) {
             return;
         }
 

@@ -149,10 +149,6 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# Short, consistent sneaks while bridging.
-ScaffoldE:
-    cancelvl: 5
-
 # Experimental score for rapid chains of confirmed bridging placements.
 ScaffoldF:
     enabled: true
@@ -439,7 +435,7 @@ LegacyEntityActions:
     # Opposite sprint or sneak transitions within native legacy client ticks.
     enabled: true
 LegacyFastBreak:
-    # Premature dig transitions on legacy clients with non-instant blocks.
+    # Repeated same-tick completion of non-instant blocks on native legacy connections.
     enabled: true
 
 # Optional melee PvP rule. Counts main-hand swings during combat.

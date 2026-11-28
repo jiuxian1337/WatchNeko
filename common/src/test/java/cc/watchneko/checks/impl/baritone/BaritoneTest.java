@@ -64,6 +64,23 @@ class BaritoneTest {
     }
 
     @Test
+    void placementLooksBackAcrossRecentRotations() {
+        var history = new Baritone.LookHistory();
+        var support = new Vector3i(0, 64, -3);
+        var placed = new Vector3i(0, 64, -2);
+        float pitch = (float) Math.toDegrees(Math.atan2(1.37, 2.0));
+        history.add(look(165, pitch, 100));
+        history.add(look(179.9f, pitch, 550));
+        history.add(look(180, pitch, 600));
+
+        assertNotNull(history.matchPlacement(support, placed, BlockFace.SOUTH, 0.5, 64, 0, 1.62, ms(610)));
+        assertNull(history.matchPlacement(support, support, BlockFace.SOUTH, 0.5, 64, 0, 1.62, ms(610)));
+        assertNull(history.matchPlacement(support, placed, BlockFace.SOUTH, 0.5, 64, 0, 1.62, ms(751)));
+        history.add(look(180, pitch, 601));
+        assertNull(history.matchPlacement(support, placed, BlockFace.SOUTH, 0.5, 64, 0, 1.62, ms(610)));
+    }
+
+    @Test
     void placementConfirmationConsumesOnlyOneUnambiguousRequest() {
         var requests = new Baritone.Placements();
         Vector3i placed = new Vector3i(0, 64, -2);
@@ -84,17 +101,32 @@ class BaritoneTest {
     }
 
     @Test
+    void aReplacementKeepsTheClickedCoordinateWhenMatchingConfirmations() {
+        var requests = new Baritone.Placements();
+        var adjacent = MINING_TARGET.add(0, 0, 1);
+        var aim = new Baritone.Aim(0, 0, 4, 4, 2, 8, 25);
+        requests.add(MINING_TARGET, MINING_TARGET, null, ms(100));
+        requests.add(MINING_TARGET, adjacent, aim, ms(110));
+        assertNull(requests.confirm(MINING_TARGET, MINING_TARGET, ms(120)));
+        assertEquals(aim, requests.confirm(MINING_TARGET, adjacent, ms(130)));
+    }
+
+    @Test
     void traverseRequiresTheSameTargetAndSustainedPitch() {
         var session = new Baritone.MiningSession(MINING_TARGET, ms(0));
         var drifting = new Baritone.MiningSession(MINING_TARGET, ms(0));
+        var rotatingOneWay = new Baritone.MiningSession(MINING_TARGET, ms(0));
         for (int i = 1; i <= 10; i++) {
-            session.add(look(175 + i, 26, i * 50L));
-            drifting.add(look(175 + i, 26 + i * 0.03f, i * 50L));
+            float yaw = i % 2 == 0 ? 179.5f : -179.5f;
+            session.add(look(yaw, 26, i * 50L));
+            drifting.add(look(yaw, 26 + i * 0.03f, i * 50L));
+            rotatingOneWay.add(look(175 + i, 26, i * 50L));
         }
         assertTrue(session.matches(MINING_TARGET, ms(550)));
         assertFalse(session.matches(new Vector3i(0, 64, -4), ms(550)));
         assertFalse(session.matches(MINING_TARGET, ms(10_001)));
         assertFalse(drifting.matches(MINING_TARGET, ms(550)));
+        assertFalse(rotatingOneWay.matches(MINING_TARGET, ms(550)));
     }
 
     @Test

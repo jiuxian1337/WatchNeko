@@ -2,7 +2,7 @@ package cc.watchneko.platform.bukkit.initables;
 
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.baritone.Baritone;
-import cc.watchneko.checks.impl.scaffolding.ScaffoldF;
+import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
 import cc.watchneko.manager.init.start.StartableInitable;
 import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
 import cc.watchneko.platform.bukkit.events.AutoTotemListener;
@@ -50,12 +50,8 @@ public class BukkitEventManager implements StartableInitable, Listener {
             return;
         }
         Baritone baritone = player.checkManager.getBaritone();
-        ScaffoldF scaffold = player.checkManager.getCheck(ScaffoldF.class);
+        ScaffoldProcessor scaffold = player.checkManager.getBlockPlaceCheck(ScaffoldProcessor.class);
         boolean baritoneEnabled = baritone.isConfiguredEnabled();
-        boolean scaffoldEnabled = scaffold.isConfiguredEnabled();
-        if (!baritoneEnabled && !scaffoldEnabled) {
-            return;
-        }
         Block support = event.getBlockAgainst();
         Block placed = event.getBlockPlaced();
         UUID world = placed.getWorld().getUID();
@@ -64,7 +60,7 @@ public class BukkitEventManager implements StartableInitable, Listener {
         long now = System.nanoTime();
         player.runSafely(() -> {
             if (baritoneEnabled) baritone.onPlaceConfirmed(world, supportPosition, placedPosition, now);
-            if (scaffoldEnabled) scaffold.onPlaceConfirmed(world, supportPosition, placedPosition, now);
+            scaffold.onPlaceConfirmed(world, supportPosition, placedPosition, now);
         });
     }
 }

@@ -155,10 +155,6 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# 连续搭路时过短、过于一致的潜行时长。
-ScaffoldE:
-    cancelvl: 5
-
 # 实验性检查，按服务端确认的连续搭桥放置评分。
 ScaffoldF:
     enabled: true

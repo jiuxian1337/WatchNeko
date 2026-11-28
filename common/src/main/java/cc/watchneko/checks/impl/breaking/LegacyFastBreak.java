@@ -6,6 +6,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.BlockBreak;
+import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -13,7 +14,7 @@ import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.util.Vector3i;
 
-@CheckData(name = "LegacyFastBreak", description = "Repeated premature legacy block dig transitions",
+@CheckData(name = "LegacyFastBreak", description = "Repeated same-tick completion of non-instant legacy block breaks",
         experimental = true, requiresExperimentalChecks = false, requiresExactPunishmentMatch = true, setback = -1)
 public final class LegacyFastBreak extends Check implements PacketCheck {
     private final DigTiming timing = new DigTiming();
@@ -51,7 +52,10 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
             return;
         }
         boolean report = switch (block.action) {
-            case START_DIGGING -> timing.start(block.position, nonInstant);
+            case START_DIGGING -> {
+                timing.start(block.position, nonInstant);
+                yield false;
+            }
             case FINISHED_DIGGING -> timing.finish(block.position, nonInstant);
             default -> {
                 timing.reset();
@@ -59,8 +63,7 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
             }
         };
         if (report) {
-            flagAndAlert(block.action == DiggingAction.START_DIGGING
-                    ? "restart immediately after completion" : "started and finished in the same tick");
+            flagAndAlert("started and finished in the same tick");
         }
     }
 
@@ -72,7 +75,9 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
             timing.reset();
         }
         if (!isConfiguredEnabled() || player.disableGrim || isExemptPermission()
-                || player.getClientVersion().isNewerThan(ClientVersion.V_1_8) || player.gamemode != GameMode.SURVIVAL
+                || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
+                || player.getClientVersion() != PacketEvents.getAPI().getServerManager().getVersion().toClientVersion()
+                || player.gamemode != GameMode.SURVIVAL
                 || player.inVehicle() || player.packetStateData.lastPacketWasTeleport
                 || player.getSetbackTeleportUtil().shouldBlockMovement()) {
             timing.reset();
@@ -85,32 +90,23 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
 
     static final class DigTiming {
         private Vector3i started;
-        private Vector3i finished;
         private long tick;
         private long startTick;
-        private long finishTick;
         private int sameTickFinishes;
-        private int rapidRestarts;
 
         void tick() {
             tick++;
         }
 
-        boolean start(Vector3i block, boolean nonInstant) {
+        void start(Vector3i block, boolean nonInstant) {
             if (!nonInstant) {
                 reset();
-                return false;
+                return;
             }
-            boolean shortDelay = finished != null && !finished.equals(block) && tick - finishTick <= 1;
-            finished = null;
             if (!block.equals(started)) {
                 started = block;
                 startTick = tick;
             }
-            rapidRestarts = shortDelay ? rapidRestarts + 1 : Math.max(0, rapidRestarts - 1);
-            if (rapidRestarts < 3) return false;
-            rapidRestarts = 0;
-            return true;
         }
 
         boolean finish(Vector3i block, boolean nonInstant) {
@@ -119,8 +115,6 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
                 return false;
             }
             started = null;
-            finished = block;
-            finishTick = tick;
             sameTickFinishes = tick == startTick ? sameTickFinishes + 1 : Math.max(0, sameTickFinishes - 1);
             if (sameTickFinishes < 3) return false;
             sameTickFinishes = 0;
@@ -129,9 +123,7 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
 
         void reset() {
             started = null;
-            finished = null;
             sameTickFinishes = 0;
-            rapidRestarts = 0;
         }
     }
 }

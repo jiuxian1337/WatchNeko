@@ -1,83 +1,119 @@
 package cc.watchneko.checks.impl.scaffolding;
 
+import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.type.BlockPlaceCheck;
+import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor.Placement;
 import cc.watchneko.player.PlayerData;
-import cc.watchneko.utils.anticheat.update.BlockPlace;
 import cc.watchneko.utils.lists.EvictingList;
 import cc.watchneko.utils.math.GrimMath;
-import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.protocol.world.BlockFace;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "ScaffoldE", description = "Short, consistent sneaks while bridging")
-public final class ScaffoldE extends BlockPlaceCheck {
+@CheckData(name = "ScaffoldE", description = "Short, consistent sneaks during confirmed bridging", setback = -1)
+public final class ScaffoldE extends Check {
     private final SneakPattern pattern = new SneakPattern();
 
     public ScaffoldE(PlayerData player) {
         super(player);
     }
 
-    @Override
-    public void onPacketReceive(PacketReceiveEvent event) {
-        if (!pattern.bridging) {
-            return;
-        }
-        if (!canTrack()) {
-            pattern.reset();
-        } else if (!event.isCancelled() && isTickPacket(event.getPacketType())) {
-            pattern.tick(System.nanoTime(), player.isSneaking);
-        }
+    boolean isTracking() {
+        return isEnabled() && !isExemptPermission();
     }
 
-    @Override
-    public void onBlockPlace(BlockPlace place) {
-        if (!canTrack()) {
+    void onClientTick(long now) {
+        if (!isTracking() || !player.isTickingReliablyFor(3)) {
             pattern.reset();
             return;
         }
-        if (!place.isBlock || place.isCancelled() || place.position.y >= player.y) {
-            return;
-        }
-        BlockFace face = place.getFace();
-        if (face == BlockFace.UP || face == BlockFace.DOWN || face == BlockFace.OTHER) {
-            return;
-        }
+        report(pattern.tick(now, player.isSneaking));
+    }
 
-        Match match = pattern.place(System.nanoTime());
-        if (match != null && flagAndAlert(String.format(Locale.ROOT, "std=%.3f, avg=%.3f", match.deviation(), match.average()))) {
-            player.resyncPose();
-            player.mitigateDamage();
-            if (shouldCancel() && shouldModifyPackets()) {
-                place.resync();
-            }
+    Sneak sneakAtPlacement(long now) {
+        return isTracking() && player.isTickingReliablyFor(3) ? pattern.sneakAtPlacement(now) : null;
+    }
+
+    void onPlaceConfirmed(Placement placement) {
+        if (isTracking()) {
+            report(pattern.confirm(placement));
+        } else {
+            pattern.reset();
         }
     }
 
-    private boolean canTrack() {
-        return isEnabled() && !player.disableGrim && !isExemptPermission()
-                && !player.inVehicle() && !player.isFlying && !player.isGliding
-                && !player.packetStateData.lastPacketWasTeleport;
+    void breakChain() {
+        pattern.breakChain();
+    }
+
+    void reset() {
+        pattern.reset();
+    }
+
+    private void report(Match match) {
+        if (match != null) {
+            flagAndAlert(String.format(Locale.ROOT, "std=%.3f, avg=%.3f", match.deviation(), match.average()));
+        }
     }
 
     record Match(double deviation, double average) {
     }
 
+    static final class Sneak {
+        private final long generation;
+        private int ticks;
+        private long lastUpdate;
+        private boolean released;
+        private boolean placed;
+
+        Sneak(long generation) {
+            this.generation = generation;
+        }
+    }
+
     static final class SneakPattern {
         private static final long BRIDGE_WINDOW = TimeUnit.SECONDS.toNanos(4);
-        private static final long RELEASE_DELAY = TimeUnit.MILLISECONDS.toNanos(50);
+        private static final long PLACEMENT_WINDOW = TimeUnit.MILLISECONDS.toNanos(150);
         private final EvictingList<Integer> samples = new EvictingList<>(25);
-        private boolean bridging;
-        private long lastPlace;
-        private long lastSneak;
-        private int sneakTicks;
+        private Placement lastPlacement;
+        private Sneak latest;
+        private Sneak awaitingRelease;
+        private long generation;
 
-        Match place(long now) {
-            expire(now);
-            bridging = true;
-            lastPlace = now;
+        Match confirm(Placement placement) {
+            if (lastPlacement != null) {
+                long gap = placement.nanos() - lastPlacement.nanos();
+                if (gap <= 0 || gap >= BRIDGE_WINDOW || !placement.support().equals(lastPlacement.placed())) {
+                    breakChain();
+                }
+            }
+            Sneak sneak = placement.sneak();
+            if (sneak == null || sneak.placed || sneak.generation != generation) {
+                breakChain();
+                return null;
+            }
+            lastPlacement = placement;
+            sneak.placed = true;
+            if (sneak.released) {
+                return add(sneak.ticks);
+            }
+            awaitingRelease = sneak;
+            return null;
+        }
+
+        Sneak sneakAtPlacement(long now) {
+            if (latest == null || latest.placed) {
+                return null;
+            }
+            long age = now - latest.lastUpdate;
+            if (age >= 0 && age <= PLACEMENT_WINDOW) {
+                return latest;
+            }
+            return null;
+        }
+
+        private Match add(int sneakTicks) {
+            samples.add(sneakTicks);
             if (!samples.isFull()) {
                 return null;
             }
@@ -87,30 +123,37 @@ public final class ScaffoldE extends BlockPlaceCheck {
             return deviation < 3.15 && average < 3.5 ? new Match(deviation, average) : null;
         }
 
-        void tick(long now, boolean sneaking) {
-            expire(now);
-            if (!bridging) {
-                return;
-            }
-            if (sneaking) {
-                sneakTicks++;
-                lastSneak = now;
-            } else if (sneakTicks > 0 && now - lastSneak > RELEASE_DELAY) {
-                samples.add(sneakTicks);
-                sneakTicks = 0;
-            }
-        }
-
-        private void expire(long now) {
-            if (bridging && now - lastPlace >= BRIDGE_WINDOW) {
+        Match tick(long now, boolean sneaking) {
+            if (latest != null && !latest.released && now - latest.lastUpdate > PLACEMENT_WINDOW) {
                 reset();
             }
+            if (sneaking) {
+                if (latest == null || latest.released) {
+                    latest = new Sneak(generation);
+                }
+                latest.ticks++;
+                latest.lastUpdate = now;
+            } else if (latest != null && !latest.released) {
+                latest.released = true;
+                latest.lastUpdate = now;
+                if (latest == awaitingRelease) {
+                    awaitingRelease = null;
+                    return add(latest.ticks);
+                }
+            }
+            return null;
+        }
+
+        void breakChain() {
+            lastPlacement = null;
+            awaitingRelease = null;
+            samples.clear();
         }
 
         void reset() {
-            bridging = false;
-            sneakTicks = 0;
-            samples.clear();
+            generation++;
+            latest = null;
+            breakChain();
         }
     }
 }

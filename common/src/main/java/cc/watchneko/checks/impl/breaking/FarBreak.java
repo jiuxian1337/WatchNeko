@@ -20,7 +20,10 @@ public class FarBreak extends Check implements BlockBreakCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
-        if (player.gamemode == GameMode.SPECTATOR || player.inVehicle() || blockBreak.action == DiggingAction.CANCELLED_DIGGING)
+        if (!isDetectionEnabled() || blockBreak.isCancelled() || player.gamemode == GameMode.SPECTATOR || player.inVehicle()
+                || player.packetStateData.lastPacketWasTeleport || player.getSetbackTeleportUtil().shouldBlockMovement()
+                || !player.getSetbackTeleportUtil().pendingTeleports.isEmpty()
+                || blockBreak.action == DiggingAction.CANCELLED_DIGGING)
             return; // falses
 
         double min = Double.MAX_VALUE;
@@ -36,7 +39,7 @@ public class FarBreak extends Check implements BlockBreakCheck {
         double maxReach = player.compensatedEntities.self.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
         if (player.packetStateData.didLastMovementIncludePosition || player.canSkipTicks()) {
             double threshold = player.getMovementThreshold();
-            maxReach += Math.hypot(threshold, threshold);
+            maxReach += Math.sqrt(3) * threshold;
         }
 
         if (min > maxReach * maxReach && flagAndAlert(String.format("distance=%.2f", Math.sqrt(min))) && shouldModifyPackets()) {

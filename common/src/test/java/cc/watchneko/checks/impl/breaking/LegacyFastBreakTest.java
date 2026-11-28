@@ -12,7 +12,7 @@ class LegacyFastBreakTest {
         var timing = new LegacyFastBreak.DigTiming();
         for (int index = 0; index < 3; index++) {
             var block = new Vector3i(index, 64, 0);
-            assertFalse(timing.start(block, true));
+            timing.start(block, true);
             if (index < 2) {
                 assertFalse(timing.finish(block, true));
             } else {
@@ -24,19 +24,13 @@ class LegacyFastBreakTest {
     }
 
     @Test
-    void detectsFastRestartsSeparatelyFromSameTickFinishes() {
+    void acceptsFreshClicksImmediatelyAfterOrdinaryMiningCompletes() {
         var timing = new LegacyFastBreak.DigTiming();
         for (int index = 0; index < 4; index++) {
             var block = new Vector3i(index, 64, 0);
-            if (index < 3) {
-                assertFalse(timing.start(block, true));
-            } else {
-                assertTrue(timing.start(block, true));
-            }
-            timing.tick();
+            timing.start(block, true);
             timing.tick();
             assertFalse(timing.finish(block, true));
-            timing.tick();
         }
     }
 
@@ -45,9 +39,9 @@ class LegacyFastBreakTest {
         var timing = new LegacyFastBreak.DigTiming();
         for (int index = 0; index < 10; index++) {
             var source = new Vector3i(index, 64, 0);
-            assertFalse(timing.start(source, true));
+            timing.start(source, true);
             assertFalse(timing.finish(new Vector3i(index, 64, 1), true));
-            assertFalse(timing.start(source, false));
+            timing.start(source, false);
             assertFalse(timing.finish(source, false));
         }
     }

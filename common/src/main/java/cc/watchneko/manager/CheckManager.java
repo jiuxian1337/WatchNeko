@@ -316,10 +316,8 @@ public class CheckManager {
                 .put(ScaffoldB.class, new ScaffoldB(player))
                 .put(ScaffoldC.class, new ScaffoldC(player))
                 .put(ScaffoldD.class, new ScaffoldD(player))
-                .put(ScaffoldE.class, new ScaffoldE(player))
                 .put(ScaffoldProcessor.class, new ScaffoldProcessor(player))
                 .put(PacketOrderN.class, new PacketOrderN(player))
-                .put(DuplicateRotPlace.class, new DuplicateRotPlace(player))
                 .put(GhostBlockMitigation.class, new GhostBlockMitigation(player))
                 .build();
 
@@ -371,6 +369,7 @@ public class CheckManager {
                 .put(Hitboxes.class, new Hitboxes(player)) // Hitboxes is invoked by Reach
                 .put(Baritone.class, new Baritone(player))
                 .put(ChestStealer.class, new ChestStealer(player))
+                .put(ScaffoldE.class, new ScaffoldE(player))
                 .put(ScaffoldF.class, new ScaffoldF(player))
                 .put(AimY.class, new AimY(player))
                 .put(AimZ.class, new AimZ(player))
