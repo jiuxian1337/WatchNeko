@@ -30,11 +30,10 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
     private boolean picking;
     private boolean clickingInInventory;
     private boolean closingInventory;
-    private boolean quickMoveClicking;
-    private boolean pickUpClicking;
     private boolean leavingBed;
     private boolean startingToGlide;
     private boolean jumpingWithMount;
+    private long lastTeleport;
 
     public PacketOrderProcessor(final PlayerData player) {
         super(player);
@@ -43,6 +42,15 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         final PacketTypeCommon packetType = event.getPacketType();
+        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(packetType)
+                || player.packetStateData.lastPacketWasTeleport || lastTeleport != player.lastServerTeleport
+                || player.getClientVersion().isOlderThan(ClientVersion.V_1_21_2)
+                && !player.compensatedWorld.isChunkLoaded(GrimMath.floor(player.x) >> 4, GrimMath.floor(player.z) >> 4)) {
+            reset();
+            lastTeleport = player.lastServerTeleport;
+            return;
+        }
+        if (event.isCancelled()) return;
 
         if (packetType == PacketType.Play.Client.CLIENT_STATUS) {
             if (new WrapperPlayClientClientStatus(event).getAction() == WrapperPlayClientClientStatus.Action.OPEN_INVENTORY_ACHIEVEMENT) {
@@ -50,7 +58,9 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
             }
         }
 
-        if (packetType == PacketType.Play.Client.INTERACT_ENTITY) {
+        if (packetType == PacketType.Play.Client.ATTACK) {
+            attacking = true;
+        } else if (packetType == PacketType.Play.Client.INTERACT_ENTITY) {
             if (new WrapperPlayClientInteractEntity(event).getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
                 attacking = true;
             } else {
@@ -94,50 +104,46 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
             }
         }
 
-        if (packetType == PacketType.Play.Client.PICK_ITEM) {
+        if (isPickItem(packetType)) {
             picking = true;
         }
 
         if (packetType == PacketType.Play.Client.CLICK_WINDOW) {
             clickingInInventory = true;
-
-            switch (new WrapperPlayClientClickWindow(event).getWindowClickType()) {
-                case QUICK_MOVE -> quickMoveClicking = true;
-                case PICKUP, PICKUP_ALL -> pickUpClicking = true;
-            }
         }
 
         if (packetType == PacketType.Play.Client.CLOSE_WINDOW) {
             closingInventory = true;
         }
+    }
 
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(packetType)
-                || player.getClientVersion().isOlderThan(ClientVersion.V_1_21_2)
-                && !player.compensatedWorld.isChunkLoaded(GrimMath.floor(player.x) >> 4, GrimMath.floor(player.z) >> 4)) {
-            openingInventory = false;
-            swapping = false;
-            dropping = false;
-            attacking = false;
-            interacting = false;
-            releasing = false;
-            digging = false;
-            placing = false;
-            using = false;
-            picking = false;
-            sprinting = false;
-            sneaking = false;
-            clickingInInventory = false;
-            closingInventory = false;
-            quickMoveClicking = false;
-            pickUpClicking = false;
-            leavingBed = false;
-            startingToGlide = false;
-            jumpingWithMount = false;
-        }
+    private void reset() {
+        openingInventory = false;
+        swapping = false;
+        dropping = false;
+        attacking = false;
+        interacting = false;
+        releasing = false;
+        digging = false;
+        placing = false;
+        using = false;
+        picking = false;
+        sprinting = false;
+        sneaking = false;
+        clickingInInventory = false;
+        closingInventory = false;
+        leavingBed = false;
+        startingToGlide = false;
+        jumpingWithMount = false;
     }
 
     @Contract(pure = true)
     public boolean isRightClicking() {
         return placing || using || interacting;
+    }
+
+    static boolean isPickItem(PacketTypeCommon type) {
+        return type == PacketType.Play.Client.PICK_ITEM || type == PacketType.Play.Client.PICK_ITEM_FROM_BLOCK
+                || type == PacketType.Play.Client.PICK_ITEM_FROM_ENTITY;
     }
 }

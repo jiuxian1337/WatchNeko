@@ -25,34 +25,54 @@ public final class CrashQ extends ExperimentalCrashCheck {
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
-        if (event.isCancelled() || event.getPacketType() != PacketType.Play.Server.RECIPE_BOOK_ADD
-                || !checksAdvertisement(event.getServerVersion())
+        var type = event.getPacketType();
+        if ((type != PacketType.Play.Server.RECIPE_BOOK_ADD && type != PacketType.Play.Server.CONFIGURATION_START)
+                || event.isCancelled() || !checksAdvertisement(event.getServerVersion())
                 || player.getClientVersion() != event.getServerVersion().toClientVersion()) return;
+        if (type == PacketType.Play.Server.CONFIGURATION_START) {
+            event.getTasksAfterSend().add(() -> {
+                if (!event.isCancelled()) resetBook();
+            });
+            return;
+        }
         if (!active()) {
-            advertised.clear();
-            receivedBook = false;
-            exceededCapacity = false;
+            resetBook();
             return;
         }
         var book = new WrapperPlayServerRecipeBookAdd(event);
-        event.getTasksAfterSend().add(() -> {
-            if (event.isCancelled() || exceededCapacity) return;
-            // Keep sent IDs across removals so an in-flight request using the previous book remains valid.
-            for (var entry : book.getEntries()) {
-                advertised.add(entry.getContents().getId().getId());
-                if (advertised.size() > MAX_TRACKED_DISPLAYS) {
-                    advertised.clear();
-                    exceededCapacity = true;
-                    return;
-                }
+        event.getTasksAfterSend().add(() -> recordSentBook(event, book));
+    }
+
+    private void recordSentBook(PacketSendEvent event, WrapperPlayServerRecipeBookAdd book) {
+        if (event.isCancelled() || exceededCapacity) return;
+        if (event.needsReEncode()) {
+            if (!(event.getLastUsedWrapper() instanceof WrapperPlayServerRecipeBookAdd written)) {
+                resetBook();
+                return;
             }
-            receivedBook |= book.isReplace();
-        });
+            book = written;
+        }
+        // Keep sent IDs across removals so an in-flight request using the previous book remains valid.
+        for (var entry : book.getEntries()) {
+            advertised.add(entry.getContents().getId().getId());
+            if (advertised.size() > MAX_TRACKED_DISPLAYS) {
+                advertised.clear();
+                exceededCapacity = true;
+                return;
+            }
+        }
+        receivedBook |= book.isReplace();
+    }
+
+    private void resetBook() {
+        advertised.clear();
+        receivedBook = false;
+        exceededCapacity = false;
     }
 
     @Override
     void checkPacket(PacketReceiveEvent event) {
-        if (event.getServerVersion().isOlderThan(ServerVersion.V_1_21_2)) return;
+        if (!checksAdvertisement(event.getServerVersion())) return;
         RecipeDisplayId recipe;
         if (event.getPacketType() == PacketType.Play.Client.CRAFT_RECIPE_REQUEST) {
             recipe = new WrapperPlayClientCraftRecipeRequest(event).getRecipeId();
@@ -67,11 +87,11 @@ public final class CrashQ extends ExperimentalCrashCheck {
             reject(event, "negative-recipe-id");
         } else if (receivedBook && !exceededCapacity && !advertised.contains(id)
                 && player.getClientVersion() == event.getServerVersion().toClientVersion()) {
-            reject(event, "unadvertised-recipe-id");
+            restrict(event, "unadvertised-recipe-id");
         }
     }
 
-    private static boolean checksAdvertisement(ServerVersion version) {
-        return version == ServerVersion.V_1_21_2 || version == ServerVersion.V_1_21_3;
+    static boolean checksAdvertisement(ServerVersion version) {
+        return version.isNewerThanOrEquals(ServerVersion.V_1_21_2);
     }
 }

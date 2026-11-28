@@ -7,14 +7,14 @@ import cc.watchneko.utils.anticheat.update.BlockBreak;
 import cc.watchneko.utils.anticheat.update.BlockPlace;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
 
 @CheckData(name = "BadPacketsH", description = "Sent unexpected sequence id", experimental = true)
 public class BadPacketsH extends BlockPlaceCheck {
-    private final boolean isSupportedVersion = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_19) && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_19);
+    private final boolean nativeSequence = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_19)
+            && PacketEvents.getAPI().getServerManager().getVersion().toClientVersion() == player.getClientVersion();
     private int lastSequence;
 
     public BadPacketsH(final PlayerData player) {
@@ -23,7 +23,7 @@ public class BadPacketsH extends BlockPlaceCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM
+        if (nativeSequence && event.getPacketType() == PacketType.Play.Client.USE_ITEM
                 && shouldCancel(new WrapperPlayClientUseItem(event).getSequence())) {
             event.setCancelled(true);
             player.onPacketCancel();
@@ -39,6 +39,7 @@ public class BadPacketsH extends BlockPlaceCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
+        if (!nativeSequence) return;
         switch (blockBreak.action) {
             case START_DIGGING, FINISHED_DIGGING -> {
                 if (shouldCancel(blockBreak.sequence)) {
@@ -54,7 +55,8 @@ public class BadPacketsH extends BlockPlaceCheck {
     }
 
     public boolean shouldCancel(int sequence) {
-        if (isSupportedVersion && sequence != lastSequence + 1) {
+        if (!nativeSequence) return false;
+        if (sequence != lastSequence + 1) {
             if (flagAndAlert("expected=" + (lastSequence + 1) + ", id=" + sequence) && shouldModifyPackets()) {
                 lastSequence = sequence;
                 return true;

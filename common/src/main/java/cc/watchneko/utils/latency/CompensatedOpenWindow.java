@@ -12,14 +12,14 @@ import java.util.TreeMap;
 public final class CompensatedOpenWindow {
     public static final int PLAYER_INVENTORY = 0;
     private static final int CLOSED = -1;
+    private static final int UNKNOWN_SLOT_COUNT = -1;
 
     // Each entry represents a possible last server window change and the screens the client could have after it.
-    private final NavigableMap<Long, Set<Integer>> possibleWindows = new TreeMap<>();
+    private final NavigableMap<Long, PossibleWindow> possibleWindows = new TreeMap<>();
     private long nextChange;
-    private long confirmedServerClose;
 
     public CompensatedOpenWindow() {
-        possibleWindows.put(0L, new HashSet<>(Set.of(CLOSED)));
+        possibleWindows.put(0L, new PossibleWindow(new HashSet<>(Set.of(CLOSED)), UNKNOWN_SLOT_COUNT));
     }
 
     public ServerChange serverOpen(int windowId, boolean mayStayClosed) {
@@ -39,23 +39,21 @@ public final class CompensatedOpenWindow {
         if (change.mayStayClosed()) {
             screens.add(CLOSED);
         }
-        possibleWindows.put(change.sequence(), screens);
+        possibleWindows.put(change.sequence(), new PossibleWindow(screens, UNKNOWN_SLOT_COUNT));
     }
 
     public void confirm(ServerChange change) {
+        confirm(change, UNKNOWN_SLOT_COUNT);
+    }
+
+    public void confirm(ServerChange change, int slotCount) {
+        if (change.sequence() < possibleWindows.firstKey()) return;
         mayHaveApplied(change);
-        possibleWindows.headMap(change.sequence(), false).clear();
-    }
-
-    public void confirmServerClose(ServerChange change) {
-        if (change.windowId() == CLOSED && change.sequence() >= possibleWindows.firstKey()) {
-            confirmedServerClose = Math.max(confirmedServerClose, change.sequence());
+        if (slotCount >= 0) {
+            Set<Integer> screens = possibleWindows.get(change.sequence()).screens();
+            possibleWindows.put(change.sequence(), new PossibleWindow(screens, slotCount));
         }
-        confirm(change);
-    }
-
-    public long getConfirmedServerClose() {
-        return confirmedServerClose;
+        possibleWindows.headMap(change.sequence(), false).clear();
     }
 
     public void onPlayerInventoryOpened() {
@@ -72,11 +70,17 @@ public final class CompensatedOpenWindow {
         if (windowId <= PLAYER_INVENTORY) return -1;
         long sequence = -1;
         for (var entry : possibleWindows.entrySet()) {
-            if (!entry.getValue().contains(windowId)) continue;
+            if (!entry.getValue().screens().contains(windowId)) continue;
             if (sequence != -1) return -1;
             sequence = entry.getKey();
         }
         return sequence;
+    }
+
+    public int getContainerSlotCount(int windowId) {
+        if (possibleWindows.size() != 1) return UNKNOWN_SLOT_COUNT;
+        long sequence = getContainerSequence(windowId);
+        return sequence < 0 ? UNKNOWN_SLOT_COUNT : possibleWindows.get(sequence).slotCount();
     }
 
     public void onClientClose(int windowId) {
@@ -85,13 +89,13 @@ public final class CompensatedOpenWindow {
     }
 
     public void mayHaveClosed() {
-        possibleWindows.lastEntry().getValue().add(CLOSED);
+        possibleWindows.lastEntry().getValue().screens().add(CLOSED);
     }
 
     private void observe(int windowId, int resultingWindow, boolean mayOpenPlayerInventory) {
         Long firstMatch = null;
         for (var entry : possibleWindows.entrySet()) {
-            if (matches(entry.getValue(), windowId, mayOpenPlayerInventory)) {
+            if (matches(entry.getValue().screens(), windowId, mayOpenPlayerInventory)) {
                 firstMatch = entry.getKey();
                 break;
             }
@@ -100,12 +104,13 @@ public final class CompensatedOpenWindow {
 
         // It took at least this many server changes to produce the observed client packet.
         possibleWindows.headMap(firstMatch, false).clear();
-        Set<Integer> screens = possibleWindows.get(firstMatch);
+        Set<Integer> screens = possibleWindows.get(firstMatch).screens();
         screens.clear();
         screens.add(resultingWindow);
 
         // A later server change may apply before or after this client packet was sent.
-        for (Set<Integer> laterScreens : possibleWindows.tailMap(firstMatch, false).values()) {
+        for (PossibleWindow window : possibleWindows.tailMap(firstMatch, false).values()) {
+            Set<Integer> laterScreens = window.screens();
             if (matches(laterScreens, windowId, mayOpenPlayerInventory)) {
                 laterScreens.add(resultingWindow);
             }
@@ -117,18 +122,21 @@ public final class CompensatedOpenWindow {
     }
 
     public boolean mustBeOpen() {
-        for (Set<Integer> screens : possibleWindows.values()) {
-            if (screens.contains(CLOSED)) return false;
+        for (PossibleWindow window : possibleWindows.values()) {
+            if (window.screens().contains(CLOSED)) return false;
         }
         return true;
     }
 
     public boolean mustBeClosed() {
-        for (Set<Integer> screens : possibleWindows.values()) {
+        for (PossibleWindow window : possibleWindows.values()) {
+            Set<Integer> screens = window.screens();
             if (screens.size() != 1 || !screens.contains(CLOSED)) return false;
         }
         return true;
     }
 
     public record ServerChange(long sequence, int windowId, boolean mayStayClosed) {}
+
+    private record PossibleWindow(Set<Integer> screens, int slotCount) {}
 }

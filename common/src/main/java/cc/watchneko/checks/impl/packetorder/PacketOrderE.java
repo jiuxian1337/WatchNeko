@@ -12,7 +12,7 @@ import java.util.ArrayDeque;
 
 @CheckData(name = "PacketOrderE", experimental = true)
 public class PacketOrderE extends Check implements PostPredictionCheck {
-    private final ArrayDeque<String> flags = new ArrayDeque<>();
+    private final ArrayDeque<Report> flags = new ArrayDeque<>();
     private boolean setback;
 
     public PacketOrderE(final PlayerData player) {
@@ -21,6 +21,7 @@ public class PacketOrderE extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
+        if (event.isCancelled()) return;
         if (event.getPacketType() == PacketType.Play.Client.HELD_ITEM_CHANGE) {
             if (player.packetOrderProcessor.isAttacking()
                     || player.packetOrderProcessor.isRightClicking()
@@ -39,13 +40,13 @@ public class PacketOrderE extends Check implements PostPredictionCheck {
                         + ", sneaking=" + player.packetOrderProcessor.isSneaking()
                         + ", sprinting=" + player.packetOrderProcessor.isSprinting()
                         + ", bed=" + player.packetOrderProcessor.isLeavingBed()
-                        + ", sprinting=" + player.packetOrderProcessor.isSprinting()
                         + ", gliding=" + player.packetOrderProcessor.isStartingToGlide()
                         + ", mountJumping=" + player.packetOrderProcessor.isJumpingWithMount();
-                if (player.canSkipTicks() && flags.add(verbose) || flagAndAlert(verbose)) {
-                    if (player.packetOrderProcessor.isUsing()) {
-                        setback = true;
-                    }
+                boolean usingItem = player.packetOrderProcessor.isUsing();
+                if (player.canSkipTicks()) {
+                    flags.add(new Report(verbose, usingItem));
+                } else if (flagAndAlert(verbose) && usingItem) {
+                    setback = true;
                 }
             }
         }
@@ -62,15 +63,16 @@ public class PacketOrderE extends Check implements PostPredictionCheck {
         }
 
         if (player.isTickingReliablyFor(3)) {
-            for (String verbose : flags) {
-                if (flagAndAlert(verbose) && setback) {
-                    setback = false;
-                    setbackIfAboveSetbackVL();
-                }
+            boolean acceptedItemUseReport = false;
+            for (Report report : flags) {
+                acceptedItemUseReport |= flagAndAlert(report.verbose()) && report.usingItem();
             }
+            if (acceptedItemUseReport) setbackIfAboveSetbackVL();
         }
 
         setback = false;
         flags.clear();
     }
+
+    private record Report(String verbose, boolean usingItem) {}
 }

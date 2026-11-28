@@ -98,6 +98,7 @@ public final class ChestStealer extends Check {
     private record PendingClick(Click click, long nanos) {}
 
     static final class Tracker {
+        private static final double MIN_PACKET_GAP_MILLIS = 8;
         private static final int MIN_DISTINCT_SLOTS = 5;
         private static final int MAX_SLOTS = 54;
         private static final int MAX_CLICKS = 64;
@@ -154,7 +155,7 @@ public final class ChestStealer extends Check {
             if (!window.slots.isEmpty()) {
                 double gapMillis = (next.nanos() - window.lastTransfer) / NANOS_PER_MILLI;
                 // Batched inputs can make ordinary clicks look artificially short and regular.
-                if (gapMillis < 8 || gapMillis > 250) {
+                if (gapMillis < MIN_PACKET_GAP_MILLIS || gapMillis > 250) {
                     invalidateWindow();
                     return;
                 }
@@ -220,7 +221,9 @@ public final class ChestStealer extends Check {
                 double closeMillis = (closedAt - lastTransfer) / NANOS_PER_MILLI;
                 double mean = sumMillis / (distinctSlots - 1);
                 double deviation = Math.sqrt(Math.max(0, sumSquaredMillis / (distinctSlots - 1) - mean * mean));
-                if (closeMillis < 0 || closeMillis > 125 || mean > 105 || deviation > mean * 0.14) return null;
+                if (closeMillis < MIN_PACKET_GAP_MILLIS || closeMillis > 125 || mean > 105 || deviation > mean * 0.14) {
+                    return null;
+                }
                 return new Match(distinctSlots, mean, deviation, closeMillis);
             }
         }

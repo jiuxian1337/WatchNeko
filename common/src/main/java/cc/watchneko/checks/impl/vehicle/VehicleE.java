@@ -17,7 +17,8 @@ public class VehicleE extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(final PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.STEER_BOAT) {
+        if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.STEER_BOAT
+                && !player.vehicleData.wasVehicleSwitch && !player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(1)) {
             final EntityType vehicle = player.getVehicleType();
 
             if (!EntityTypes.isTypeInstanceOf(vehicle, EntityTypes.BOAT)) {

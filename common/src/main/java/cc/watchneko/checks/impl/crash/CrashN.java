@@ -8,7 +8,7 @@ import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 
 @CheckData(name = "CrashN", description = "Oversized incoming packet", experimental = true, setback = -1)
 public final class CrashN extends ExperimentalCrashCheck {
-    private int maxBytes;
+    private volatile int maxBytes;
 
     public CrashN(PlayerData player) {
         super(player);
@@ -23,13 +23,24 @@ public final class CrashN extends ExperimentalCrashCheck {
     void checkPacket(PacketReceiveEvent event) {
         // PacketEvents has already received the frame, but has not decoded the payload for our checks.
         int bytes = ByteBufHelper.readableBytes(event.getByteBuf());
-        if (bytes > maxBytes) reject(event, "packet-size type=" + event.getPacketType() + " bytes=" + bytes);
+        if (bytes > maxBytes) restrict(event, "packet-size type=" + event.getPacketType() + " bytes=" + bytes);
     }
 
-    public boolean discardBeforeTranslation(int bytes) {
-        if (bytes <= maxBytes || !active() || !shouldModifyPackets() || isNoModifyPacketPermission()) return false;
-        if (!flagAndAlert("pre-translation-packet-size bytes=" + bytes)) return false;
-        player.onPacketCancel();
-        return true;
+    public boolean discardBeforeTranslation(Object frame) {
+        int maximum = maxBytes;
+        if (ByteBufHelper.readableBytes(frame) <= maximum || !shouldModifyPackets()) return false;
+        int bytes = payloadBytes(frame);
+        return bytes > maximum && restrict("pre-translation-packet-size bytes=" + bytes, System.nanoTime());
+    }
+
+    static int payloadBytes(Object frame) {
+        Object payload = ByteBufHelper.duplicate(frame);
+        try {
+            ByteBufHelper.readVarInt(payload);
+            return ByteBufHelper.readableBytes(payload);
+        } catch (RuntimeException invalidPacketId) {
+            // The packet decoder owns invalid IDs.
+            return -1;
+        }
     }
 }

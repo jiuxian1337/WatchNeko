@@ -5,6 +5,7 @@ import cc.watchneko.checks.impl.badpackets.BadPacketsE;
 import cc.watchneko.checks.impl.badpackets.BadPacketsF;
 import cc.watchneko.checks.impl.badpackets.BadPacketsG;
 import cc.watchneko.checks.impl.badpackets.BadPacketsH;
+import cc.watchneko.checks.impl.badpackets.BadPacketsM;
 import cc.watchneko.checks.impl.elytra.ElytraC;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.data.KnownInput;
@@ -192,6 +193,7 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
 
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
                 player.checkManager.getPacketCheck(BadPacketsG.class).handleRespawn();
+                player.checkManager.getPacketCheck(BadPacketsM.class).handleRespawn();
 
                 // compensate for immediate respawn gamerule
                 if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_15)) {

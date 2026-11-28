@@ -8,13 +8,18 @@ import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
+
+import java.util.EnumSet;
 
 @CheckData(name = "PacketOrderN", experimental = true)
 public class PacketOrderN extends BlockPlaceCheck {
     private int invalid;
-    private boolean usingWithoutPlacing, placing;
+    private final EnumSet<InteractionHand> usingWithoutPlacing = EnumSet.noneOf(InteractionHand.class);
+    private final EnumSet<InteractionHand> placing = EnumSet.noneOf(InteractionHand.class);
 
     public PacketOrderN(final PlayerData player) {
         super(player);
@@ -22,8 +27,9 @@ public class PacketOrderN extends BlockPlaceCheck {
 
     @Override
     public void onBlockPlace(BlockPlace place) {
-        placing = true;
-        if (usingWithoutPlacing) {
+        if (place.isCancelled() || player.gamemode == GameMode.SPECTATOR) return;
+        placing.add(place.hand);
+        if (usingWithoutPlacing.contains(place.hand)) {
             if (!player.canSkipTicks()) {
                 if (flagAndAlert() && shouldModifyPackets() && shouldCancel()) {
                     place.resync();
@@ -36,19 +42,23 @@ public class PacketOrderN extends BlockPlaceCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
-                && new WrapperPlayClientPlayerBlockPlacement(event).getFace() == BlockFace.OTHER) {
-            if (!placing) {
-                usingWithoutPlacing = true;
-            }
-
-            placing = false;
+        if (player.gamemode == GameMode.SPECTATOR || player.packetStateData.lastPacketWasTeleport
+                || isTickPacket(event.getPacketType())) {
+            usingWithoutPlacing.clear();
+            placing.clear();
+            return;
         }
-
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
-            usingWithoutPlacing = placing = false;
+        if (event.isCancelled()) return;
+        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
+            recordUse(new WrapperPlayClientUseItem(event).getHand());
+        } else if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
+            var packet = new WrapperPlayClientPlayerBlockPlacement(event);
+            if (packet.getFace() == BlockFace.OTHER) recordUse(packet.getHand());
         }
+    }
+
+    private void recordUse(InteractionHand hand) {
+        if (!placing.remove(hand)) usingWithoutPlacing.add(hand);
     }
 
     @Override

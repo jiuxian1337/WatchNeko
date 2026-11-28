@@ -3,8 +3,9 @@ package cc.watchneko.checks.impl.crash;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
-import cc.watchneko.utils.inventory.inventory.NotImplementedMenu;
+import cc.watchneko.utils.latency.CompensatedOpenWindow;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.item.HashedStack;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClickWindow;
@@ -32,20 +33,26 @@ public final class CrashS extends ExperimentalCrashCheck {
         if (event.getPacketType() != PacketType.Play.Client.CLICK_WINDOW) return;
         var click = new WrapperPlayClientClickWindow(event);
         int windowId = click.getWindowId();
-        int slotCount = knownSlotCount(windowId);
+        int slotCount = knownSlotCount(windowId, event.getServerVersion());
         if (windowId < 0 || !validClickSlot(click.getSlot(), slotCount)) {
             reject(event, "inventory-click-slot");
             return;
         }
 
         Map<Integer, Optional<HashedStack>> hashed = click.getHashedSlots();
-        if (hashed != null) {
-            if (!validChanges(hashed, slotCount) || exceedsComponentLimit(click.getCarriedHashedStack().orElse(null))
-                    || hashed.values().stream().anyMatch(stack -> exceedsComponentLimit(stack.orElse(null)))) {
-                reject(event, "inventory-hashed-changes");
-            }
-        } else if (click.getSlots().isPresent() && !validChanges(click.getSlots().get(), slotCount)) {
+        Map<Integer, ?> changedSlots = hashed != null ? hashed : click.getSlots().orElse(null);
+        if (changedSlots == null) return;
+        if (changedSlots.size() > maxChangedSlots) {
+            restrict(event, "inventory-slot-budget");
+            return;
+        }
+        if (!validChanges(changedSlots, slotCount)) {
             reject(event, "inventory-slot-changes");
+            return;
+        }
+        if (hashed != null && (exceedsComponentLimit(click.getCarriedHashedStack().orElse(null))
+                || hashed.values().stream().anyMatch(stack -> exceedsComponentLimit(stack.orElse(null))))) {
+            restrict(event, "inventory-hashed-components-budget");
         }
     }
 
@@ -53,8 +60,7 @@ public final class CrashS extends ExperimentalCrashCheck {
         return slot == -999 || slot == -1 || slot >= 0 && (count < 0 || slot < count);
     }
 
-    private boolean validChanges(Map<Integer, ?> slots, int count) {
-        if (slots.size() > maxChangedSlots) return false;
+    private static boolean validChanges(Map<Integer, ?> slots, int count) {
         for (int slot : slots.keySet()) {
             if (slot < 0 || count >= 0 && slot >= count) return false;
         }
@@ -67,11 +73,11 @@ public final class CrashS extends ExperimentalCrashCheck {
         return (long) patch.getAddedComponents().size() + patch.getRemovedComponents().size() > maxHashedComponents;
     }
 
-    private int knownSlotCount(int windowId) {
-        var inventory = player.inventory;
-        if (!inventory.isPacketInventoryActive || inventory.getOpenWindowID() != windowId
-                || inventory.menu instanceof NotImplementedMenu) return -1;
-        if (windowId > 0 && player.openWindow.getContainerSequence(windowId) < 0) return -1;
-        return inventory.menu.getSlots().size();
+    private int knownSlotCount(int windowId, ServerVersion serverVersion) {
+        if (player.getClientVersion() != serverVersion.toClientVersion()) return -1;
+        if (windowId == CompensatedOpenWindow.PLAYER_INVENTORY) {
+            return serverVersion.isOlderThan(ServerVersion.V_1_9) ? 45 : 46;
+        }
+        return player.openWindow.getContainerSlotCount(windowId);
     }
 }

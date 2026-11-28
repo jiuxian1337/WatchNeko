@@ -34,24 +34,22 @@ class AutoTotemTest {
     }
 
     @Test
-    void stableReplenishmentIsMeasuredSeparatelyForEachSwapMode() {
+    void regularSingleActionSwapsDoNotCountAsRapidCursorEvidence() {
         var tracker = new Tracker(SETTINGS);
-        Result handResult = null;
-        Result inventoryResult = null;
-        for (int i = 0; i < 5; i++) {
-            handResult = swapSample(tracker, ms(i * 4000L), 400 + i % 2,
-                    InputKind.HAND_SWAP, Action.HAND_SWAP, -1, -1, i * 2L);
-            inventoryResult = swapSample(tracker, ms(i * 4000L + 2000), 500 + i % 2,
-                    InputKind.OFFHAND_SWAP, Action.INVENTORY_SWAP, 10, 40, i * 2L + 1);
-            if (i < 4) {
-                assertNull(handResult);
-                assertNull(inventoryResult);
-            }
+        for (int i = 0; i < 10; i++) {
+            assertNull(swapSample(tracker, ms(i * 4000L), 400 + i % 2,
+                    InputKind.HAND_SWAP, Action.HAND_SWAP, -1, -1, i * 2L));
+            assertNull(swapSample(tracker, ms(i * 4000L + 2000), 500 + i % 2,
+                    InputKind.OFFHAND_SWAP, Action.INVENTORY_SWAP, 10, 40, i * 2L + 1));
         }
-        assertEquals(Mode.HAND_SWAP, handResult.mode());
-        assertEquals(Mode.INVENTORY_SWAP, inventoryResult.mode());
-        assertEquals("consistent", handResult.pattern());
-        assertEquals("consistent", inventoryResult.pattern());
+    }
+
+    @Test
+    void consistentCursorReactionDoesNotCreateEvidenceWithoutRapidPairs() {
+        var tracker = new Tracker(SETTINGS);
+        for (int i = 0; i < 10; i++) {
+            assertNull(cursorSample(tracker, ms(i * 2000L), 400, 75, false, i));
+        }
     }
 
     @Test
@@ -134,14 +132,9 @@ class AutoTotemTest {
         for (int i = 0; i < 5; i++) {
             long pop = ms(i * 3000L);
             long status = pop + ms(i * 100L);
-            long input = status + ms(400);
-            tracker.onPop(pop);
-            tracker.onStatus(status);
-            tracker.onInput(new Input(InputKind.HAND_SWAP, -1, -1, -1, input, false));
-            tracker.onServerAction(InputKind.HAND_SWAP, -1, -1, Action.HAND_SWAP, false, i, input + ms(1));
-            result = tracker.onVerified(i, true, input + ms(50));
+            result = cursorSample(tracker, pop, status, status, 400, 3, false, i);
         }
-        assertEquals("consistent", result.pattern());
+        assertEquals("rapid+consistent", result.pattern());
         assertEquals(400.0, result.meanMs());
     }
 
@@ -152,15 +145,9 @@ class AutoTotemTest {
         for (int i = 0; i < 5; i++) {
             long pop = ms(i * 3000L);
             long status = pop + ms(100);
-            long input = status + ms(400);
-            tracker.onPop(pop);
-            tracker.onStatus(status);
-            tracker.onStatus(status + ms(50L * (i + 1)));
-            tracker.onInput(new Input(InputKind.HAND_SWAP, -1, -1, -1, input, false));
-            tracker.onServerAction(InputKind.HAND_SWAP, -1, -1, Action.HAND_SWAP, false, i, input + ms(1));
-            result = tracker.onVerified(i, true, input + ms(50));
+            result = cursorSample(tracker, pop, status, status + ms(50L * (i + 1)), 400, 3, false, i);
         }
-        assertEquals("consistent", result.pattern());
+        assertEquals("rapid+consistent", result.pattern());
         assertEquals(400.0, result.meanMs());
     }
 
@@ -209,17 +196,18 @@ class AutoTotemTest {
     void aClosedWindowCanStillVerifyAnAlreadyAcceptedPlacement() {
         var tracker = new Tracker(SETTINGS);
         for (int i = 0; i < 4; i++) {
-            assertNull(swapSample(tracker, ms(i * 2000L), 400 + i % 2,
-                    InputKind.HAND_SWAP, Action.HAND_SWAP, -1, -1, i));
+            assertNull(cursorSample(tracker, ms(i * 2000L), 400 + i % 2, 3, false, i));
         }
         tracker.onPop(ms(8000));
         tracker.onStatus(ms(8000));
-        tracker.onInput(new Input(InputKind.HAND_SWAP, -1, -1, -1, ms(8400), false));
-        tracker.onServerAction(InputKind.HAND_SWAP, -1, -1, Action.HAND_SWAP, false, 5, ms(8410));
+        tracker.onInput(new Input(InputKind.LEFT, 0, 10, 0, ms(8397), false));
+        tracker.onServerAction(InputKind.LEFT, 10, 0, Action.PICKUP, false, 8, ms(8398));
+        tracker.onInput(new Input(InputKind.LEFT, 0, 45, 0, ms(8400), false));
+        tracker.onServerAction(InputKind.LEFT, 45, 0, Action.CURSOR_PLACE, false, 9, ms(8410));
         tracker.clearInteractions();
-        Result result = tracker.onVerified(5, true, ms(8460));
-        assertEquals(Mode.HAND_SWAP, result.mode());
-        assertEquals("consistent", result.pattern());
+        Result result = tracker.onVerified(9, true, ms(8460));
+        assertEquals(Mode.CURSOR, result.mode());
+        assertEquals("rapid+consistent", result.pattern());
     }
 
     @Test
@@ -227,19 +215,23 @@ class AutoTotemTest {
         var tracker = new Tracker(SETTINGS);
         Result result = null;
         for (int i = 0; i < 5; i++) {
-            result = swapSample(tracker, ms(i * 2000L), 400,
-                    InputKind.HAND_SWAP, Action.HAND_SWAP, -1, -1, i);
+            result = cursorSample(tracker, ms(i * 2000L), 400, 3, false, i);
         }
-        assertEquals("consistent", result.pattern());
-        assertNull(swapSample(tracker, ms(10000), 400,
-                InputKind.HAND_SWAP, Action.HAND_SWAP, -1, -1, 6));
+        assertEquals("rapid+consistent", result.pattern());
+        assertNull(cursorSample(tracker, ms(10000), 400, 3, false, 5));
     }
 
     private static Result cursorSample(Tracker tracker, long pop, int reactionMs, int gapMs, boolean grouped, long token) {
-        long pickup = pop + ms(reactionMs - gapMs);
-        long place = pop + ms(reactionMs);
+        return cursorSample(tracker, pop, pop, pop, reactionMs, gapMs, grouped, token);
+    }
+
+    private static Result cursorSample(Tracker tracker, long pop, long status, long duplicateStatus,
+                                       int reactionMs, int gapMs, boolean grouped, long token) {
+        long place = status + ms(reactionMs);
+        long pickup = place - ms(gapMs);
         tracker.onPop(pop);
-        tracker.onStatus(pop);
+        tracker.onStatus(status);
+        if (duplicateStatus != status) tracker.onStatus(duplicateStatus);
         tracker.onInput(new Input(InputKind.LEFT, 0, 10, 0, pickup, grouped));
         tracker.onServerAction(InputKind.LEFT, 10, 0, Action.PICKUP, false, token * 2, pickup + ms(1));
         tracker.onInput(new Input(InputKind.LEFT, 0, 45, 0, place, false));

@@ -91,7 +91,12 @@ public class Check extends GrimProcessor implements AbstractCheck {
     }
 
     public boolean shouldModifyPackets() {
-        return isEnabled && !player.disableGrim && !player.noModifyPacketPermission && !exemptPermission;
+        return isDetectionEnabled() && !player.noModifyPacketPermission && !noModifyPacketPermission;
+    }
+
+    protected final boolean isDetectionEnabled() {
+        return isEnabled && !player.disableGrim && !exemptPermission
+                && (!requiresExperimentalChecks || player.isExperimentalChecks());
     }
 
     public final void updatePermissions() {
@@ -227,7 +232,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
     }
 
     public boolean shouldSetback() {
-        return !noSetbackPermission && violations > setbackVL;
+        return isDetectionEnabled() && !noSetbackPermission && violations > setbackVL;
     }
 
     public String formatOffset(double offset) {

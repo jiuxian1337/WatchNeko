@@ -125,7 +125,6 @@ public class CheckManager {
                 .put(PacketOrderProcessor.class, player.packetOrderProcessor)
                 .put(AutoTotem.class, new AutoTotem(player))
                 .put(Reach.class, new Reach(player))
-                .put(ExploitC.class, new ExploitC(player)) // 必须前置这个检查
                 .put(InteractB.class, new InteractB(player))
                 .put(FairReach.class, new FairReach(player))
                 .put(InteractC.class, new InteractC(player))
@@ -259,7 +258,6 @@ public class CheckManager {
                 .put(GhostBlockDetector.class, new GhostBlockDetector(player))
                 .put(Phase.class, new Phase(player))
                 .put(Post.class, new Post(player))
-                .put(PacketOrderA.class, new PacketOrderA(player))
                 .put(PacketOrderE.class, new PacketOrderE(player))
                 .put(PacketOrderF.class, new PacketOrderF(player))
                 .put(PacketOrderG.class, new PacketOrderG(player))
@@ -331,6 +329,7 @@ public class CheckManager {
                 .put(TimerLimit.class, new TimerLimit(player))
                 .put(CrashA.class, new CrashA(player))
                 .put(CrashC.class, new CrashC(player))
+                .put(ExploitC.class, new ExploitC(player))
                 .put(VehicleTimer.class, new VehicleTimer(player))
                 .build();
 
@@ -444,13 +443,23 @@ public class CheckManager {
         for (PacketCheck check : experimentalCrashChecks.values()) {
             check.onPacketReceive(packet);
             if (packet.isCancelled()) {
-                rejectedByExperimentalCrash = packet;
-                packet.getPostTasks().add(() -> {
-                    if (rejectedByExperimentalCrash == packet) rejectedByExperimentalCrash = null;
-                });
+                markExperimentalCrashRejection(packet);
                 return;
             }
         }
+    }
+
+    public void onUnmatchedTransaction(PacketReceiveEvent packet) {
+        if (packet.isCancelled()) return;
+        getCheck(CrashL.class).onUnmatchedTransaction(packet);
+        if (packet.isCancelled()) markExperimentalCrashRejection(packet);
+    }
+
+    private void markExperimentalCrashRejection(PacketReceiveEvent packet) {
+        rejectedByExperimentalCrash = packet;
+        packet.getPostTasks().add(() -> {
+            if (rejectedByExperimentalCrash == packet) rejectedByExperimentalCrash = null;
+        });
     }
 
     public boolean wasRejectedByExperimentalCrash(PacketReceiveEvent packet) {

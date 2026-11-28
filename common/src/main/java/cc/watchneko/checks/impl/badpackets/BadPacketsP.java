@@ -37,23 +37,25 @@ public class BadPacketsP extends Check implements PacketCheck {
             WindowClickType clickType = wrapper.getWindowClickType();
             int button = wrapper.getButton();
 
-            // TODO: Adjust for containers
-            boolean flag = switch (clickType) {
-                case PICKUP, QUICK_MOVE, CLONE -> button > 2 || button < 0;
-                case SWAP -> (button > 8 || button < 0) && button != 40;
-                case THROW -> button != 0 && button != 1;
-                case QUICK_CRAFT -> button == 3 || button == 7 || button > 10 || button < 0;
-                case PICKUP_ALL -> button != 0;
-                case UNKNOWN -> true;
-            };
-
-            // Allowing this to false flag to debug and find issues faster
-            if (flag) {
+            if (invalidButton(clickType, button)) {
                 if (flagAndAlert("clickType=" + clickType.toString().toLowerCase() + ", button=" + button + (wrapper.getWindowId() == containerId ? ", container=" + containerType : "")) && shouldModifyPackets()) {
                     event.setCancelled(true);
                     player.onPacketCancel();
                 }
             }
         }
+    }
+
+    static boolean invalidButton(WindowClickType clickType, int button) {
+        return switch (clickType) {
+            case PICKUP, QUICK_MOVE -> button > 2 || button < 0;
+            // The client can send its rebound pick-item mouse button for cloning.
+            case CLONE -> button < 0;
+            case SWAP -> (button > 8 || button < 0) && button != 40;
+            case THROW -> button != 0 && button != 1;
+            case QUICK_CRAFT -> button == 3 || button == 7 || button > 10 || button < 0;
+            case PICKUP_ALL -> button != 0;
+            case UNKNOWN -> true;
+        };
     }
 }

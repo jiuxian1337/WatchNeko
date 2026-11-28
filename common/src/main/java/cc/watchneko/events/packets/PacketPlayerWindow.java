@@ -3,6 +3,7 @@ package cc.watchneko.events.packets;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.inventory.ChestStealer;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.inventory.inventory.MenuType;
 import cc.watchneko.utils.latency.CompensatedOpenWindow;
 import cc.watchneko.utils.latency.CompensatedOpenWindow.ServerChange;
 import com.github.retrooper.packetevents.PacketEvents;
@@ -87,12 +88,14 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
         if (player == null) return;
 
         ServerChange change;
+        int slotCount = -1;
         if (type == PacketType.Play.Server.OPEN_WINDOW) {
             var open = new WrapperPlayServerOpenWindow(event);
             if (open.getContainerId() < 0) return;
             boolean legacyBeacon = player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)
                     && ("minecraft:beacon".equals(open.getLegacyType()) || open.getType() == 8);
             change = player.openWindow.serverOpen(open.getContainerId(), legacyBeacon || isNearNetherPortal(player));
+            slotCount = slotCount(open, event.getServerVersion());
         } else if (type == PacketType.Play.Server.OPEN_HORSE_WINDOW) {
             int windowId = new WrapperPlayServerOpenHorseWindow(event).getWindowId();
             if (windowId < 0) return;
@@ -101,10 +104,11 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             change = player.openWindow.serverClose();
         }
 
-        trackServerChange(event, player, change);
+        trackServerChange(event, player, change, slotCount);
     }
 
-    private void trackServerChange(PacketSendEvent event, PlayerData player, ServerChange change) {
+    private void trackServerChange(PacketSendEvent event, PlayerData player, ServerChange change,
+                                   int originalSlotCount) {
         int previousTransaction = player.lastTransactionSent.get();
         player.sendTransaction();
         int leadingTransaction = player.lastTransactionSent.get();
@@ -119,6 +123,7 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
 
         event.getTasksAfterSend().add(() -> {
             if (event.isCancelled()) return;
+            int slotCount = sentSlotCount(event, change, originalSlotCount);
             if (!hasLeadingTransaction) {
                 player.openWindow.mayHaveApplied(change);
             }
@@ -126,14 +131,40 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             int nextTransaction = player.lastTransactionSent.get() + 1;
             player.sendTransaction();
             int proof = Math.max(nextTransaction, player.lastTransactionSent.get());
-            player.latencyUtils.addRealTimeTask(proof, () -> {
-                if (event.getPacketType() == PacketType.Play.Server.CLOSE_WINDOW) {
-                    player.openWindow.confirmServerClose(change);
-                } else {
-                    player.openWindow.confirm(change);
-                }
-            });
+            player.latencyUtils.addRealTimeTask(proof, () -> player.openWindow.confirm(change, slotCount));
         });
+    }
+
+    private static int sentSlotCount(PacketSendEvent event, ServerChange change, int originalSlotCount) {
+        if (!event.needsReEncode()) return originalSlotCount;
+        if (!(event.getLastUsedWrapper() instanceof WrapperPlayServerOpenWindow written)
+                || written.getContainerId() != change.windowId()) return -1;
+        return slotCount(written, event.getServerVersion());
+    }
+
+    private static int slotCount(WrapperPlayServerOpenWindow open, ServerVersion version) {
+        int menuSlots;
+        if (version.isOlderThan(ServerVersion.V_1_14)) {
+            String type = open.getLegacyType();
+            if (type == null) return -1;
+            menuSlots = switch (type) {
+                case "minecraft:chest", "minecraft:container" -> open.getLegacySlots() / 9 * 9;
+                case "minecraft:dispenser", "minecraft:dropper" -> 9;
+                case "minecraft:hopper" -> 5;
+                case "minecraft:shulker_box" -> 27;
+                default -> 0;
+            };
+        } else {
+            MenuType type = MenuType.getMenuType(open.getType());
+            menuSlots = switch (type) {
+                case GENERIC_9x1, GENERIC_9x2, GENERIC_9x3, GENERIC_9x4, GENERIC_9x5, GENERIC_9x6 -> 9 * (type.getId() + 1);
+                case GENERIC_3x3 -> 9;
+                case HOPPER -> 5;
+                case SHULKER_BOX -> 27;
+                default -> 0;
+            };
+        }
+        return menuSlots > 0 ? menuSlots + 36 : -1;
     }
 
     private boolean canOpenInventoryWithoutStatus(PlayerData player) {

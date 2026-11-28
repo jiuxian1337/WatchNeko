@@ -30,7 +30,8 @@ public final class CrashR extends ExperimentalCrashCheck {
         if (event.getPacketType() != PacketType.Play.Client.TAB_COMPLETE) return;
         String text = new WrapperPlayClientTabComplete(event).getText();
         for (int index = 0; index < text.length(); index++) {
-            if (Character.isISOControl(text.charAt(index))) {
+            char character = text.charAt(index);
+            if (character < ' ' || character == 0x7f) {
                 reject(event, "completion-control-character");
                 return;
             }
@@ -39,7 +40,7 @@ public final class CrashR extends ExperimentalCrashCheck {
         String normalized = text.stripLeading().toLowerCase(Locale.ROOT);
         if (blockedPrefixes.stream().anyMatch(normalized::startsWith)
                 || blockedFragments.stream().anyMatch(normalized::contains)) {
-            reject(event, "completion-restricted");
+            restrict(event, "completion-restricted");
         }
     }
 

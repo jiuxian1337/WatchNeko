@@ -148,31 +148,37 @@ class CompensatedOpenWindowTest {
     }
 
     @Test
-    void onlyAConfirmedServerCloseAdvancesTheCloseEvidence() {
+    void slotsBelongToTheConfirmedWindowInstanceEvenWhenIdsAreReused() {
         var windows = new CompensatedOpenWindow();
-        windows.confirm(windows.serverOpen(7, false));
-        var close = windows.serverClose();
-        windows.mayHaveApplied(close);
-        assertEquals(0, windows.getConfirmedServerClose());
+        var original = windows.serverOpen(7, false);
+        windows.mayHaveApplied(original);
+        assertEquals(-1, windows.getContainerSlotCount(7));
+        windows.confirm(original, 90);
+        assertEquals(90, windows.getContainerSlotCount(7));
 
-        windows.confirmServerClose(close);
-        assertEquals(close.sequence(), windows.getConfirmedServerClose());
-        assertTrue(windows.mustBeClosed());
+        // A cancelled send reserves a sequence without publishing it to the client state.
+        windows.serverOpen(7, false);
+        assertEquals(90, windows.getContainerSlotCount(7));
+
+        var replacement = windows.serverOpen(7, false);
+        windows.mayHaveApplied(replacement);
+        assertEquals(-1, windows.getContainerSlotCount(7));
+        windows.confirm(replacement, 45);
+        windows.confirm(original, 90);
+        assertEquals(45, windows.getContainerSlotCount(7));
     }
 
     @Test
-    void respawnAndStaleServerClosesDoNotCreateCloseEvidence() {
+    void staleCloseDoesNotOverrideANewerWindow() {
         var windows = new CompensatedOpenWindow();
         var staleClose = windows.serverClose();
         var newerOpen = windows.serverOpen(7, false);
         windows.confirm(newerOpen);
-        windows.confirmServerClose(staleClose);
-        assertEquals(0, windows.getConfirmedServerClose());
+        windows.confirm(staleClose);
         assertTrue(windows.mustBeOpen());
 
         var respawn = windows.serverClose();
         windows.confirm(respawn);
-        assertEquals(0, windows.getConfirmedServerClose());
         assertTrue(windows.mustBeClosed());
     }
 

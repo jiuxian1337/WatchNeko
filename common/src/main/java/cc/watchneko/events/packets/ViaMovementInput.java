@@ -57,7 +57,7 @@ public final class ViaMovementInput extends ChannelInboundHandlerAdapter {
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
         var state = player.user.getDecoderState();
         if (msg instanceof ByteBuf frame && (state == ConnectionState.PLAY || state == ConnectionState.CONFIGURATION)
-                && player.checkManager.getCheck(CrashN.class).discardBeforeTranslation(frame.readableBytes())) {
+                && player.checkManager.getCheck(CrashN.class).discardBeforeTranslation(frame)) {
             ReferenceCountUtil.release(msg);
             return;
         }

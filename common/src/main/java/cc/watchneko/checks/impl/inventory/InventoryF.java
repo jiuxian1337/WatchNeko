@@ -22,17 +22,14 @@ public class InventoryF extends InventoryCheck {
                 || player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) return;
 
         super.onPacketReceive(event);
+        if (event.isCancelled()) return;
 
         if (event.getPacketType() == PacketType.Play.Client.CLICK_WINDOW) {
             if (player.openWindow.mustBeClosed()) {
-                if (flagAndAlert()) {
-                    if (shouldModifyPackets()) {
-                        event.setCancelled(true);
-                        player.onPacketCancel();
-                    }
-                    if (!isNoSetbackPermission()) {
-                        closeInventory();
-                    }
+                if (flagAndAlert() && shouldSetback() && !player.noSetbackPermission && shouldModifyPackets()) {
+                    event.setCancelled(true);
+                    player.onPacketCancel();
+                    closeInventory();
                 }
             } else if (player.openWindow.mustBeOpen()) {
                 reward();

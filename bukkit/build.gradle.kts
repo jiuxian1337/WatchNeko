@@ -40,10 +40,12 @@ dependencies {
     compileOnly(libs.paper.api)
     compileOnly(libs.placeholderapi)
     testImplementation(libs.paper.api)
-    testImplementation(libs.packetevents.api)
+    testImplementation(libs.packetevents.spigot)
     testImplementation(libs.junit.jupiter)
     testImplementation("org.mockito:mockito-core:5.23.0")
     testRuntimeOnly(libs.junit.platform.launcher)
+    testRuntimeOnly(libs.via.version.api)
+    testRuntimeOnly("io.netty:netty-transport:${libs.versions.netty.get()}")
 
     if (BuildConfig.shadePE) {
         implementation(libs.packetevents.spigot)

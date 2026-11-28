@@ -319,6 +319,7 @@ XRayC:
         lava-count: 14
 
 # 实验性 Crash 检查的限额。启用状态由 experimental-checks 控制。
+# 达到限额时丢弃对应数据包，并限频记录到控制台。
 CrashJ:
     max-edit-bytes: 98304
     max-edits-per-second: 10
@@ -355,7 +356,7 @@ CrashO:
     blocked-channels: []
 
 CrashP:
-    max-sign-line-bytes: 384
+    max-sign-line-bytes: 1152
 
 CrashR:
     blocked-prefixes: []

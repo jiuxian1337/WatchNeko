@@ -314,6 +314,7 @@ XRayC:
         lava-count: 14
 
 # Limits for the experimental Crash checks. Activation follows experimental-checks.
+# Packets restricted by these limits are dropped with a rate-limited console message.
 CrashJ:
     max-edit-bytes: 98304
     max-edits-per-second: 10
@@ -350,7 +351,7 @@ CrashO:
     blocked-channels: []
 
 CrashP:
-    max-sign-line-bytes: 384
+    max-sign-line-bytes: 1152
 
 CrashR:
     blocked-prefixes: []

@@ -6,6 +6,7 @@ import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
 
 import static com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying.isFlying;
@@ -20,26 +21,36 @@ public class PacketOrderO extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {
+        var type = event.getPacketType();
+        if (type == PacketType.Play.Client.CLIENT_TICK_END || !player.supportsEndTick()
+                || player.getClientVersion() != event.getServerVersion().toClientVersion()
+                || player.packetStateData.lastPacketWasTeleport) {
             flying = false;
-        }
-
-        if (isFlying(event.getPacketType()) && player.supportsEndTick() && !player.packetStateData.lastPacketWasTeleport) {
-            flying = true;
             return;
         }
 
-        if (flying && event.getPacketType() != PacketType.Play.Client.KEEP_ALIVE
-                && event.getPacketType() != PacketType.Play.Client.VEHICLE_MOVE
-        ) {
-            if (player.inVehicle() && event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION) {
+        if (isFlying(type)) {
+            flying = !event.isCancelled() && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate;
+            return;
+        }
+
+        if (flying && !event.isCancelled() && isOrderedInput(type)) {
+            if (player.inVehicle() && type == PacketType.Play.Client.ENTITY_ACTION) {
                 WrapperPlayClientEntityAction.Action action = new WrapperPlayClientEntityAction(event).getAction();
                 if (action == WrapperPlayClientEntityAction.Action.START_SPRINTING || action == WrapperPlayClientEntityAction.Action.STOP_SPRINTING) {
                     return;
                 }
             }
 
-            flagAndAlert("type=" + event.getPacketType());
+            flagAndAlert("type=" + type);
         }
+    }
+
+    static boolean isOrderedInput(PacketTypeCommon type) {
+        // Network replies, screen input, and UI actions can be emitted independently of the world tick.
+        return type == PacketType.Play.Client.ATTACK || type == PacketType.Play.Client.INTERACT_ENTITY
+                || type == PacketType.Play.Client.PLAYER_DIGGING || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
+                || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.ENTITY_ACTION
+                || type == PacketType.Play.Client.ANIMATION || PacketOrderProcessor.isPickItem(type);
     }
 }

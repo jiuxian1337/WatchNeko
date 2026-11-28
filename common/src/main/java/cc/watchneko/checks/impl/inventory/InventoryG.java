@@ -18,6 +18,7 @@ public class InventoryG extends InventoryCheck {
     public void onPacketReceive(PacketReceiveEvent event) {
         if (player.packetStateData.lastPacketWasTeleport) return;
         super.onPacketReceive(event);
+        if (event.isCancelled()) return;
 
         if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION) {
             WrapperPlayClientEntityAction wrapper = new WrapperPlayClientEntityAction(event);
@@ -29,7 +30,7 @@ public class InventoryG extends InventoryCheck {
             }
 
             if (player.openWindow.mustBeOpen()) {
-                if (flagAndAlert() && !isNoSetbackPermission()) {
+                if (flagAndAlert() && shouldSetback() && !player.noSetbackPermission && shouldModifyPackets()) {
                     closeInventory();
                 }
             } else if (player.openWindow.mustBeClosed()) {

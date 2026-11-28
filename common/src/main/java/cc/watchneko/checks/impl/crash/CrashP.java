@@ -9,6 +9,8 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUp
 
 @CheckData(name = "CrashP", description = "Sign text byte limit", experimental = true, setback = -1)
 public final class CrashP extends ExperimentalCrashCheck {
+    private static final int PROTOCOL_LINE_LENGTH = 384;
+    private static final int MAX_LINE_BYTES = PROTOCOL_LINE_LENGTH * 3;
     private int maxLineBytes;
 
     public CrashP(PlayerData player) {
@@ -17,7 +19,13 @@ public final class CrashP extends ExperimentalCrashCheck {
 
     @Override
     public void onReload(ConfigManager config) {
-        maxLineBytes = setting(config, "max-sign-line-bytes", 384, 4096);
+        int configured = setting(config, "max-sign-line-bytes", MAX_LINE_BYTES, MAX_LINE_BYTES);
+        maxLineBytes = signLineBudget(configured);
+    }
+
+    static int signLineBudget(int configured) {
+        // Older configs shipped the protocol's UTF-16 limit in the byte-budget setting.
+        return configured == PROTOCOL_LINE_LENGTH ? MAX_LINE_BYTES : configured;
     }
 
     @Override
@@ -26,8 +34,12 @@ public final class CrashP extends ExperimentalCrashCheck {
         String[] lines = new WrapperPlayClientUpdateSign(event).getTextLines();
         for (String line : lines) {
             int bytes = utf8Bytes(line);
-            if (bytes > maxLineBytes) {
+            if (bytes > MAX_LINE_BYTES) {
                 reject(event, "sign-line-size bytes=" + bytes);
+                return;
+            }
+            if (bytes > maxLineBytes) {
+                restrict(event, "sign-line-budget bytes=" + bytes);
                 return;
             }
         }

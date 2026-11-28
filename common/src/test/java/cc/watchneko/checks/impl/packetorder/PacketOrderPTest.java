@@ -9,159 +9,146 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class PacketOrderPTest {
     @Test
-    void detectsAttackAndDigAfterClientClose() {
+    void detectsOnlyARepeatedClickOnTheSameClosedServerContainer() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
-        state.onClose(3);
-        state.onAttack("attack", true, 0);
-        assertEquals("attack after client close", state.onTickEnd(false, 0));
-
-        state.onClose(0);
-        state.onAttack("dig", true, 0);
-        assertEquals("dig after client close", state.onTickEnd(false, 0));
-    }
-
-    @Test
-    void detectsPlayerInventoryClickAndRepeatedClose() {
-        var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
+        state.onTickEnd();
         state.onClose(7);
-        state.onClick(0);
-        assertEquals("player inventory click after close", state.onTickEnd(false, 0));
+        state.onClick(8, true);
+        state.onClick(7, false);
+        assertNull(state.onTickEnd());
 
-        state.onClose(0);
-        state.onClose(0);
-        assertEquals("multiple player inventory closes", state.onTickEnd(false, 0));
-    }
-
-    @Test
-    void separatesTicksAndOtherContainerClicks() {
-        var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
         state.onClose(7);
-        state.onClick(8);
-        assertNull(state.onTickEnd(false, 0));
-        state.onAttack("attack", true, 0);
-        state.onClick(0);
-        state.onClose(0);
-        assertNull(state.onTickEnd(false, 0));
+        state.onClick(7, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
     }
 
     @Test
-    void requiresAConfirmedServerCloseAfterAnOpenTick() {
+    void allowsThePlayerToReopenItsOwnInventoryWithoutAnOpenPacket() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 4);
-        state.onAttack("attack", true, 4);
-        state.onAttack("attack", false, 5);
-        assertNull(state.onTickEnd(true, 4));
+        state.onTickEnd();
+        state.onClose(CompensatedOpenWindow.PLAYER_INVENTORY);
+        state.onClick(CompensatedOpenWindow.PLAYER_INVENTORY, true);
+        assertNull(state.onTickEnd());
+    }
 
-        state.onAttack("attack", true, 5);
-        assertEquals("attack after server close", state.onTickEnd(false, 5));
-
-        state.onAttack("attack", true, 6);
-        assertNull(state.onTickEnd(false, 6));
+    @Test
+    void separatesTicks() {
+        var state = new PacketOrderP.CloseTickState();
+        state.onTickEnd();
+        state.onClose(7);
+        assertNull(state.onTickEnd());
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
     }
 
     @Test
     void dropsEvidenceWhenMovementPacketsSuggestMergedTicks() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
-        state.onClose(0);
-        state.onAttack("attack", true, 0);
+        state.onTickEnd();
+        state.onClose(7);
+        state.onClick(7, true);
         state.onMovement();
         state.onMovement();
-        assertNull(state.onTickEnd(false, 0));
+        assertNull(state.onTickEnd());
 
-        state.onClose(0);
+        state.onClose(7);
         state.onMovement();
-        state.onAttack("attack", true, 0);
-        assertEquals("attack after client close", state.onTickEnd(false, 0));
+        state.onClick(7, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
     }
 
     @Test
     void waitsForANewBoundaryAfterAnUncertainTick() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
-        state.onClose(0);
-        state.onAttack("attack", true, 0);
+        state.onTickEnd();
+        state.onClose(7);
+        state.onClick(7, true);
         state.invalidate();
-        state.onClose(0);
-        state.onAttack("attack", true, 0);
-        assertNull(state.onTickEnd(false, 0));
+        state.onClose(7);
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
 
-        state.onClose(0);
-        state.onAttack("attack", true, 0);
-        assertEquals("attack after client close", state.onTickEnd(false, 0));
+        state.onClose(7);
+        state.onClick(7, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
     }
 
     @Test
     void cancelledTransactionDoesNotDiscardCloseEvidence() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
-        state.onClose(0);
+        state.onTickEnd();
+        state.onClose(7);
         state.onCancelled(PacketType.Play.Client.PONG);
-        state.onAttack("attack", true, 0);
-        assertEquals("attack after client close", state.onTickEnd(false, 0));
+        state.onClick(7, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
 
-        state.onClose(0);
+        state.onClose(7);
         state.onCancelled(PacketType.Play.Client.CLOSE_WINDOW);
-        state.onAttack("attack", true, 0);
-        assertNull(state.onTickEnd(false, 0));
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
     }
 
     @Test
-    void transactionConfirmationCanProveAServerCloseWithinTheTick() {
+    void aServerCloseBetweenTicksIsNotAClientClose() {
         var windows = new CompensatedOpenWindow();
         var state = new PacketOrderP.CloseTickState();
         windows.confirm(windows.serverOpen(7, false));
-        state.onTickEnd(windows.mustBeOpen(), windows.getConfirmedServerClose());
+        state.onTickEnd();
 
-        var close = windows.serverClose();
-        windows.mayHaveApplied(close);
-        state.onAttack("attack", windows.mustBeClosed(), windows.getConfirmedServerClose());
-        windows.confirmServerClose(close);
-        state.onCancelled(PacketType.Play.Client.PONG);
-        state.onAttack("attack", windows.mustBeClosed(), windows.getConfirmedServerClose());
+        windows.confirm(windows.serverClose());
+        state.onClick(7, windows.mustBeClosed());
+        assertNull(state.onTickEnd());
+    }
 
-        assertEquals("attack after server close",
-                state.onTickEnd(windows.mustBeOpen(), windows.getConfirmedServerClose()));
+    @Test
+    void aServerCanReopenTheSameContainerIdInATick() {
+        var windows = new CompensatedOpenWindow();
+        var state = new PacketOrderP.CloseTickState();
+        windows.confirm(windows.serverOpen(7, false));
+        state.onTickEnd();
+        windows.onClientClose(7);
+        state.onClose(7);
+
+        windows.mayHaveApplied(windows.serverOpen(7, false));
+        windows.onContainerClick(7);
+        state.onClick(7, windows.mustBeClosed());
+        assertNull(state.onTickEnd());
     }
 
     @Test
     void ignoresInjectedClosesUntilEveryMitigationIsAcknowledged() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
+        state.onTickEnd();
         state.beginMitigation();
         state.beginMitigation();
-        state.onClose(0);
-        state.onClose(0);
-        state.onAttack("attack", true, 1);
-        assertNull(state.onTickEnd(false, 1));
+        state.onClose(7);
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
 
         state.endMitigation();
-        state.onTickEnd(true, 1);
-        state.onClose(0);
-        state.onAttack("attack", true, 1);
-        assertNull(state.onTickEnd(false, 1));
+        state.onTickEnd();
+        state.onClose(7);
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
 
         state.endMitigation();
-        state.onClose(0);
-        state.onAttack("attack", true, 1);
-        assertNull(state.onTickEnd(false, 1));
-        state.onClose(0);
-        state.onAttack("attack", true, 1);
-        assertEquals("attack after client close", state.onTickEnd(false, 1));
+        state.onClose(7);
+        state.onClick(7, true);
+        assertNull(state.onTickEnd());
+        state.onClose(7);
+        state.onClick(7, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
     }
 
     @Test
     void emitsOnlyTheFirstViolationInEachTick() {
         var state = new PacketOrderP.CloseTickState();
-        state.onTickEnd(true, 0);
-        state.onClose(0);
-        state.onClick(0);
-        state.onAttack("attack", true, 0);
-        state.onClose(0);
-        assertEquals("player inventory click after close", state.onTickEnd(false, 0));
-        assertNull(state.onTickEnd(false, 0));
+        state.onTickEnd();
+        state.onClose(7);
+        state.onClick(7, true);
+        state.onClose(8);
+        state.onClick(8, true);
+        assertEquals("clicked closed server container id=7", state.onTickEnd());
+        assertNull(state.onTickEnd());
     }
 }

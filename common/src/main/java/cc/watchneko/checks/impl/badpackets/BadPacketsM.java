@@ -26,7 +26,8 @@ public class BadPacketsM extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.CLIENT_STATUS && new WrapperPlayClientClientStatus(event).getAction() == WrapperPlayClientClientStatus.Action.PERFORM_RESPAWN) {
+        if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.CLIENT_STATUS
+                && new WrapperPlayClientClientStatus(event).getAction() == WrapperPlayClientClientStatus.Action.PERFORM_RESPAWN) {
             if (exempt > 0) {
                 exempt--;
                 return;
@@ -43,22 +44,33 @@ public class BadPacketsM extends Check implements PacketCheck {
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
+        if (event.isCancelled()) return;
         if (event.getPacketType() == PacketType.Play.Server.CHANGE_GAME_STATE && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
                 && new WrapperPlayServerChangeGameState(event).getReason() == WrapperPlayServerChangeGameState.Reason.WIN_GAME) {
-            player.addRealTimeTaskNow(() -> exempt++);
+            exemptAfterSend(event);
         }
 
         if (event.getPacketType() == PacketType.Play.Server.DEATH_COMBAT_EVENT && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
             if (new WrapperPlayServerDeathCombatEvent(event).getPlayerId() == player.entityID) {
-                player.addRealTimeTaskNow(() -> exempt++);
+                exemptAfterSend(event);
             }
         }
 
         if (event.getPacketType() == PacketType.Play.Server.COMBAT_EVENT && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
             WrapperPlayServerCombatEvent packet = new WrapperPlayServerCombatEvent(event);
             if (packet.getCombat() == Combat.ENTITY_DEAD && packet.getPlayerId() == player.entityID) {
-                player.addRealTimeTaskNow(() -> exempt++);
+                exemptAfterSend(event);
             }
         }
+    }
+
+    private void exemptAfterSend(PacketSendEvent event) {
+        event.getTasksAfterSend().add(() -> {
+            if (!event.isCancelled()) player.addRealTimeTaskNow(() -> exempt++);
+        });
+    }
+
+    public void handleRespawn() {
+        exempt = 0;
     }
 }

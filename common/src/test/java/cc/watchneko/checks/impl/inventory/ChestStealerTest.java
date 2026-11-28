@@ -51,6 +51,15 @@ class ChestStealerTest {
         assertNotNull(window(tracker, 6, 6_000, 70, 55, 5, Outcome.TRANSFERRED));
     }
 
+    @Test
+    void ignoresClosesReceivedInTheLastTransfersPacketBatch() {
+        var tracker = new Tracker();
+        assertNull(window(tracker, 1, 1_000, 70, 55, 5, Outcome.TRANSFERRED));
+        assertNull(window(tracker, 2, 2_000, 70, 55, 5, Outcome.TRANSFERRED));
+        assertNull(window(tracker, 3, 3_000, 70, 2, 5, Outcome.TRANSFERRED));
+        assertNull(window(tracker, 4, 4_000, 70, 55, 5, Outcome.TRANSFERRED));
+    }
+
     private static ChestStealer.Match window(Tracker tracker, long sequence, long start, int gap,
                                              int closeGap, int distinctSlots, Outcome outcome) {
         for (int click = 0; click < 5; click++) {

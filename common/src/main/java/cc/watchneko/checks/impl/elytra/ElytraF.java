@@ -10,9 +10,9 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
 
-@CheckData(name = "ElytraF", description = "Started gliding while on ground", experimental = true)
+@CheckData(name = "ElytraF", description = "Requested gliding while grounded on confirmed movement", experimental = true)
 public class ElytraF extends Check implements PostPredictionCheck {
-    private boolean setback;
+    private boolean requestedGlide;
 
     public ElytraF(PlayerData player) {
         super(player);
@@ -20,29 +20,22 @@ public class ElytraF extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)) {
-            return;
-        }
-
-        if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION
-                && new WrapperPlayClientEntityAction(event).getAction() == WrapperPlayClientEntityAction.Action.START_FLYING_WITH_ELYTRA
-                && player.clientClaimsLastOnGround
-                && flagAndAlert()
-        ) {
-            setback = true;
-            if (shouldModifyPackets()) {
-                event.setCancelled(true);
-                player.onPacketCancel();
-                player.resyncPose();
-            }
+        if (isTickPacket(event.getPacketType()) || player.packetStateData.lastPacketWasTeleport) {
+            requestedGlide = false;
+        } else if (!event.isCancelled() && isDetectionEnabled()
+                && player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
+                && event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION
+                && new WrapperPlayClientEntityAction(event).getAction() == WrapperPlayClientEntityAction.Action.START_FLYING_WITH_ELYTRA) {
+            requestedGlide = true;
         }
     }
 
     @Override
     public void onPredictionComplete(PredictionComplete predictionComplete) {
-        if (setback) {
-            setbackIfAboveSetbackVL();
-            setback = false;
+        if (requestedGlide && predictionComplete.isChecked() && !predictionComplete.getData().isTeleport()
+                && predictionComplete.getData().isOnGround() && player.onGround && player.lastOnGround) {
+            flagAndAlert("still grounded on confirmed movement");
         }
+        requestedGlide = false;
     }
 }

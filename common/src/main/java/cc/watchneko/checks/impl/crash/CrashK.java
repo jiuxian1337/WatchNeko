@@ -36,7 +36,7 @@ public final class CrashK extends ExperimentalCrashCheck {
     void checkPacket(PacketReceiveEvent event) {
         var type = event.getPacketType();
         if (type == PacketType.Play.Client.SET_TEST_BLOCK || type == PacketType.Play.Client.TEST_INSTANCE_BLOCK_ACTION) {
-            if (player.gamemode != null && player.gamemode != GameMode.CREATIVE) reject(event, "creative-only-action");
+            if (player.gamemode != null && player.gamemode != GameMode.CREATIVE) restrict(event, "creative-only-action");
             return;
         }
         // CrashB already handles creative inventory actions from other game modes.
@@ -44,28 +44,17 @@ public final class CrashK extends ExperimentalCrashCheck {
         ItemStack item = new WrapperPlayClientCreativeInventoryAction(event).getItemStack();
         if (item == null || item.isEmpty()) return;
         if (item.getAmount() > maxAmount) {
-            reject(event, "creative-stack-size count=" + item.getAmount());
+            restrict(event, "creative-stack-size count=" + item.getAmount());
             return;
         }
         for (var enchantment : item.getEnchantments()) {
             if (enchantment.getLevel() < 0 || enchantment.getLevel() > maxEnchantment) {
-                reject(event, "creative-enchantment-level");
+                restrict(event, "creative-enchantment-level");
                 return;
             }
         }
         boolean components = item.getVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5);
-        if (textOverLimit(item, components)) {
-            reject(event, "creative-item-text-size");
-            return;
-        }
-        NBTCompound block = components ? item.getComponentOr(ComponentTypes.BLOCK_ENTITY_DATA, null) : null;
-        if (block == null && item.getNBT() != null) block = item.getNBT().getCompoundTagOrNull("BlockEntityTag");
-        if (block == null || !player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport) return;
-        var x = block.getNumberTagOrNull("x");
-        var z = block.getNumberTagOrNull("z");
-        if (x != null && z != null && !player.compensatedWorld.isChunkLoaded(x.getAsInt() >> 4, z.getAsInt() >> 4)) {
-            reject(event, "creative-block-data-outside-client-chunks");
-        }
+        if (textOverLimit(item, components)) restrict(event, "creative-item-text-size");
     }
 
     private boolean textOverLimit(ItemStack item, boolean components) {

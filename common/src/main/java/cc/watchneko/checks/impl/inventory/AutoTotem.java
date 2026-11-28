@@ -24,13 +24,12 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "AutoTotem", description = "Repeated totem replenishment timing", experimental = true, setback = -1)
+@CheckData(name = "AutoTotem", description = "Repeated rapid cursor replenishment after totem activation", experimental = true, setback = -1)
 public final class AutoTotem extends Check implements PacketCheck {
     private static final long NEARBY_PACKET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
     private volatile Settings settings;
@@ -232,7 +231,7 @@ public final class AutoTotem extends Check implements PacketCheck {
         private static final long MAX_WINDOW_AGE_NANOS = TimeUnit.MINUTES.toNanos(15);
         private final Settings settings;
         private final ArrayDeque<Input> pending = new ArrayDeque<>();
-        private final EnumMap<Mode, SampleWindow> windows = new EnumMap<>(Mode.class);
+        private final SampleWindow cursorSamples = new SampleWindow();
         private boolean active;
         private boolean statusSeen;
         private long popNanos;
@@ -242,7 +241,6 @@ public final class AutoTotem extends Check implements PacketCheck {
 
         Tracker(Settings settings) {
             this.settings = settings;
-            for (Mode mode : Mode.values()) windows.put(mode, new SampleWindow());
         }
 
         boolean isActive() {
@@ -357,10 +355,10 @@ public final class AutoTotem extends Check implements PacketCheck {
             if (!active || current == null || current.token() != token) return null;
             clearSession();
             long reaction = current.inputNanos() - current.popNanos();
-            if (!hasTotem || current.grouped() || now < current.eventNanos()
+            if (!hasTotem || current.mode() != Mode.CURSOR || current.clickGapNanos() < 0 || current.grouped() || now < current.eventNanos()
                     || now - current.eventNanos() > MAX_CONFIRMATION_NANOS
                     || reaction < 0 || reaction > settings.maxReplenishNanos()) return null;
-            return windows.get(current.mode()).add(current.mode(), new Sample(reaction, current.clickGapNanos()), now, settings);
+            return cursorSamples.add(new Sample(reaction, current.clickGapNanos()), now, settings);
         }
 
         void clearInteractions() {
@@ -383,7 +381,7 @@ public final class AutoTotem extends Check implements PacketCheck {
             private final List<Sample> samples = new ArrayList<>();
             private long started;
 
-            Result add(Mode mode, Sample sample, long now, Settings settings) {
+            Result add(Sample sample, long now, Settings settings) {
                 if (!samples.isEmpty() && (now < started || now - started > MAX_WINDOW_AGE_NANOS)) samples.clear();
                 if (samples.isEmpty()) started = now;
                 samples.add(sample);
@@ -391,24 +389,18 @@ public final class AutoTotem extends Check implements PacketCheck {
 
                 double meanMs = samples.stream().mapToDouble(s -> s.replenishNanos() / 1_000_000.0).average().orElse(0);
                 double squared = 0;
-                int pairs = 0;
                 int rapid = 0;
                 for (Sample s : samples) {
                     double difference = s.replenishNanos() / 1_000_000.0 - meanMs;
                     squared += difference * difference;
-                    if (s.clickGapNanos() >= 0) {
-                        pairs++;
-                        if (s.clickGapNanos() <= settings.rapidGapNanos()) rapid++;
-                    }
+                    if (s.clickGapNanos() <= settings.rapidGapNanos()) rapid++;
                 }
                 double deviation = Math.sqrt(squared / samples.size());
                 int count = samples.size();
                 samples.clear();
-                boolean fast = mode == Mode.CURSOR && rapid >= settings.rapidPairs();
-                boolean consistent = deviation <= settings.maxDeviationMs();
-                if (!fast && !consistent) return null;
-                String pattern = fast && consistent ? "rapid+consistent" : fast ? "rapid" : "consistent";
-                return new Result(mode, count, rapid, pairs, meanMs, deviation, pattern);
+                if (rapid < settings.rapidPairs()) return null;
+                String pattern = deviation <= settings.maxDeviationMs() ? "rapid+consistent" : "rapid";
+                return new Result(Mode.CURSOR, count, rapid, count, meanMs, deviation, pattern);
             }
         }
     }

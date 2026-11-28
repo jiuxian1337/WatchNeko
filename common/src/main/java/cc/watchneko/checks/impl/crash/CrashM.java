@@ -28,7 +28,6 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCu
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEditBook;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPickItemFromBlock;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPickItemFromEntity;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPluginMessage;
 
 import java.util.List;
 
@@ -73,39 +72,40 @@ public final class CrashM extends ExperimentalCrashCheck {
             ItemBudget budget = new ItemBudget(limits);
             for (var stack : click.getSlots().orElseGet(java.util.Collections::emptyMap).values()) {
                 if (!budget.accepts(stack, components, 0)) {
-                    reject(event, "inventory-item-budget");
+                    restrict(event, "inventory-item-budget");
                     return;
                 }
             }
-            if (!budget.accepts(click.getCarriedItemStack(), components, 0)) reject(event, "cursor-item-budget");
-        } else if (type == PacketType.Play.Client.EDIT_BOOK && version.isOlderThan(ServerVersion.V_1_17)) {
+            if (!budget.accepts(click.getCarriedItemStack(), components, 0)) restrict(event, "cursor-item-budget");
+        } else if (type == PacketType.Play.Client.EDIT_BOOK && version.isOlderThan(ServerVersion.V_1_17_1)) {
             checkStack(event, new WrapperPlayClientEditBook(event).getItemStack(), false);
         } else if (type == PacketType.Play.Client.PLUGIN_MESSAGE && version.isOlderThan(ServerVersion.V_1_13)) {
-            var message = new WrapperPlayClientPluginMessage(event);
-            if (!CrashJ.isLegacyBookChannel(message.getChannelName())) return;
-            checkStack(event, PayloadBookEdit.CODEC.read(message.getData()).itemStack(), false);
+            var message = InboundPluginMessage.read(event);
+            if (message == null || !CrashJ.isLegacyBookChannel(message.channel())
+                    || message.size() > InboundPluginMessage.MAX_PAYLOAD_BYTES) return;
+            checkStack(event, PayloadBookEdit.CODEC.read(message.data()).itemStack(), false);
         }
     }
 
     private void checkDialog(PacketReceiveEvent event, boolean play) {
         if (ByteBufHelper.readableBytes(event.getByteBuf()) > maxDialogBytes) {
-            reject(event, "dialog-payload-size");
+            restrict(event, "dialog-payload-size");
             return;
         }
         NBT payload = play ? new WrapperPlayClientCustomClickAction(event).getPayload()
                 : new WrapperConfigClientCustomClickAction(event).getPayload();
-        if (!new ItemBudget(limits).acceptsNbt(payload, 0)) reject(event, "dialog-nbt-budget");
+        if (!new ItemBudget(limits).acceptsNbt(payload, 0)) restrict(event, "dialog-nbt-budget");
     }
 
     private void checkPickItem(PacketReceiveEvent event, boolean block) {
         if (player.gamemode == null || player.gamemode == GameMode.CREATIVE) return;
         boolean requestsMetadata = block ? new WrapperPlayClientPickItemFromBlock(event).isIncludeData()
                 : new WrapperPlayClientPickItemFromEntity(event).isIncludeData();
-        if (requestsMetadata) reject(event, "pick-item-metadata-without-creative");
+        if (requestsMetadata) restrict(event, "pick-item-metadata-without-creative");
     }
 
     private void checkStack(PacketReceiveEvent event, ItemStack item, boolean components) {
-        if (!new ItemBudget(limits).accepts(item, components, 0)) reject(event, "item-metadata-budget");
+        if (!new ItemBudget(limits).accepts(item, components, 0)) restrict(event, "item-metadata-budget");
     }
 
     record Limits(int items, int itemDepth, int nbtElements, int nbtDepth, int bookPageBytes) {}
@@ -161,10 +161,9 @@ public final class CrashM extends ExperimentalCrashCheck {
         }
 
         private boolean acceptsLegacyBook(ItemStack item, NBTCompound nbt) {
-            if (nbt == null) return true;
+            if (nbt == null || !item.is(ItemTypes.WRITABLE_BOOK) && !item.is(ItemTypes.WRITTEN_BOOK)) return true;
             var resolved = nbt.getNumberTagOrNull("resolved");
             if (resolved != null && resolved.getAsInt() != 0 && !item.is(ItemTypes.WRITTEN_BOOK)) return false;
-            if (!item.is(ItemTypes.WRITABLE_BOOK) && !item.is(ItemTypes.WRITTEN_BOOK)) return true;
             var pages = nbt.getStringListTagOrNull("pages");
             if (pages == null) return true;
             if (pages.size() > MAX_BOOK_PAGES) return false;
