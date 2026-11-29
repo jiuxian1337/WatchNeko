@@ -319,5 +319,5 @@ app/
 ### 跑测试
 
 ```bash
-.venv/bin/python -m pytest        # 214 个用例
+.venv/bin/python -m pytest
 ```
