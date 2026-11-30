@@ -5,22 +5,24 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.aim.AimTargetTraceUtil;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.MathUtil;
 
-import java.util.LinkedList;
-import java.util.Queue;
+import java.util.ArrayDeque;
+import java.util.Collection;
 
 @CheckData(name = "AimS", configName = "AimS", decay = 0.845)
 public final class AimS extends Check implements RotationCheck {
-    private final Queue<Double> ratioWindow = new LinkedList<>();
+    private final ArrayDeque<TrackingSample> window = new ArrayDeque<>();
     private int maxBuffer;
     private double minDeltaX;
     private double maxDeltaY;
     private double ratioThreshold;
     private int windowSize;
-    private double lastYaw;
-    private double lastPitch;
+    private PacketEntity lastTarget;
+    private double lastBearing;
     private long lastTick;
 
     public AimS(PlayerData player) {
@@ -31,63 +33,62 @@ public final class AimS extends Check implements RotationCheck {
     @Override
     public void process(final RotationUpdate update) {
         long currentTick = update.getTick();
-        if (lastTick == -1) {
-            updateRotationData(currentTick, update.getTo().getYaw(), update.getTo().getPitch());
-            return;
-        }
-        if (currentTick == lastTick) {
-            return;
-        }
+        if (currentTick == lastTick) return;
 
-        double currentYaw = update.getTo().getYaw();
-        double currentPitch = update.getTo().getPitch();
-        double deltaYaw = Math.abs(currentYaw - lastYaw);
-        double deltaPitch = Math.abs(currentPitch - lastPitch);
-
-        if (Math.abs(currentPitch) == 90
-                || player.packetStateData.lastPacketWasTeleport
-                || player.vehicleData.wasVehicleSwitch
-                || player.packetStateData.horseInteractCausedForcedRotation
-                || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
-                || player.compensatedEntities.self.getRiding() != null) {
-            updateRotationData(currentTick, currentYaw, currentPitch);
-            ratioWindow.clear();
-            return;
-        }
-
-        if (player.actionManager.hasAttackedSince(300L)) {
-            if (deltaPitch < maxDeltaY && deltaYaw > minDeltaX) {
-                double ratio = deltaYaw / (deltaPitch + 0.0001);
-                ratioWindow.add(ratio);
-                if (ratioWindow.size() > windowSize) {
-                    ratioWindow.poll();
-                }
-                double avgRatio = MathUtil.getAverageDouble(ratioWindow.stream().map(Double::valueOf).toList());
-                if (ratioWindow.size() >= windowSize && avgRatio > ratioThreshold) {
-                    if (++buffer > maxBuffer && flagAndAlert("avg= " + avgRatio + "\ndy= " + deltaYaw + "\ndp= " + deltaPitch)) {
-                        buffer = 0;
-                        if (getViolations() > 5) {
-                            player.mitigateDamage();
-                        }
-                    }
-                }
-            } else {
-                ratioWindow.clear();
-                buffer = Math.max(buffer - 0.5, 0);
-            }
-        } else {
-            ratioWindow.clear();
+        PacketEntity target = AimTargetTraceUtil.getPlayerTarget(player);
+        if (!isDetectionEnabled() || !player.actionManager.hasAttackedSince(300L)
+                || Math.abs(update.getTo().getPitch()) >= 90 || !AimTargetTraceUtil.canSample(player, update, target)) {
+            lastTarget = null;
+            lastTick = currentTick;
+            window.clear();
             rewardBufferAndVL();
+            return;
         }
 
-        updateRotationData(currentTick, currentYaw, currentPitch);
+        var locations = target.getPossibleLocationBoxes();
+        double distance = AimTargetTraceUtil.horizontalCenterDistance(player, locations);
+        double bearing = AimTargetTraceUtil.directionToCenter(player, locations);
+        boolean continuous = lastTarget == target && currentTick - lastTick <= 3;
+        double targetTurn = MathUtil.getAngleDifference((float) bearing, (float) lastBearing);
+        lastBearing = bearing;
+        lastTarget = target;
+        lastTick = currentTick;
+
+        float yawTurn = MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw());
+        float pitchTurn = update.getDeltaYRotABS();
+        double error = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), (float) bearing));
+        if (!continuous || !AimX.hasNarrowTarget(locations, distance) || pitchTurn >= maxDeltaY
+                || Math.abs(yawTurn) <= minDeltaX || error > 0.2 || Math.abs(yawTurn - targetTurn) > 0.3) {
+            window.clear();
+            buffer = Math.max(buffer - 0.5, 0);
+            return;
+        }
+
+        window.addLast(new TrackingSample(Math.abs(yawTurn) / (pitchTurn + 0.0001), targetTurn, error));
+        if (window.size() > windowSize) window.removeFirst();
+        if (window.size() == windowSize && locked(window, ratioThreshold) && ++buffer > maxBuffer
+                && flagAndAlert("horizontal lock yaw=" + yawTurn + " target turn=" + targetTurn + " error=" + error)) {
+            buffer = 0;
+            if (getViolations() > 5) player.mitigateDamage();
+        }
     }
 
-    private void updateRotationData(long tick, double yaw, double pitch) {
-        lastTick = tick;
-        lastYaw = yaw;
-        lastPitch = pitch;
+    static boolean locked(Collection<TrackingSample> samples, double ratioThreshold) {
+        double minTurn = Double.POSITIVE_INFINITY;
+        double maxTurn = Double.NEGATIVE_INFINITY;
+        double error = 0;
+        double ratio = 0;
+        for (TrackingSample sample : samples) {
+            minTurn = Math.min(minTurn, sample.targetTurn());
+            maxTurn = Math.max(maxTurn, sample.targetTurn());
+            ratio += sample.ratio();
+            error += sample.error();
+        }
+        return ratio > samples.size() * ratioThreshold
+                && (maxTurn - minTurn > 0.75 || error <= 0.02 * samples.size());
     }
+
+    record TrackingSample(double ratio, double targetTurn, double error) {}
 
     @Override
     public void onReload(ConfigManager config) {
@@ -95,6 +96,7 @@ public final class AimS extends Check implements RotationCheck {
         minDeltaX = config.getDoubleElse(getConfigName() + ".min-deltaX", 1.0D);
         maxDeltaY = config.getDoubleElse(getConfigName() + ".max-deltaY", 0.0001D);
         ratioThreshold = config.getDoubleElse(getConfigName() + ".ratio-threshold", 1000.0D);
-        windowSize = config.getIntElse(getConfigName() + ".window-size", 5);
+        windowSize = Math.max(2, config.getIntElse(getConfigName() + ".window-size", 5));
+        if (window != null) window.clear();
     }
 }

@@ -519,6 +519,8 @@ public class CheckManager {
     }
 
     public void onRotationUpdate(final RotationUpdate rotation) {
+        final boolean ignoreRotation = player.ignoreNextRotation;
+        final long lastTeleport = player.lastServerTeleport;
         player.rotationSequence.onRotationUpdate(rotation);
         for (RotationCheck check : rotationChecks.values()) {
             check.process(rotation);
@@ -526,6 +528,7 @@ public class CheckManager {
         for (BlockPlaceCheck check : blockPlaceChecks.values()) {
             check.process(rotation);
         }
+        if (ignoreRotation && lastTeleport == player.lastServerTeleport) player.ignoreNextRotation = false;
     }
 
     /**

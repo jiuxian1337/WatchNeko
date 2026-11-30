@@ -11,7 +11,6 @@ import cc.watchneko.utils.math.Vec2f;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 @CheckData(
@@ -90,21 +89,15 @@ public class AimE extends Check implements RotationCheck {
     }
 
     private void checkScore(List<Float> yawChanges) {
-        final List<Float> x = new ArrayList<>();
-        final List<Float> y = new ArrayList<>();
         final int sens = player.calculateSensitivity();
-        for (Vec2f vec2 : rawRotations) {
-            x.add(vec2.x());
-            y.add(vec2.y());
-        }
 
         List<Float> yawStack = new ArrayList<>();
         List<Double> deviations = new ArrayList<>();
         int distinctCount = 0;
-        for (final float yaw : x) {
+        for (final float yaw : yawChanges) {
             yawStack.add(yaw);
             if (yawStack.size() >= SCORE_CHUNK_SIZE) {
-                deviations.add(MathUtil.getStandardDeviation(MathUtil.getJiffDelta(yawStack, 5)));
+                deviations.add(Math.sqrt(MathUtil.getVariance(MathUtil.getJiffDelta(yawStack, 5))));
                 distinctCount += MathUtil.getDistinct(MathUtil.getJiffDelta(yawStack, 4));
                 yawStack.clear();
             }
@@ -113,17 +106,14 @@ public class AimE extends Check implements RotationCheck {
         List<Double> outliers = MathUtil.getZScoreOutliers(deviations, 0.5f);
         float distinctRank = (float) distinctCount / 60;
 
-        // Two shapes of the same signal: either no outlier at all (every chunk looks alike), or exactly
-        // one outlier far outside the normal range. Both indicate a machine-generated rotation stream.
-        final boolean noOutlier = outliers.isEmpty();
-        final boolean oneExtremeOutlier = outliers.size() == 1
-                && Math.abs(outliers.get(0)) > 18 && Math.abs(outliers.get(0)) < 100;
+        final boolean noOutlier = outliers.isEmpty() && yawChanges.stream().anyMatch(yaw -> Math.abs(yaw) > 1.0);
+        final boolean oneExtremeOutlier = hasIsolatedSpike(deviations);
 
         if (noOutlier || oneExtremeOutlier) {
             if (!query) {
                 query = true;
             } else if (++outlierBuffer > 5) {
-                if (flagAndAlert("o= " + Arrays.toString(outliers.toArray()))) {
+                if (flagAndAlert("rotation deviations=" + deviations + " isolated=" + oneExtremeOutlier)) {
                     player.mitigateDamage();
                 }
             }
@@ -142,6 +132,15 @@ public class AimE extends Check implements RotationCheck {
         } else {
             scoreBuffer = Math.max(0, scoreBuffer - 0.5);
         }
+    }
+
+    static boolean hasIsolatedSpike(List<Double> deviations) {
+        if (deviations.size() < 3) return false;
+        List<Double> sorted = deviations.stream().sorted().toList();
+        double peak = sorted.get(sorted.size() - 1);
+        double runnerUp = sorted.get(sorted.size() - 2);
+        double typical = sorted.get(sorted.size() / 2);
+        return peak > 4 * Math.max(0.2, typical) && peak > 2 * runnerUp;
     }
 
     private void checkLimited() {

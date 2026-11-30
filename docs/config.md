@@ -838,7 +838,7 @@ AnalysisA:
 
 | 检查 | 抓什么 | 加 VL | 命中后减伤 |
 |---|---|---|---|
-| `AnalysisB` | 十次旋转窗口内的统计特征（随机化缺陷、同步、常量、快照） | 是 | — |
+| `AnalysisB` | 同一战斗目标的旋转统计，以及从不同俯仰反复转到同一固定角度 | 是 | — |
 | `AnalysisC` | `AnalysisB` 的 component 分数累积 | **否** | 3500 ms |
 | `AnalysisD` | `AnalysisB` 的 interpolation 分数累积 | **否** | 2500 ms |
 | `AnalysisE` | 连续旋转增量共享同一个公约数 | **否** | 4000 ms |
@@ -850,7 +850,7 @@ AnalysisA:
 | `AnalysisK` | `AnalysisJ` 的 IQR 累积 | 是 | — |
 | `AnalysisL` | `AnalysisJ` 的 z 值累积 | 是 | 5500 ms |
 | `AnalysisM` | 熵稳定性、不同值过少、尖峰模型、随机化缺陷 | 是 | — |
-| `AnalysisN` | `AnalysisM` 的熵稳定性累积 | **否** | 5000 ms |
+| `AnalysisN` | `AnalysisM` 的熵稳定性和有序双轴变化累积 | **否** | 5000 ms |
 | `AnalysisO` | `AnalysisM` 的不同值过少累积 | 是 | 3000 ms |
 
 **减伤只出现在 C/D/E/F/G/L/N/O 上**。`AnalysisB` 的随机化缺陷、`AnalysisH`、`AnalysisI`、`AnalysisJ`、`AnalysisM` 只加 VL、不压低伤害。
