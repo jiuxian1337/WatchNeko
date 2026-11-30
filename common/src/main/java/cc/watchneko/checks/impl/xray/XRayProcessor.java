@@ -126,7 +126,7 @@ public final class XRayProcessor {
                 blast.observe(settings.blast(), world, change.position, change.nanos, change.sample, enclosedStart);
             }
             if (enabled(path, settings.path().targets())) {
-                path.observe(settings.path(), world, change.position, change.nanos, change.sample);
+                path.observe(settings.path(), world, change.position, change.nanos, change.sample, enclosedStart);
             }
             if (enabled(smallVeins, settings.smallVeins().targets())) {
                 smallVeins.observe(settings.smallVeins(), world, change.position, change.nanos, change.sample, enclosedStart);

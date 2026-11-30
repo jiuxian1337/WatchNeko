@@ -198,28 +198,35 @@ class XRayDetectionTest {
                 new XRaySettings.FakeCave(true, 10, 1, 20, 0.3, 5, 200));
         var terrain = new XRayB.PathState();
         var plain = new XRayB.PathState();
+        var cave = new XRayB.PathState();
         var unsettled = new XRayB.PathState();
         var start = new MiningSample("diamond_ore", new MiningSample.Ore(FIRST, ENCLOSED, ENCLOSED, null, null), null, null);
-        assertNull(terrain.observe(config, pos(0, 10, 0), 1, start));
-        assertNull(plain.observe(config, pos(0, 10, 0), 1, start));
-        assertNull(unsettled.observe(config, pos(0, 10, 0), 1, start));
+        assertNull(terrain.observe(config, pos(0, 10, 0), 1, start, null));
+        assertNull(plain.observe(config, pos(0, 10, 0), 1, start, null));
+        assertNull(cave.observe(config, pos(0, 10, 0), 1, start, null));
+        assertNull(unsettled.observe(config, pos(0, 10, 0), 1, start, null));
         var carved = new MiningSample("stone", null, null, new MiningSample.AirSample(12, 24));
-        var solid = new MiningSample("stone", null, null, new MiningSample.AirSample(0, 24));
+        var solid = new MiningSample("stone", null, null, new MiningSample.AirSample(0, 0));
+        var open = new MiningSample("stone", null, null, new MiningSample.AirSample(0, 24));
         for (int index = 1; index <= 12; index++) {
             Vector3i block = pos(Math.min(index, 6), 10, Math.max(0, index - 6));
-            terrain.observe(config, block, index + 1, carved);
-            plain.observe(config, block, index + 1, solid);
-            unsettled.observe(config, block, index + 1, carved);
+            terrain.observe(config, block, index + 1, carved, null);
+            plain.observe(config, block, index + 1, solid, null);
+            cave.observe(config, block, index + 1, open, null);
+            unsettled.observe(config, block, index + 1, carved, null);
         }
         var endpoint = new MiningSample("diamond_ore", new MiningSample.Ore(FIRST, ENCLOSED, ENCLOSED, null,
                 new MiningSample.Reveal(pos(6, 10, 6), 13)), null, null);
-        assertNull(unsettled.observe(config, pos(6, 10, 7), 14, start));
-        var artificial = terrain.observe(config, pos(6, 10, 7), 14, endpoint);
-        var unmarked = plain.observe(config, pos(6, 10, 7), 14, endpoint);
+        assertNull(unsettled.observe(config, pos(6, 10, 7), 14, start, null));
+        var artificial = terrain.observe(config, pos(6, 10, 7), 14, endpoint, 2L);
+        var unmarked = plain.observe(config, pos(6, 10, 7), 14, endpoint, null);
+        assertNull(cave.observe(config, pos(6, 10, 7), 14, endpoint, null));
         assertNotNull(artificial);
         assertNotNull(unmarked);
         assertEquals(unmarked.metrics(), artificial.metrics());
         assertEquals(0.5, artificial.fakeAirRatio());
+        assertTrue(artificial.preTargeted());
+        assertFalse(unmarked.preTargeted());
         assertEquals(-1, unmarked.fakeAirRatio());
     }
 

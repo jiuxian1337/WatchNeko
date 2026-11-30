@@ -14,6 +14,17 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BaritoneTest {
+    @Test
+    void traverseRequiresIndependentAimOrAnotherMatchingBatch() {
+        var traverse = new Baritone.TraverseEvidence();
+        assertFalse(traverse.completeBatch(0));
+        assertTrue(traverse.completeBatch(2_000_000_000L));
+        traverse.clear();
+        traverse.recordAim(0);
+        assertTrue(traverse.completeBatch(2_000_000_000L));
+        assertFalse(traverse.completeBatch(100_000_000_000L));
+    }
+
     private static final Vector3i MINING_TARGET = new Vector3i(0, 64, -3);
 
     @Test

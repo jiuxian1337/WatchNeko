@@ -37,6 +37,7 @@ public final class Baritone extends Check {
     private Settings appliedSettings;
     private boolean havePosition;
     private MiningSession mining;
+    private final TraverseEvidence traverseEvidence = new TraverseEvidence();
 
     public Baritone(PlayerData player) {
         super(player);
@@ -99,7 +100,8 @@ public final class Baritone extends Check {
                 MiningSession session = mining;
                 mining = null;
                 if (session != null && session.matches(block.position, now)) {
-                    report("C", traverseWindow.add(block.position, 0, now));
+                    Batch traverse = traverseWindow.add(block.position, 0, now);
+                    if (traverse != null && traverseEvidence.completeBatch(now)) report("C", traverse);
                 }
             }
             default -> {
@@ -118,6 +120,7 @@ public final class Baritone extends Check {
         boolean matchedApproach = aim != null && now - currentLook.nanos() <= TimeUnit.MILLISECONDS.toNanos(250)
                 && aim.miningApproach();
         boolean matchedHold = aim != null && aim.miningHold();
+        if (matchedApproach || matchedHold) traverseEvidence.recordAim(now);
         report("A", approachWindow.add(block.position, matchedApproach ? aim.expectedPitch() : Double.NaN, now));
         report("D", holdWindow.add(block.position, matchedHold ? aim.expectedPitch() : Double.NaN, now));
     }
@@ -180,6 +183,7 @@ public final class Baritone extends Check {
         approachWindow.clear();
         placementWindow.clear();
         traverseWindow.clear();
+        traverseEvidence.clear();
         holdWindow.clear();
         placements.clear();
     }
@@ -201,6 +205,28 @@ public final class Baritone extends Check {
     }
 
     private record Settings(boolean enabled) {
+    }
+
+    static final class TraverseEvidence {
+        private static final long WINDOW = TimeUnit.SECONDS.toNanos(90);
+        private Long previousBatch;
+        private Long aimedDig;
+
+        void recordAim(long now) {
+            aimedDig = now;
+        }
+
+        boolean completeBatch(long now) {
+            boolean confirmed = aimedDig != null && now - aimedDig <= WINDOW
+                    || previousBatch != null && now - previousBatch <= WINDOW;
+            previousBatch = confirmed ? null : now;
+            return confirmed;
+        }
+
+        void clear() {
+            aimedDig = null;
+            previousBatch = null;
+        }
     }
 
     record Look(double x, double y, double z, double eyeHeight, float yaw, float pitch, long nanos) {

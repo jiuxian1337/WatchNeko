@@ -19,16 +19,17 @@ public final class XRayB extends Check {
         super(player);
     }
 
-    void observe(XRaySettings.Path config, UUID world, Vector3i position, long now, MiningSample sample) {
-        Result result = path.observe(config, position, now, sample);
+    void observe(XRaySettings.Path config, UUID world, Vector3i position, long now, MiningSample sample,
+                 @Nullable Long enclosedStart) {
+        Result result = path.observe(config, position, now, sample, enclosedStart);
         if (result == null) return;
         MiningPath.Metrics metrics = result.metrics();
         double factor = 100.0 / metrics.blocks();
         flagAndAlert(String.format(Locale.ROOT,
-                "world=%s pos=%d/%d/%d ore=%s path=%d turns=%d branches=%d y-shifts=%d per-100=%.1f/%.1f/%.1f%s",
+                "world=%s pos=%d/%d/%d ore=%s path=%d turns=%d branches=%d y-shifts=%d per-100=%.1f/%.1f/%.1f pre-targeted=%s%s",
                 world, position.x, position.y, position.z, sample.material(), metrics.blocks(), metrics.turns(),
                 metrics.branches(), metrics.yShifts(), factor * metrics.turns(), factor * metrics.branches(),
-                factor * metrics.yShifts(), result.fakeAirRatio() < 0 ? ""
+                factor * metrics.yShifts(), result.preTargeted(), result.fakeAirRatio() < 0 ? ""
                         : String.format(Locale.ROOT, " artificial-air=%.2f", result.fakeAirRatio())));
     }
 
@@ -42,7 +43,7 @@ public final class XRayB extends Check {
         path.fakeCaveTriggers = 0;
     }
 
-    record Result(MiningPath.Metrics metrics, double fakeAirRatio) {}
+    record Result(MiningPath.Metrics metrics, double fakeAirRatio, boolean preTargeted) {}
 
     static final class PathState {
         private final Map<Vector3i, MiningSample.@Nullable AirSample> excavated = new LinkedHashMap<>();
@@ -53,7 +54,8 @@ public final class XRayB extends Check {
         private int fakeCaveTriggers;
         private long fakeCaveStarted;
 
-        @Nullable Result observe(XRaySettings.Path settings, Vector3i position, long now, MiningSample sample) {
+        @Nullable Result observe(XRaySettings.Path settings, Vector3i position, long now, MiningSample sample,
+                                 @Nullable Long enclosedStart) {
             if ((previousOre != null || score != 0) && now - lastBreak >= settings.cleanupNanos()) {
                 clearPath();
                 score = 0;
@@ -72,7 +74,7 @@ public final class XRayB extends Check {
             }
             boolean enclosed = ore.discovery() == MiningSample.Discovery.FIRST
                     && ore.pathEnvironment() == MiningSample.Environment.ENCLOSED;
-            Result result = enclosed ? evaluate(settings, position, now, ore.reveal()) : null;
+            Result result = enclosed ? evaluate(settings, position, now, ore.reveal(), enclosedStart) : null;
             clearPath();
             if (enclosed) {
                 previousOre = position;
@@ -82,7 +84,7 @@ public final class XRayB extends Check {
         }
 
         private @Nullable Result evaluate(XRaySettings.Path settings, Vector3i ore, long now,
-                                         @Nullable MiningSample.Reveal reveal) {
+                                         @Nullable MiningSample.Reveal reveal, @Nullable Long enclosedStart) {
             if (previousOre == null || reveal == null || reveal.nanos() < started
                     || !excavated.containsKey(reveal.openedAt()) || excavated.size() < settings.minBlocks()) {
                 return null;
@@ -96,9 +98,20 @@ public final class XRayB extends Check {
                 score = Math.max(0, score - 1);
                 return null;
             }
-            if (++score < settings.targets().buffer()) return null;
+            boolean preTargeted = reveal.follows(enclosedStart);
+            score += preTargeted ? 2 : crossesNaturalCave(metrics) ? 0.5 : 1;
+            if (score < settings.targets().buffer()) return null;
             score = 0;
-            return new Result(metrics, fakeAirRatio(settings.fakeCave(), metrics, now));
+            return new Result(metrics, fakeAirRatio(settings.fakeCave(), metrics, now), preTargeted);
+        }
+
+        private boolean crossesNaturalCave(MiningPath.Metrics metrics) {
+            int natural = 0;
+            for (Vector3i position : metrics.connected()) {
+                MiningSample.AirSample air = excavated.get(position);
+                if (air != null && air.total() >= 6 && 3 * air.artificial() < air.total()) natural++;
+            }
+            return natural >= 3 && natural * 2 >= metrics.blocks();
         }
 
         private double fakeAirRatio(XRaySettings.FakeCave settings, MiningPath.Metrics metrics, long now) {
