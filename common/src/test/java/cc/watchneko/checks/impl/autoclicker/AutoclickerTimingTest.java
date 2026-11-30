@@ -1,13 +1,67 @@
 package cc.watchneko.checks.impl.autoclicker;
 
+import cc.watchneko.utils.math.Statistics;
 import com.github.retrooper.packetevents.util.Vector3i;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class AutoclickerTimingTest {
+    @Test
+    void estimatesExcessKurtosisAndNegativeMaxima() {
+        assertEquals(-0.1, Statistics.getMax(List.of(-1, -0.5, -0.1)));
+        assertEquals(-6, Statistics.getKurtosis(List.of(1, 1, 2, 2)), 1e-9);
+        assertEquals(-6, Statistics.getKurtosis(List.of(6, 6, 12, 12)), 1e-9);
+    }
+
+    @Test
+    void identifiesOrderedRepeatsAndShortRegularRuns() {
+        var exact = new AutoclickerA.Timing(20, 5, 1250, 0.04, 0.06);
+        long now = 0;
+        exact.add(now);
+        for (int sample = 1; sample < 40; sample++) {
+            assertNull(exact.add(now += 67_000_000));
+        }
+        assertNotNull(exact.add(now + 67_000_000));
+
+        var repeating = new AutoclickerA.Timing(20, 5, 1250, 0.04, 0.06);
+        var shuffled = new AutoclickerA.Timing(20, 5, 1250, 0.04, 0.06);
+        List<Integer> intervals = new ArrayList<>(Collections.nCopies(10, 70));
+        intervals.addAll(Collections.nCopies(10, 130));
+        Collections.shuffle(intervals, new Random(7));
+        long repeatedAt = 0;
+        long shuffledAt = 0;
+        repeating.add(repeatedAt);
+        shuffled.add(shuffledAt);
+        String match = null;
+        for (int window = 0; window < 5; window++) {
+            List<Integer> permuted = new ArrayList<>(intervals);
+            Collections.shuffle(permuted, new Random(window + 81));
+            for (int sample = 0; sample < intervals.size(); sample++) {
+                match = repeating.add(repeatedAt += intervals.get(sample) * 1_000_000L);
+                assertNull(shuffled.add(shuffledAt += permuted.get(sample) * 1_000_000L));
+            }
+        }
+        assertEquals("repeating ordered click intervals", match);
+    }
+
+    @Test
+    void releasesAlignedToClientTicksDoNotBuildRegularityEvidence() {
+        var timing = new AutoclickerA.Timing(20, 5, 1250, 0.04, 0.06);
+        long now = 0;
+        timing.add(now);
+        for (int sample = 0; sample < 120; sample++) {
+            assertNull(timing.add(now += (50 + sample % 7 - 3) * 1_000_000L));
+        }
+    }
+
     @Test
     void adjacentDifferencesKeepOnlyTheCurrentBoundedWindow() {
         var cadence = new AutoclickerC.Cadence();

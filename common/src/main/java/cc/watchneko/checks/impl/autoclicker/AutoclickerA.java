@@ -5,193 +5,170 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
+import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Statistics;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
-/**
- * Ported behaviour from MX-Project AutoClickerCheck.
- * <p>
- * This check looks for unnatural stability in swing delays (in ticks),
- * using per-window kurtosis and entropy jitter ("jiff delta") analysis.
- */
-@CheckData(
-        name = "AutoclickerA",
-        description = "Detects stable, macro-like clicking patterns during combat"
-)
+@CheckData(name = "AutoclickerA", description = "Stable and repeated combat swing timing")
 public final class AutoclickerA extends Check implements PacketCheck {
-
-    // MX-style defaults
-    private static final int DEFAULT_MAX_DELAY_TICKS = 25;
-    private static final long TELEPORT_GRACE_MS = 500L;
-    private static final int DEFAULT_STACK_SIZE = 100;
-    private static final int DEFAULT_WINDOW_SIZE = 20;
-    private static final long DEFAULT_REQUIRE_MOVE_WITHIN_MS = 500L;
-    private static final long DEFAULT_REQUIRE_ATTACK_WITHIN_MS = 7000L;
-    private static final double DEFAULT_ENTROPY_JIFF_MIN = 0.04;
-    private static final double DEFAULT_ENTROPY_JIFF_MAX = 0.06;
-    private final List<Long> stack = new ArrayList<>(DEFAULT_STACK_SIZE + 10);
-    // Config
-    private boolean enabled = true;
-    private int maxDelayTicks = DEFAULT_MAX_DELAY_TICKS;
-    private int stackSize = DEFAULT_STACK_SIZE;
-    private int windowSize = DEFAULT_WINDOW_SIZE;
-    private long requireMoveWithinMs = DEFAULT_REQUIRE_MOVE_WITHIN_MS;
-    private long requireAttackWithinMs = DEFAULT_REQUIRE_ATTACK_WITHIN_MS;
-    private double entropyJiffMin = DEFAULT_ENTROPY_JIFF_MIN;
-    private double entropyJiffMax = DEFAULT_ENTROPY_JIFF_MAX;
-    // State
-    private long oldTime = System.currentTimeMillis();
-    private long lastMove = System.currentTimeMillis();
-    private long lastAttack = System.currentTimeMillis();
+    private Settings settings;
+    private Timing timing;
+    private long lastMove;
+    private long lastAttack;
     private boolean collectClicks;
-    private boolean entropyQuery;
 
-    public AutoclickerA(final PlayerData player) {
+    public AutoclickerA(PlayerData player) {
         super(player);
     }
 
-    private static int clamp(int v, int min, int max) {
-        return Math.max(min, Math.min(max, v));
-    }
-
-    private static long clamp(long v, long min, long max) {
-        return Math.max(min, Math.min(max, v));
+    @Override
+    public void onReload(ConfigManager config) {
+        int stack = GrimMath.clamp(config.getIntElse("AutoclickerA.stack-size", 100), 20, 300);
+        int window = GrimMath.clamp(config.getIntElse("AutoclickerA.window-size", 20), 5, 60);
+        double maxGap = 50.0 * GrimMath.clamp(config.getIntElse("AutoclickerA.max-delay-ticks", 25), 3, 60);
+        settings = new Settings(config.getBooleanElse("AutoclickerA.enabled", true),
+                TimeUnit.MILLISECONDS.toNanos(Math.max(0L, Math.min(5000L, config.getLongElse("AutoclickerA.require-move-within-ms", 500)))),
+                TimeUnit.MILLISECONDS.toNanos(Math.max(250L, Math.min(15000L, config.getLongElse("AutoclickerA.require-attack-within-ms", 7000)))));
+        timing = new Timing(window, Math.max(3, (stack + window - 1) / window), maxGap,
+                config.getDoubleElse("AutoclickerA.entropy-jiff-min", 0.04),
+                config.getDoubleElse("AutoclickerA.entropy-jiff-max", 0.06));
+        collectClicks = false;
     }
 
     @Override
-    public void onReload(final ConfigManager config) {
-        enabled = config.getBooleanElse(getConfigName() + ".enabled", true);
-        maxDelayTicks = clamp(config.getIntElse(getConfigName() + ".max-delay-ticks", DEFAULT_MAX_DELAY_TICKS), 3, 60);
-        stackSize = clamp(config.getIntElse(getConfigName() + ".stack-size", DEFAULT_STACK_SIZE), 20, 300);
-        windowSize = clamp(config.getIntElse(getConfigName() + ".window-size", DEFAULT_WINDOW_SIZE), 5, 60);
-        requireMoveWithinMs = clamp(config.getLongElse(getConfigName() + ".require-move-within-ms", DEFAULT_REQUIRE_MOVE_WITHIN_MS), 0L, 5000L);
-        requireAttackWithinMs = clamp(config.getLongElse(getConfigName() + ".require-attack-within-ms", DEFAULT_REQUIRE_ATTACK_WITHIN_MS), 250L, 15000L);
-        entropyJiffMin = config.getDoubleElse(getConfigName() + ".entropy-jiff-min", DEFAULT_ENTROPY_JIFF_MIN);
-        entropyJiffMax = config.getDoubleElse(getConfigName() + ".entropy-jiff-max", DEFAULT_ENTROPY_JIFF_MAX);
-    }
+    public void onPacketReceive(PacketReceiveEvent event) {
+        if (!isDetectionEnabled() || !settings.enabled() || event.isCancelled()) return;
 
-    @Override
-    public void onPacketReceive(final PacketReceiveEvent event) {
-        if (!isEnabled() || !enabled) {
+        long now = System.nanoTime();
+        if (isTickPacketIncludingNonMovement(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE) {
+            lastMove = now;
+        }
+        if (System.currentTimeMillis() - player.lastServerTeleport < 500) {
+            collectClicks = false;
+            timing.reset();
             return;
         }
-
-        // Treat tick packets as "activity" for lastMove gating.
-        if (isTickPacketIncludingNonMovement(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE) {
-            lastMove = System.currentTimeMillis();
-        }
-
         if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
-            final WrapperPlayClientPlayerDigging digging = new WrapperPlayClientPlayerDigging(event);
-            final DiggingAction action = digging.getAction();
+            DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
             if (action == DiggingAction.START_DIGGING || action == DiggingAction.FINISHED_DIGGING || action == DiggingAction.CANCELLED_DIGGING) {
                 collectClicks = false;
+                timing.reset();
             }
             return;
         }
-
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            final WrapperPlayClientInteractEntity interact = new WrapperPlayClientInteractEntity(event);
-            if (interact.getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-                lastAttack = System.currentTimeMillis();
+        int targetId = CombatPackets.attackTarget(event);
+        if (targetId >= 0) {
+            var target = player.compensatedEntities.getEntity(targetId);
+            if (target != null && !target.isDead && target.canHit()) {
+                lastAttack = now;
                 collectClicks = true;
             }
             return;
         }
-
-        if (event.getPacketType() != PacketType.Play.Client.ANIMATION) {
+        if (!CombatPackets.isMainHandSwing(event)) return;
+        if (!collectClicks || now - lastAttack >= settings.attackAge()
+                || (settings.moveAge() > 0 && now - lastMove >= settings.moveAge())
+                || !player.isTickingReliablyFor(3) || player.inVehicle()) {
+            timing.reset();
             return;
         }
-
-        // The reference implementation refuses to sample for 500 ms after a teleport, because the client
-        // stops producing swing packets for a moment while it reconciles the new position and the gaps
-        // that leaves look exactly like a macro's steady delay.
-        if (System.currentTimeMillis() - player.lastServerTeleport < TELEPORT_GRACE_MS) {
-            oldTime = System.currentTimeMillis();
-            return;
-        }
-
-        final long now = System.currentTimeMillis();
-        final long delayTicks = (now - oldTime) / 50L;
-        oldTime = now;
-
-        if (delayTicks <= 0L || delayTicks >= maxDelayTicks) {
-            return;
-        }
-
-        if (!collectClicks) {
-            return;
-        }
-
-        if (requireMoveWithinMs > 0 && lastMove + requireMoveWithinMs <= now) {
-            return;
-        }
-
-        if (requireAttackWithinMs > 0 && lastAttack + requireAttackWithinMs <= now) {
-            return;
-        }
-
-        stack.add(delayTicks);
-        if (stack.size() > stackSize) {
-            analyze();
-        }
+        String reason = timing.add(now);
+        if (reason != null && flagAndAlert(reason)) player.mitigateDamage();
     }
 
-    private void analyze() {
-        final List<Double> kurtosisStack = new ArrayList<>();
-        final List<Double> shannonStack = new ArrayList<>();
-        final List<Double> localDelta = new ArrayList<>(windowSize);
+    private record Settings(boolean enabled, long moveAge, long attackAge) {}
 
-        for (long delay : stack) {
-            localDelta.add((double) delay);
-            if (localDelta.size() >= windowSize) {
-                // Statistics.getKurtosis is the reference implementation's own estimator. MathUtil's
-                // two-argument overload computes m4/sigma^4 - 3, which is a different statistic and does
-                // not compare against zero the same way.
-                kurtosisStack.add(Statistics.getKurtosis(localDelta));
-                shannonStack.add(Statistics.getShannonEntropy(localDelta));
-                localDelta.clear();
-            }
+    static final class Timing {
+        private final ClickIntervals intervals;
+        private final int entropyWindows;
+        private final double entropyMin;
+        private final double entropyMax;
+        private final List<Double> entropies = new ArrayList<>();
+        private double[] previous;
+        private int stableWindows;
+        private int repeats;
+
+        Timing(int window, int entropyWindows, double maxGap, double entropyMin, double entropyMax) {
+            intervals = new ClickIntervals(window, 8, maxGap);
+            this.entropyWindows = entropyWindows;
+            this.entropyMin = entropyMin;
+            this.entropyMax = entropyMax;
         }
 
-        final double maxKurtosis = Statistics.getMax(kurtosisStack);
-        if (maxKurtosis < 0.0) {
-            if (flagAndAlert(String.format("t=mx-kurtosis max=%.3f n=%d", maxKurtosis, stack.size()))) {
-                player.mitigateDamage();
-                stack.clear();
-                entropyQuery = false;
-                return;
+        String add(long now) {
+            if (intervals.add(now) == 0) clearEvidence();
+            double[] current = intervals.completedWindow();
+            if (current == null) return null;
+            if (ClickIntervals.followsClientTicks(current)) {
+                clearEvidence();
+                return null;
             }
-        }
 
-        final List<Float> jiff = Statistics.getJiffDelta(shannonStack, 2);
-        if (!jiff.isEmpty()) {
-            final double min = Statistics.getMin(jiff);
-            final double max = Statistics.getMax(jiff);
-
-            if (min < entropyJiffMin && max < entropyJiffMax) {
-                if (!entropyQuery) {
-                    entropyQuery = true;
-                } else {
-                    if (flagAndAlert(String.format("t=mx-entropy min=%.3f max=%.3f n=%d", min, max, stack.size()))) {
-                        player.mitigateDamage();
-                        entropyQuery = false;
-                    }
-                }
+            List<Double> raw = new ArrayList<>(current.length);
+            List<Long> ticks = new ArrayList<>(current.length);
+            for (double gap : current) {
+                raw.add(gap);
+                ticks.add((long) (gap / 50));
+            }
+            double mean = Statistics.getAverage(raw);
+            double deviation = Statistics.getStandardDeviation(raw);
+            double kurtosis = Statistics.getKurtosis(raw);
+            if (mean <= 125 && (deviation <= 2 || deviation <= 4 && kurtosis < -0.75)) {
+                stableWindows++;
             } else {
-                entropyQuery = false;
+                stableWindows = 0;
             }
-        } else {
-            entropyQuery = false;
+            if (stableWindows >= 2) {
+                clearEvidence();
+                return "stable click intervals, deviation=" + deviation + "ms kurtosis=" + kurtosis;
+            }
+
+            if (previous != null && repeatsInOrder(previous, current, Math.max(1.5, mean * 0.025))) {
+                repeats++;
+            } else {
+                repeats = 0;
+            }
+            previous = current.clone();
+            entropies.add(Statistics.getShannonEntropy(ticks));
+            if (entropies.size() > entropyWindows) entropies.remove(0);
+            if (repeats >= 2 && entropies.size() == entropyWindows) {
+                var jiff = Statistics.getJiffDelta(entropies, 2);
+                if (Statistics.getMin(jiff) < entropyMin && Statistics.getMax(jiff) < entropyMax) {
+                    clearEvidence();
+                    return "repeating ordered click intervals";
+                }
+            }
+            return null;
         }
 
-        stack.clear();
+        private static boolean repeatsInOrder(double[] previous, double[] current, double tolerance) {
+            double error = 0;
+            for (int index = 0; index < current.length; index++) {
+                double difference = Math.abs(previous[index] - current[index]);
+                if (difference > 3 * tolerance) return false;
+                error += difference;
+            }
+            return error <= current.length * tolerance;
+        }
+
+        void reset() {
+            intervals.reset();
+            clearEvidence();
+        }
+
+        private void clearEvidence() {
+            previous = null;
+            entropies.clear();
+            stableWindows = 0;
+            repeats = 0;
+        }
     }
 }

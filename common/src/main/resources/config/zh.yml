@@ -397,9 +397,9 @@ InteractC:
 
 # 连点器
 AutoclickerA:
-    # 收集挥手延迟 ticks=(ms/50)，大于等于该值不计入
+    # 挥手间隔上限，单位为 50ms。规律性和顺序比较使用原始收包间隔。
     max-delay-ticks: 25
-    # 收集多少个样本后开始分析
+    # 对重复间隔顺序使用的样本数
     stack-size: 100
     # 每个窗口的样本数（用于峰度/熵分析）
     window-size: 20

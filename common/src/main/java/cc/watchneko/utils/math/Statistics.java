@@ -53,7 +53,7 @@ public final class Statistics {
     }
 
     public static double getMax(final Collection<? extends Number> collection) {
-        double max = Double.MIN_VALUE;
+        double max = Double.NEGATIVE_INFINITY;
 
         for (final Number number : collection) {
             max = Math.max(max, number.doubleValue());
@@ -109,7 +109,7 @@ public final class Statistics {
             ++count;
         }
 
-        if (count < 3.0) {
+        if (count < 4) {
             return 0.0;
         }
 
@@ -125,7 +125,9 @@ public final class Statistics {
             varianceSquared += Math.pow(average - number.doubleValue(), 4.0);
         }
 
-        return efficiencyFirst * (varianceSquared / Math.pow(variance / sum, 2.0)) - efficiencySecond;
+        if (variance == 0) return 0;
+        final double sampleVariance = variance / (count - 1.0);
+        return efficiencyFirst * (varianceSquared / (sampleVariance * sampleVariance)) - efficiencySecond;
     }
 
     public static long getMode(final Collection<? extends Number> array) {
