@@ -197,7 +197,7 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
                 votes.clear();
             } else if (flagAndAlert("cloud votes=" + votes.cheatVotes() + "/" + votes.size())) {
                 votes.clear();
-                player.mitigateDamage(mitigateDamageMs);
+                if (mitigateDamageMs > 0) player.mitigateDamage(mitigateDamageMs);
             }
         } else if (!target.shadow() && label == VerdictLabel.LEGIT_LIKE) {
             reward();

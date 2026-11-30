@@ -818,7 +818,7 @@ AnalysisA:
 
 ### 它与惩罚的关系
 
-云端裁决**只累加 VL**。是否踢人仍由 `punishments.yml` 里的 `Analysis` 组决定——那一组按检查名子串匹配，所以 `AnalysisA` 自动继承它，不需要新增配置。
+正式云端裁决累加 VL，并按 `mitigate-damage-ms` 减伤。`0` 关闭这条检查的减伤。随包的 `Aim` 组通过 `Analysis` 匹配 `AnalysisA`，由该组的命令决定何时踢人。
 
 ### 三种不会误判的情形
 
