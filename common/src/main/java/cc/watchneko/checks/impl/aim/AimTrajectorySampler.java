@@ -160,7 +160,6 @@ public final class AimTrajectorySampler {
 
     private String samplingBlock() {
         if (player.disableGrim) return "anticheat-disabled";
-        if (!player.isExperimentalChecks()) return "experimental-checks-disabled";
         if (player.getClientVersion() != ClientVersion.V_1_8) return "unsupported-client-version";
         if (PacketEvents.getAPI().getServerManager().getVersion().toClientVersion() != ClientVersion.V_1_8) {
             return "unsupported-server-version";
@@ -300,7 +299,7 @@ public final class AimTrajectorySampler {
 
     record Settings(boolean enabled, boolean debugLog) {
         static Settings read(ConfigManager config, String check) {
-            return new Settings(config.getBooleanElse(check + ".enabled", false),
+            return new Settings(config.getBooleanElse(check + ".enabled", true),
                     config.getBooleanElse(check + ".debug-log", false));
         }
     }

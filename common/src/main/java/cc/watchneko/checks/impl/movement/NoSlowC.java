@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.ToDoubleFunction;
 
-@CheckData(name = "NoSlowC", description = "Fits different item slowdown states during one use", experimental = true, setback = -1)
+@CheckData(name = "NoSlowC", description = "Fits different item slowdown states during one use",
+        experimental = true, requiresExperimentalChecks = false, setback = -1)
 public final class NoSlowC extends Check implements PostPredictionCheck {
     private volatile Settings settings;
 
@@ -42,7 +43,7 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
             reject = 0.012;
         }
         settings = new Settings(
-                config.getBooleanElse("NoSlowC.enabled", false),
+                config.getBooleanElse("NoSlowC.enabled", true),
                 fit, reject,
                 Math.max(1, Math.min(40, config.getIntElse("NoSlowC.required-unslowed-ticks", 4))),
                 Math.max(0, Math.min(256, config.getIntElse("NoSlowC.max-additional-candidates", 64)))
@@ -53,8 +54,7 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
         pending = null;
         Settings current = settings;
         InteractionHand hand = player.packetStateData.itemInUseHand;
-        if (!current.enabled || !isEnabled() || !player.isExperimentalChecks() || player.disableGrim
-                || isExemptPermission() || !player.packetStateData.isSlowedByUsingItem()
+        if (!current.enabled || !isDetectionEnabled() || !player.packetStateData.isSlowedByUsingItem()
                 || player.inVehicle() || player.isGliding || player.isClimbing
                 || player.wasTouchingWater || player.wasTouchingLava
                 || player.firstBreadKB != null || player.likelyKB != null

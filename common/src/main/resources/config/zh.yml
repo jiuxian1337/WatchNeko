@@ -174,9 +174,9 @@ NoSlowA:
     # 当玩家使用一个物品并被它减慢时衰减多少VL
     decay: 0.25
 
-# 实验性物品减速双候选检查，需开启 experimental-checks。
+# 对比使用物品时减速与未减速的移动。
 NoSlowC:
-    enabled: false
+    enabled: true
     # 两个阈值均为扣除预测不确定性后以方块计的距离。
     fit-distance: 0.003
     reject-distance: 0.012
@@ -411,9 +411,9 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# 实验性有效目标攻击间隔检查，需开启 experimental-checks。
+# 比较对有效目标的攻击间隔顺序。
 AutoclickerB:
-    enabled: false
+    enabled: true
     window-size: 24
     # 连续匹配的独立窗口对数量。
     required-matches: 2
@@ -486,11 +486,11 @@ AimX:
 
 # 针对原生 Java 1.8 PvP 的实验性瞄准检查。
 AimY:
-    enabled: false
+    enabled: true
     debug-log: false
 
 AimZ:
-    enabled: false
+    enabled: true
     debug-log: false
 
 AnalysisA:

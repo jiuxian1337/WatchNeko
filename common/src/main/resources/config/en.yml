@@ -169,9 +169,9 @@ NoSlowA:
     # Decay's when the player uses an item AND is slowed by it
     decay: 0.25
 
-# Experimental item slowdown comparison. Requires experimental-checks.
+# Compares movement with and without item slowdown.
 NoSlowC:
-    enabled: false
+    enabled: true
     # Both distances use blocks after prediction uncertainty.
     fit-distance: 0.003
     reject-distance: 0.012
@@ -406,9 +406,9 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# Experimental ordered attack intervals against valid targets. Requires experimental-checks.
+# Compares ordered attack intervals against valid targets.
 AutoclickerB:
-    enabled: false
+    enabled: true
     window-size: 24
     # Consecutive matching pairs of non-overlapping windows.
     required-matches: 2
@@ -481,11 +481,11 @@ AimX:
 
 # Experimental aim checks for native Java 1.8 PvP.
 AimY:
-    enabled: false
+    enabled: true
     debug-log: false
 
 AimZ:
-    enabled: false
+    enabled: true
     debug-log: false
 
 AnalysisA:

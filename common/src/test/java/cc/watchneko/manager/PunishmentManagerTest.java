@@ -2,6 +2,8 @@ package cc.watchneko.manager;
 
 import ac.grim.grimac.api.AbstractCheck;
 import cc.watchneko.checks.CheckData;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerB;
+import cc.watchneko.checks.impl.movement.NoSlowC;
 import cc.watchneko.checks.impl.prediction.Phase;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -12,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class PunishmentManagerTest {
 
@@ -21,22 +24,44 @@ class PunishmentManagerTest {
         AbstractCheck phase = new NamedCheck(checkData.name(), checkData.alternativeName());
 
         for (String language : List.of("en", "zh")) {
-            try (var input = getClass().getResourceAsStream("/punishments/" + language + ".yml")) {
-                Map<?, ?> config = new Yaml().load(input);
-                Map<?, ?> groups = (Map<?, ?>) config.get("Punishments");
-                List<Object> matchingGroups = new ArrayList<>();
+            Map<?, ?> groups = (Map<?, ?>) readDefaults("punishments", language).get("Punishments");
+            assertEquals(List.of("Phase"), matchingGroups(phase, groups), language);
+        }
+    }
 
-                for (var entry : groups.entrySet()) {
-                    Map<?, ?> group = (Map<?, ?>) entry.getValue();
-                    List<String> selectors = ((List<?>) group.get("checks")).stream().map(String.class::cast).toList();
-                    if (PunishmentManager.selectChecks(List.of(phase), selectors).contains(phase)) {
-                        matchingGroups.add(entry.getKey());
-                    }
-                }
-
-                assertEquals(List.of("Phase"), matchingGroups, language);
+    @Test
+    void bundledDefaultsEnableSlowdownAndAttackIntervalsIndividually() throws IOException {
+        var expectedGroups = Map.of(NoSlowC.class, "NoSlow", AutoclickerB.class, "InputTiming");
+        for (String language : List.of("en", "zh")) {
+            Map<?, ?> config = readDefaults("config", language);
+            Map<?, ?> groups = (Map<?, ?>) readDefaults("punishments", language).get("Punishments");
+            assertEquals(false, config.get("experimental-checks"), language);
+            for (var entry : expectedGroups.entrySet()) {
+                CheckData data = entry.getKey().getAnnotation(CheckData.class);
+                assertFalse(data.requiresExperimentalChecks(), data.name());
+                assertEquals(true, ((Map<?, ?>) config.get(data.name())).get("enabled"), data.name());
+                var check = new NamedCheck(data.name(), data.alternativeName());
+                assertEquals(List.of(entry.getValue()), matchingGroups(check, groups), data.name());
             }
         }
+    }
+
+    private static Map<?, ?> readDefaults(String file, String language) throws IOException {
+        try (var input = PunishmentManagerTest.class.getResourceAsStream("/" + file + "/" + language + ".yml")) {
+            return new Yaml().load(input);
+        }
+    }
+
+    private static List<Object> matchingGroups(AbstractCheck check, Map<?, ?> groups) {
+        List<Object> matchingGroups = new ArrayList<>();
+        for (var entry : groups.entrySet()) {
+            Map<?, ?> group = (Map<?, ?>) entry.getValue();
+            List<String> selectors = ((List<?>) group.get("checks")).stream().map(String.class::cast).toList();
+            if (PunishmentManager.selectChecks(List.of(check), selectors).contains(check)) {
+                matchingGroups.add(entry.getKey());
+            }
+        }
+        return matchingGroups;
     }
 
     @Test

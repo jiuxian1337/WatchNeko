@@ -13,7 +13,8 @@ import com.github.retrooper.packetevents.protocol.player.GameMode;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat attack intervals", experimental = true, setback = -1)
+@CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat attack intervals",
+        experimental = true, requiresExperimentalChecks = false, setback = -1)
 public final class AutoclickerB extends Check implements PacketCheck {
     private static final long TELEPORT_GRACE_MS = 500;
     private static final long MIN_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
@@ -35,7 +36,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
         double relativeError = config.getDoubleElse("AutoclickerB.max-relative-error", 0.10);
         double minimumDeviation = config.getDoubleElse("AutoclickerB.min-deviation-ms", 4.0);
         settings = new Settings(
-                config.getBooleanElse("AutoclickerB.enabled", false),
+                config.getBooleanElse("AutoclickerB.enabled", true),
                 Math.max(16, Math.min(96, config.getIntElse("AutoclickerB.window-size", 24))),
                 Math.max(1, Math.min(10, config.getIntElse("AutoclickerB.required-matches", 2))),
                 TimeUnit.MILLISECONDS.toNanos(Math.max(50, Math.min(1500, config.getIntElse("AutoclickerB.max-gap-ms", 350)))),

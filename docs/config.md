@@ -476,7 +476,7 @@ NoSlowA:
 
 ### `NoSlowC` — 物品减速双候选
 
-实验检查。将 `experimental-checks` 和 `NoSlowC.enabled` 都设为 `true` 后启用。它用同一帧的移动预测分别验证减速和未减速两组候选。两组证据都须在同一段物品使用期间出现。达到补算上限的未决帧不计证据。
+`NoSlowC.enabled` 默认为 `true`。它用同一帧的移动预测分别验证减速和未减速两组候选。两组证据都须在同一段物品使用期间出现。达到补算上限的未决帧不计证据。
 
 默认处罚配置通过 `NoSlow` 组匹配此检查。自定义组仅列出特定检查名时，可把 `NoSlowC` 加入对应组。
 
@@ -681,7 +681,7 @@ AutoclickerA:
 
 ### `AutoclickerB` — 有序点击窗口
 
-实验检查。将 `experimental-checks` 和 `AutoclickerB.enabled` 都设为 `true` 后启用。它采集对有效目标的攻击包到达间隔，比较两段连续、互不重叠的窗口。检查会跳过近常量窗口和具有显著短周期节拍的窗口，过短或过长的间隔会中断采样。
+`AutoclickerB.enabled` 默认为 `true`。它采集对有效目标的攻击包到达间隔，比较两段连续、互不重叠的窗口。检查会跳过近常量窗口和具有显著短周期节拍的窗口，过短或过长的间隔会中断采样。
 
 随包配置通过 `InputTiming` 组记录和告警。保留自定义处罚文件的服务器可将 `AutoclickerB` 加入观察组。
 
@@ -951,6 +951,8 @@ experimental-checks: false
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 
 `PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
+`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 分别通过各自的 `enabled` 设置控制，默认开启。
+
 
 `AimD` 和 `AimJ` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
 
@@ -966,7 +968,7 @@ experimental-checks: false
 
 ### `AimY` 和 `AimZ`
 
-这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。它们默认关闭，启用需开启 `experimental-checks` 和对应检查的 `enabled`。
+这两项默认启用，适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
 
 | 检查 | 判定依据 |
 |---|---|

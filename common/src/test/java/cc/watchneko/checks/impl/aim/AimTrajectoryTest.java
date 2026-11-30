@@ -202,17 +202,19 @@ class AimTrajectoryTest {
     }
 
     @Test
-    void defaultsUseTheExistingExperimentalGateAndExactAlertGroups() throws IOException {
+    void defaultsEnableBothChecksWithExactAlertGroups() throws IOException {
         for (Class<?> check : List.of(AimY.class, AimZ.class)) {
             CheckData annotation = check.getAnnotation(CheckData.class);
             assertTrue(annotation.experimental());
-            assertTrue(annotation.requiresExperimentalChecks());
+            assertFalse(annotation.requiresExperimentalChecks());
             assertTrue(annotation.requiresExactPunishmentMatch());
             assertEquals(-1, annotation.setback());
             for (String language : List.of("en", "zh")) {
                 String checkName = annotation.name();
-                var config = (Map<?, ?>) readYaml("/config/" + language + ".yml").get(checkName);
-                assertEquals(false, config.get("enabled"));
+                var defaults = readYaml("/config/" + language + ".yml");
+                var config = (Map<?, ?>) defaults.get(checkName);
+                assertEquals(false, defaults.get("experimental-checks"));
+                assertEquals(true, config.get("enabled"));
                 assertEquals(false, config.get("debug-log"));
                 var punishments = (Map<?, ?>) readYaml("/punishments/" + language + ".yml").get("Punishments");
                 var group = (Map<?, ?>) punishments.get(checkName);

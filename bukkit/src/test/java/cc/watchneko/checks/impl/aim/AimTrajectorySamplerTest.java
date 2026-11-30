@@ -103,7 +103,6 @@ class AimTrajectorySamplerTest {
         when(player.getEyeHeight()).thenReturn(1.62);
         when(player.getMovementThreshold()).thenReturn(0.0002);
         when(player.getWorldUID()).thenReturn(UUID.randomUUID());
-        when(player.isExperimentalChecks()).thenReturn(true);
         SetbackTeleportUtil setback = mock(SetbackTeleportUtil.class);
         when(player.getSetbackTeleportUtil()).thenReturn(setback);
         player.gamemode = GameMode.SURVIVAL;
