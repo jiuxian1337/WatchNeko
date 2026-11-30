@@ -1,5 +1,6 @@
 package cc.watchneko.checks.impl.scaffolding;
 
+import cc.watchneko.checks.type.BlockPlaceCheck;
 import cc.watchneko.checks.type.ScaffoldCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.BlockPlace;
@@ -12,13 +13,17 @@ import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState
 import com.github.retrooper.packetevents.util.Vector3i;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
-public final class ScaffoldProcessor extends ScaffoldCheck {
+public final class ScaffoldProcessor extends BlockPlaceCheck {
     private final Placements placements = new Placements();
+    private final Map<ScaffoldCheck, Long> placementCancellations = new HashMap<>();
+    private long cancellationTeleport;
     private UUID placementWorld;
     private long lastTeleport;
     private long lastPlacementRotation;
@@ -27,32 +32,27 @@ public final class ScaffoldProcessor extends ScaffoldCheck {
         super(player);
     }
 
-//    @Override
-//    public void onPacketReceive(PacketReceiveEvent event) {
-//
-//        if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
-//            WrapperPlayClientPlayerBlockPlacement c08 = new WrapperPlayClientPlayerBlockPlacement(event);
-//            if (c08.getItemStack().get().getType().getPlacedType() != null && c08.getFace() != BlockFace.OTHER && canCancel()) {
-//                event.setCancelled(true);
-//            }
-//        }
-//    }
+    public void cancelPlacements(ScaffoldCheck source, long durationMillis) {
+        clearCancelledPlacementsAfterTeleport();
+        placementCancellations.put(source, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(durationMillis));
+    }
 
     @Override
     public void onBlockPlace(BlockPlace place) {
-        if (!place.isBlock || place.position.y >= player.y) {
-            return;
+        if (placementCancellations.isEmpty() || !place.isBlock || place.position.y >= player.y) return;
+        clearCancelledPlacementsAfterTeleport();
+        long now = System.nanoTime();
+        placementCancellations.entrySet().removeIf(entry -> now - entry.getValue() >= 0 || !entry.getKey().shouldModifyPackets());
+        if (!placementCancellations.isEmpty()) {
+            place.resync();
         }
-        if (cancelPlacementsUntil == 0L) {
-            return;
-        }
-        if (System.currentTimeMillis() >= cancelPlacementsUntil) {
-            cancelPlacementsUntil = 0L;
-            return;
-        }
+    }
 
-        place.resync();
-
+    private void clearCancelledPlacementsAfterTeleport() {
+        if (cancellationTeleport != player.lastServerTeleport) {
+            cancellationTeleport = player.lastServerTeleport;
+            placementCancellations.clear();
+        }
     }
 
     private boolean tracksConfirmedPlacements() {

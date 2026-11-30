@@ -12,6 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ScaffoldETest {
     @Test
+    void mixedSneakDurationsDoNotLookLikeASequenceOfShortSneaks() {
+        var bridge = new Bridge();
+        for (int sample = 0; sample < 25; sample++) {
+            assertNull(bridge.sneakAndPlace(sample % 3 == 0 ? 4 : 1, false));
+        }
+    }
+
+    @Test
     void detectsOnlyWhenThePlacementHasAFullWindow() {
         var bridge = new Bridge();
         for (int sample = 0; sample < 24; sample++) {

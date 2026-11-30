@@ -10,7 +10,7 @@ import com.google.common.collect.ImmutableClassToInstanceMap;
 
 public class TickManager {
     // Overflows after 4 years of uptime
-    public int currentTick;
+    public volatile int currentTick;
     ClassToInstanceMap<Tickable> syncTick;
     ClassToInstanceMap<Tickable> asyncTick;
 

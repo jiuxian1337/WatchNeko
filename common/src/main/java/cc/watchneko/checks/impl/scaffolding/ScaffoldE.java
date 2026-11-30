@@ -119,8 +119,10 @@ public final class ScaffoldE extends Check {
             }
             double deviation = GrimMath.getStandardDeviation(samples);
             double average = GrimMath.getAverage(samples);
+            long shortSneaks = samples.stream().filter(ticks -> ticks <= 3).count();
+            boolean consistent = shortSneaks >= samples.size() * 0.8;
             samples.clear();
-            return deviation < 3.15 && average < 3.5 ? new Match(deviation, average) : null;
+            return consistent && deviation < 3.15 && average < 3.5 ? new Match(deviation, average) : null;
         }
 
         Match tick(long now, boolean sneaking) {
