@@ -914,7 +914,7 @@ AnalysisO:
 
 ## `BadPacketsZ` — 不可能的俯仰角
 
-`BadPacketsZ` 判断客户端上报了正常客户端不会产生的 pitch 值。
+`BadPacketsZ` 检查俯仰越界以及反复小于已估计鼠标步长的俯仰变化。步长分支使用前后俯仰的实际角差，跳过平滑镜头和碰到俯仰上限的更新。
 
 默认配置把它从 `BadPackets` 组剔除，单独放进 `Invalid` 组：**一次就踢**。
 
