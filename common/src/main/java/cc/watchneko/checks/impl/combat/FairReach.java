@@ -3,6 +3,7 @@ package cc.watchneko.checks.impl.combat;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
+import cc.watchneko.checks.impl.pingspoof.PingSpoofD;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
@@ -51,7 +52,7 @@ public final class FairReach extends Check implements PacketCheck {
         double leniency = config.getDoubleElse("FairReach.reach-leniency", 0.1);
         if (!Double.isFinite(leniency) || leniency < 0) leniency = 0.1;
 
-        if (settings != null && (!enabled || maxCompensation != settings.maxCompensationMillis())) {
+        if (settings != null && maxCompensation != settings.maxCompensationMillis()) {
             targets.clear();
         }
         settings = new Settings(enabled, blockHits, maxCompensation, leniency);
@@ -85,24 +86,9 @@ public final class FairReach extends Check implements PacketCheck {
             entityId = interact.getEntityId();
         }
 
-        Target target = targets.get(entityId);
-        if (target == null || target.tracker != player.compensatedEntities.getTrackedEntity(entityId)) return;
-        PacketEntity entity = player.compensatedEntities.getEntity(entityId);
-        if (entity == null || entity.type != EntityTypes.PLAYER || entity.riding != null || !entity.canHit()) return;
-
         long now = System.nanoTime();
-        var bounds = target.history.cappedBounds(now, player.lastTransactionReceived.get());
-        if (bounds == null) return;
-
-        double reach = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) + settings.leniency();
-        var cappedBox = new SimpleCollisionBox(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ());
-        GetBoundingBox.expandBoundingBoxByEntityDimensions(cappedBox, player, entity);
-        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
-            cappedBox.expand(0.03125);
-        }
-
-        double cappedDistance = ReachUtils.getMinReachToBox(player, cappedBox);
-        if (!(cappedDistance > reach) || ReachUtils.getMinReachToBox(player, entity.getPossibleCollisionBoxes()) > reach) return;
+        LagReach result = lagReach(entityId, now, settings.maxCompensationMillis());
+        if (result == null) return;
 
         boolean blocked = shouldModifyPackets();
         if (blocked) {
@@ -112,12 +98,35 @@ public final class FairReach extends Check implements PacketCheck {
         if (now - lastReportNanos >= REPORT_INTERVAL_NANOS) {
             lastReportNanos = now;
             LogUtil.info(String.format(Locale.ROOT, "[FairReach] %s %s target=%d distance=%.3f limit=%.3f cap=%dms",
-                    player.getName(), blocked ? "blocked" : "would block", entityId, cappedDistance, reach, settings.maxCompensationMillis()));
+                    player.getName(), blocked ? "blocked" : "would block", entityId, result.distance(), result.limit(), settings.maxCompensationMillis()));
         }
     }
 
+    public LagReach lagReach(int entityId, long now, int compensationMillis) {
+        Target target = targets.get(entityId);
+        if (target == null || target.tracker != player.compensatedEntities.getTrackedEntity(entityId)) return null;
+        PacketEntity entity = player.compensatedEntities.getEntity(entityId);
+        if (entity == null || entity.type != EntityTypes.PLAYER || entity.riding != null || !entity.canHit()) return null;
+
+        int receipt = player.getLastTransactionReceived();
+        var bounds = compensationMillis == settings.maxCompensationMillis()
+                ? target.history.cappedBounds(now, receipt)
+                : target.history.cappedBounds(now, receipt, compensationMillis);
+        if (bounds == null) return null;
+        double reach = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) + settings.leniency();
+        var cappedBox = new SimpleCollisionBox(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ());
+        GetBoundingBox.expandBoundingBoxByEntityDimensions(cappedBox, player, entity);
+        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) cappedBox.expand(0.03125);
+        double distance = ReachUtils.getMinReachToBox(player, cappedBox);
+        if (!(distance > reach) || ReachUtils.getMinReachToBox(player, entity.getPossibleCollisionBoxes()) > reach) return null;
+        return new LagReach(distance, reach);
+    }
+
+    public record LagReach(double distance, double limit) {}
+
     public void trackPosition(PacketSendEvent event, int entityId, TrackerData tracker, int receipt, boolean relativeMove) {
-        if (!isEnabled() || tracker.getEntityType() != EntityTypes.PLAYER || entityId == player.entityID) return;
+        if (tracker.getEntityType() != EntityTypes.PLAYER || entityId == player.entityID
+                || !isEnabled() && !player.checkManager.getCheck(PingSpoofD.class).isEnabled()) return;
 
         Target existing = targets.get(entityId);
         final Target target;

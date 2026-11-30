@@ -10,6 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class FairReachHistoryTest {
     @Test
+    void aSeparateCompensationCapUsesTheSameTimestampedSnapshots() {
+        var history = new FairReachHistory(300);
+        history.record(ms(0), 4, 2, 0, 0);
+        history.record(ms(100), 5, 3, 0, 0);
+        assertNotNull(history.cappedBounds(ms(550), 3));
+        assertNull(history.cappedBounds(ms(550), 3, 400));
+        assertNotNull(history.cappedBounds(ms(600), 3, 400));
+        assertNull(history.cappedBounds(ms(600), 4, 400));
+    }
+
+    @Test
     void waitsForCompensationAndInterpolation() {
         var history = new FairReachHistory(300);
         history.record(ms(10), 4, 5, 0, 0);

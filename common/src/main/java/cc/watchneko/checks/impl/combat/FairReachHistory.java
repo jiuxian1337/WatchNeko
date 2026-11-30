@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 final class FairReachHistory {
     private static final int MAX_SAMPLES = 128;
     private static final long INTERPOLATION_NANOS = TimeUnit.MILLISECONDS.toNanos(3 * 65);
+    private static final long MIN_RETENTION_NANOS = TimeUnit.SECONDS.toNanos(2) + INTERPOLATION_NANOS;
 
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     private final long settleAfterNanos;
@@ -18,16 +19,27 @@ final class FairReachHistory {
 
     void record(long sentAt, int receipt, double x, double y, double z) {
         samples.addLast(new Sample(sentAt, receipt, x, y, z));
-        trim(sentAt);
-        if (samples.size() > MAX_SAMPLES) {
+        long retention = Math.max(MIN_RETENTION_NANOS, settleAfterNanos);
+        while (samples.size() > MAX_SAMPLES || sentAt - samples.getFirst().sentAt() > retention) {
             samples.removeFirst();
         }
     }
 
     Bounds cappedBounds(long now, int lastReceipt) {
-        trim(now);
-        Sample anchor = samples.peekFirst();
-        if (anchor == null || now - anchor.sentAt() < settleAfterNanos || anchor.receipt() <= lastReceipt) {
+        return settledBounds(now, lastReceipt, settleAfterNanos);
+    }
+
+    Bounds cappedBounds(long now, int lastReceipt, int compensationMillis) {
+        return settledBounds(now, lastReceipt, TimeUnit.MILLISECONDS.toNanos(compensationMillis) + INTERPOLATION_NANOS);
+    }
+
+    private Bounds settledBounds(long now, int lastReceipt, long settleNanos) {
+        Sample anchor = null;
+        for (Sample sample : samples) {
+            if (now - sample.sentAt() < settleNanos) break;
+            anchor = sample;
+        }
+        if (anchor == null || anchor.receipt() <= lastReceipt) {
             return null;
         }
 
@@ -36,6 +48,7 @@ final class FairReachHistory {
         double minY = anchor.y(), maxY = anchor.y();
         double minZ = anchor.z(), maxZ = anchor.z();
         for (Sample sample : samples) {
+            if (sample.sentAt() - anchor.sentAt() < 0) continue;
             minX = Math.min(minX, sample.x());
             minY = Math.min(minY, sample.y());
             minZ = Math.min(minZ, sample.z());
@@ -48,16 +61,6 @@ final class FairReachHistory {
 
     void clear() {
         samples.clear();
-    }
-
-    private void trim(long now) {
-        while (samples.size() > 1) {
-            Sample previous = samples.removeFirst();
-            if (now - samples.getFirst().sentAt() < settleAfterNanos) {
-                samples.addFirst(previous);
-                return;
-            }
-        }
     }
 
     record Bounds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {}
