@@ -30,6 +30,13 @@ Punishments:
             - "50:10 [webhook]"
             - "50:10 [proxy]"
             - "500:0 kick %player% cheating"
+    Phase:
+        remove-violations-after: 300
+        checks:
+            - "Phase"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
     Timer:
         remove-violations-after: 300
         checks:

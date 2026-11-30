@@ -2,13 +2,42 @@ package cc.watchneko.manager;
 
 import ac.grim.grimac.api.AbstractCheck;
 import cc.watchneko.checks.CheckData;
+import cc.watchneko.checks.impl.prediction.Phase;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PunishmentManagerTest {
+
+    @Test
+    void bundledDefaultsEnablePhaseInItsOwnGroup() throws IOException {
+        CheckData checkData = Phase.class.getAnnotation(CheckData.class);
+        AbstractCheck phase = new NamedCheck(checkData.name(), checkData.alternativeName());
+
+        for (String language : List.of("en", "zh")) {
+            try (var input = getClass().getResourceAsStream("/punishments/" + language + ".yml")) {
+                Map<?, ?> config = new Yaml().load(input);
+                Map<?, ?> groups = (Map<?, ?>) config.get("Punishments");
+                List<Object> matchingGroups = new ArrayList<>();
+
+                for (var entry : groups.entrySet()) {
+                    Map<?, ?> group = (Map<?, ?>) entry.getValue();
+                    List<String> selectors = ((List<?>) group.get("checks")).stream().map(String.class::cast).toList();
+                    if (PunishmentManager.selectChecks(List.of(phase), selectors).contains(phase)) {
+                        matchingGroups.add(entry.getKey());
+                    }
+                }
+
+                assertEquals(List.of("Phase"), matchingGroups, language);
+            }
+        }
+    }
 
     @Test
     void broadGroupsDoNotEnableChecksThatRequireTheirFullName() {

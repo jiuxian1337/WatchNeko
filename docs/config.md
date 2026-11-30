@@ -370,7 +370,7 @@ Phase:
     decay: 0.005
 ```
 
-检查玩家是否穿墙。`setbackvl: 1` 表示违规 1 次就拉回（因为错误方块可能让人爬墙，这个检查相对稳定，可以激进一点）。
+`Phase` 默认启用，累计违规等级超过 `setbackvl` 时拉回。随包的 `punishments.yml` 用独立的 `Phase` 组记录和提醒。已有服可把随包的 `Phase` 组加入现有处罚配置，再运行 `/watchneko reload` 启用。
 
 ### `NoFallB` — 摔落伤害伪造
 
