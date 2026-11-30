@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from threading import RLock
 
 DEFAULT_RETENTION_DAYS = 90
 
@@ -82,6 +83,7 @@ class SampleStore:
     def __init__(self, path: str = ":memory:", retention_days: int = DEFAULT_RETENTION_DAYS) -> None:
         if retention_days < 1:
             raise ValueError("retention_days must be positive")
+        self._lock = RLock()
         self._connection = sqlite3.connect(path, check_same_thread=False)
         # Order is load-bearing: tables, then migrations, then indexes. An index over a column a
         # migration is about to create would abort the whole startup on an old database.
@@ -160,7 +162,7 @@ class SampleStore:
         accepted = 0
         rejected = 0
 
-        with self._connection:
+        with self._lock, self._connection:
             for sample in samples:
                 cursor = self._connection.execute(
                     "INSERT OR IGNORE INTO samples"
@@ -218,50 +220,55 @@ class SampleStore:
         return _split_names(row[0]) if row is not None else []
 
     def sample_count(self, tenant_id: str | None = None) -> int:
-        if tenant_id is None:
-            row = self._connection.execute("SELECT COUNT(*) FROM samples").fetchone()
-        else:
-            row = self._connection.execute(
-                "SELECT COUNT(*) FROM samples WHERE tenant_id = ?", (tenant_id,)
-            ).fetchone()
+        with self._lock:
+            if tenant_id is None:
+                row = self._connection.execute("SELECT COUNT(*) FROM samples").fetchone()
+            else:
+                row = self._connection.execute(
+                    "SELECT COUNT(*) FROM samples WHERE tenant_id = ?", (tenant_id,)
+                ).fetchone()
         return int(row[0])
 
     def session_label(self, tenant_id: str, session_id: str) -> str | None:
-        row = self._connection.execute(
-            "SELECT label FROM recording_sessions WHERE tenant_id = ? AND session_id = ?",
-            (tenant_id, session_id),
-        ).fetchone()
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT label FROM recording_sessions WHERE tenant_id = ? AND session_id = ?",
+                (tenant_id, session_id),
+            ).fetchone()
         return None if row is None else str(row[0])
 
     def player_names(self, tenant_id: str) -> list[str]:
-        rows = self._connection.execute(
-            "SELECT DISTINCT player_name FROM samples WHERE tenant_id = ? ORDER BY player_name",
-            (tenant_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT DISTINCT player_name FROM samples WHERE tenant_id = ? ORDER BY player_name",
+                (tenant_id,),
+            ).fetchall()
         return [str(row[0]) for row in rows]
 
     def session_ids(self, tenant_id: str) -> list[str]:
         """Every recording session this tenant has uploaded, oldest first."""
-        rows = self._connection.execute(
-            "SELECT session_id FROM recording_sessions WHERE tenant_id = ? ORDER BY created_at, session_id",
-            (tenant_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT session_id FROM recording_sessions WHERE tenant_id = ? ORDER BY created_at, session_id",
+                (tenant_id,),
+            ).fetchall()
         return [str(row[0]) for row in rows]
 
     def samples_of_session(
         self, tenant_id: str, session_id: str
     ) -> list[tuple[str, str, list[float]]]:
         """The samples of one session as ``(sample_id, player_name, features)``."""
-        rows = self._connection.execute(
-            "SELECT sample_id, player_name, features FROM samples"
-            " WHERE tenant_id = ? AND session_id = ? ORDER BY sample_id",
-            (tenant_id, session_id),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT sample_id, player_name, features FROM samples"
+                " WHERE tenant_id = ? AND session_id = ? ORDER BY sample_id",
+                (tenant_id, session_id),
+            ).fetchall()
         return [(str(row[0]), str(row[1]), json.loads(row[2])) for row in rows]
 
     def delete_player(self, tenant_id: str, player_name: str) -> int:
         """Delete every sample belonging to one player. Returns how many rows went."""
-        with self._connection:
+        with self._lock, self._connection:
             cursor = self._connection.execute(
                 "DELETE FROM samples WHERE tenant_id = ? AND player_name = ?",
                 (tenant_id, player_name),
@@ -290,6 +297,8 @@ class SampleStore:
             params = (tenant_id,)
         query += " ORDER BY s.created_at DESC, s.session_id DESC"
 
+        with self._lock:
+            rows = self._connection.execute(query, params).fetchall()
         return [
             {
                 "tenant_id": row[0],
@@ -303,7 +312,7 @@ class SampleStore:
                 "players": _split_names(row[8]),
                 "remaining": int(row[9]),
             }
-            for row in self._connection.execute(query, params).fetchall()
+            for row in rows
         ]
 
     def undo_upload(self, tenant_id: str, session_id: str, now: datetime | None = None) -> int:
@@ -319,7 +328,7 @@ class SampleStore:
         leave a live-looking button that never does anything.
         """
         stamp = (now or datetime.now(timezone.utc)).isoformat()
-        with self._connection:
+        with self._lock, self._connection:
             cursor = self._connection.execute(
                 "DELETE FROM samples WHERE tenant_id = ? AND session_id = ?",
                 (tenant_id, session_id),
@@ -334,11 +343,12 @@ class SampleStore:
     def purge_expired(self, now: datetime | None = None) -> int:
         """Drop samples past the retention window. Returns how many rows went."""
         cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=self._retention_days)
-        with self._connection:
+        with self._lock, self._connection:
             cursor = self._connection.execute(
                 "DELETE FROM samples WHERE recorded_at < ?", (cutoff.isoformat(),)
             )
         return int(cursor.rowcount)
 
     def close(self) -> None:
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
