@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from app.auth import Tenant, TenantRegistry
 from app.model import ModelRegistry, Scorer, StubScorer, classify
 from app.metrics import Metrics
-from app.quota import QuotaLimiter
+from app.quota import QuotaDenial, QuotaLimiter
 from app.schemas import (
     CONTRACT_VERSION,
     ErrorResponse,
@@ -31,12 +31,16 @@ from app.schemas import (
 from app.store import SampleStore
 
 
-def _quota_exceeded() -> JSONResponse:
+def _quota_exceeded(denial: QuotaDenial) -> JSONResponse:
     return JSONResponse(
         status_code=429,
         content=ErrorResponse(
             contract_version=CONTRACT_VERSION, error="quota_exceeded"
         ).model_dump(),
+        headers={
+            "Retry-After": str(denial.retry_after_seconds),
+            "X-WatchNeko-Batch-Limit": str(denial.next_batch_limit),
+        },
     )
 
 
@@ -151,10 +155,9 @@ def create_app(
     def infer(payload: InferenceRequest, tenant_id: str = Depends(authenticate)):
         active_metrics.record_request()
 
-        if active_quota is not None and not active_quota.try_consume(tenant_id, len(payload.samples)):
-            # Over quota is not evidence of anything: the plugin treats this exactly like an outage and
-            # stops sending, so no verdict is produced and no violation can result.
-            return _quota_exceeded()
+        denial = active_quota.consume(tenant_id, len(payload.samples)) if active_quota is not None else None
+        if denial is not None:
+            return _quota_exceeded(denial)
 
         model = active_registry.current()
         if model is None:
