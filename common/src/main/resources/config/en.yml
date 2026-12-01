@@ -522,6 +522,8 @@ AnalysisA:
     min-cheat-votes: 8
     # Maximum span between attacks in a voting window, in milliseconds. 0 uses only the vote count.
     max-vote-age-ms: 0
+    # Required distinct rotations for coverage-weighted votes. Calibrate with replays. 0 uses vote counts.
+    min-vote-rotations: 0
     # Energy threshold for older servers that return 429 without quota advice.
     local-gate-min-energy: 1.25
     # Duration of the energy filter after a 429 without quota advice, in milliseconds.

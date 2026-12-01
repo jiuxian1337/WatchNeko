@@ -1,6 +1,7 @@
 package cc.watchneko.checks.impl.analysis;
 
 import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.analysis.AttackTargetGeometry;
 import cc.watchneko.analysis.RotationWindow;
 import cc.watchneko.analysis.VerdictVotes;
@@ -19,6 +20,7 @@ import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.utils.anticheat.update.AttackAnchor;
 import cc.watchneko.utils.anticheat.update.AttackSignalListener;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
+import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 
 import java.util.ArrayDeque;
 import java.util.UUID;
@@ -62,7 +64,8 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
         mitigateDamageMs = Math.max(0L, (long) config.getDoubleElse("AnalysisA.mitigate-damage-ms", 5000L));
         votes = new VerdictVotes(config.getIntElse("AnalysisA.analysis-window-size", 10),
                 config.getIntElse("AnalysisA.min-cheat-votes", 8),
-                TimeUnit.MILLISECONDS.toNanos(config.getIntElse("AnalysisA.max-vote-age-ms", 0)));
+                TimeUnit.MILLISECONDS.toNanos(config.getIntElse("AnalysisA.max-vote-age-ms", 0)),
+                config.getIntElse("AnalysisA.min-vote-rotations", 0));
 
         // The base constructor calls this before the window is allocated.
         if (window != null) {
@@ -78,7 +81,19 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
         final long now = System.nanoTime();
         final long sequence = anchor.rotationSequence();
         if (recording != null && recording.localReplay()) {
-            recording.recordAttack(segment(), now, sequence, AttackTargetGeometry.capture(player, anchor.entityId()));
+            final int targetId = anchor.entityId();
+            final var target = player.compensatedEntities.getEntity(targetId);
+            final double eyeX = player.x;
+            final double eyeY = player.y + player.getEyeHeight();
+            final double eyeZ = player.z;
+            final var context = new RecordingSession.AttackContext(targetId,
+                    target == null ? null : RecordingSession.playerKey(target.getUuid()),
+                    target == null ? null : target.type.getName().getKey(),
+                    new RecordingSession.Point(eyeX, eyeY, eyeZ),
+                    target == null ? null : relativeBounds(target.getPossibleLocationBoxes(), eyeX, eyeY, eyeZ),
+                    target == null ? null : relativeBounds(target.getPossibleCollisionBoxes(), eyeX, eyeY, eyeZ));
+            recording.recordAttack(segment(), now, sequence, AttackTargetGeometry.capture(player, targetId),
+                    WatchNekoAPI.INSTANCE.getTickManager().currentTick, context);
         }
         if (sequence == lastAnchor || recording == null && !gateway.canInfer()) {
             return;
@@ -96,16 +111,39 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
         final long now = System.nanoTime();
         final long sequence = player.rotationSequence.position();
         if (recording != null && recording.localReplay()) {
-            final long tick = player.movementSimulation.tick();
-            final Long clientTick = player.movementSimulation.isUnified() && player.supportsEndTick() && tick > 0
-                    ? tick : null;
-            recording.recordRotation(segment(), now, sequence, update.getDeltaXRot(), update.getDeltaYRot(), clientTick);
+            recording.recordRotation(segment(), now, sequence, update.getDeltaXRot(), update.getDeltaYRot(), clientTick());
         }
         window.append(sequence, now, update.getDeltaXRot(), update.getDeltaYRot());
         collect(now);
     }
 
+    public void recordMovement(final long now, final String packetType, final boolean onGround,
+                               final Double x, final Double y, final Double z, final Float yaw, final Float pitch,
+                               final boolean hasPosition, final boolean hasLook) {
+        if (prepare(now) && recording != null && recording.localReplay()) {
+            recording.recordMovement(segment(), now, WatchNekoAPI.INSTANCE.getTickManager().currentTick,
+                    clientTick(), new RecordingSession.Movement(packetType, hasPosition, hasLook, onGround, x, y, z, yaw, pitch));
+        }
+    }
+
+    private Long clientTick() {
+        final long tick = player.movementSimulation.tick();
+        return player.movementSimulation.isUnified() && player.supportsEndTick() && tick > 0 ? tick : null;
+    }
+
+    private static RecordingSession.Bounds relativeBounds(final SimpleCollisionBox box, final double x, final double y, final double z) {
+        if (!Double.isFinite(box.minX + box.minY + box.minZ + box.maxX + box.maxY + box.maxZ)) {
+            return null;
+        }
+        return new RecordingSession.Bounds(new RecordingSession.Point(box.minX - x, box.minY - y, box.minZ - z),
+                new RecordingSession.Point(box.maxX - x, box.maxY - y, box.maxZ - z));
+    }
+
     private boolean prepare() {
+        return prepare(System.nanoTime());
+    }
+
+    private boolean prepare(final long now) {
         if (disconnected) {
             return false;
         }
@@ -113,13 +151,13 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
         final RecordingSession session = RecordingSessions.active(player.uuid)
                 .filter(active -> !active.isClosed() && !active.isPaused()).orElse(null);
         if (current != gateway || session != recording) {
-            reset();
+            reset(now);
             gateway = current;
             recording = session;
         }
         if (!shouldModifyPackets()) {
             if (window.size() != 0 || !pendingAnchors.isEmpty()) {
-                reset();
+                reset(now);
             }
             return false;
         }
@@ -174,23 +212,23 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
                         debug("discarded cloud verdict: " + cause.getMessage());
                         return;
                     }
-                    apply(target, answer, attackTime);
+                    apply(target, answer, attackTime, sequence);
                 }));
     }
 
-    private void apply(final CloudGateway target, final CloudGateway.Answer answer, final long attackTime) {
+    private void apply(final CloudGateway target, final CloudGateway.Answer answer, final long attackTime, final long sequence) {
         if (System.nanoTime() - answer.deadline() >= 0
                 || answer.generation() < Math.max(modelGeneration, target.deploymentGeneration())) {
             return;
         }
         if (answer.generation() != modelGeneration || !answer.modelId().equals(modelId)) {
-            votes.clear();
+            votes.reset();
             modelGeneration = answer.generation();
             modelId = answer.modelId();
         }
 
         final VerdictLabel label = answer.verdict().verdict();
-        votes.add(label, attackTime);
+        if (!votes.add(label, attackTime, sequence)) return;
         if (votes.shouldFlag()) {
             if (target.shadow()) {
                 target.recordShadowAlert();
@@ -206,6 +244,7 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
 
     public void disconnect() {
         disconnected = true;
+        recordSegmentEnd(System.nanoTime());
         final CloudGateway current = CloudGateway.current();
         if (current != null) {
             current.discard(connection);
@@ -213,17 +252,29 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
     }
 
     private void reset() {
+        reset(System.nanoTime());
+    }
+
+    private void reset(final long now) {
+        recordSegmentEnd(now);
         generation++;
         if (gateway != null) {
             gateway.discard(connection);
         }
         window.clear();
         pendingAnchors.clear();
-        votes.clear();
+        votes.reset();
         lastAnchor = -1;
         modelId = null;
         modelGeneration = 0;
         quotaGateUntil = 0;
+    }
+
+    private void recordSegmentEnd(final long now) {
+        final RecordingSession session = recording;
+        if (session != null && session.localReplay()) {
+            session.recordSegmentEnd(segment(), now);
+        }
     }
 
     private String segment() {

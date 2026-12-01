@@ -1,11 +1,13 @@
 package cc.watchneko.events.packets;
 
 import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.checks.impl.analysis.AnalysisA;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
 import cc.watchneko.checks.impl.breaking.FastBreak;
 import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
 import cc.watchneko.checks.impl.packetorder.PacketOrderP;
 import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
+import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact;
@@ -686,6 +688,28 @@ public class CheckManagerListener extends PacketListenerAbstract {
         handlePlayPacket(player, event);
     }
 
+    private static void recordRawMovement(PlayerData player, PacketReceiveEvent event, WrapperPlayClientPlayerFlying flying) {
+        final var session = RecordingSessions.active(player.uuid).orElse(null);
+        if (session == null || !session.localReplay() || session.isClosed() || session.isPaused()) {
+            return;
+        }
+        final AnalysisA analysis = player.checkManager.getRotationCheck(AnalysisA.class);
+        if (analysis == null) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final Location pose = flying.getLocation();
+        final boolean hasPosition = flying.hasPositionChanged();
+        final boolean hasLook = flying.hasRotationChanged();
+        final Double x = hasPosition && Double.isFinite(pose.getX()) ? pose.getX() : null;
+        final Double y = hasPosition && Double.isFinite(pose.getY()) ? pose.getY() : null;
+        final Double z = hasPosition && Double.isFinite(pose.getZ()) ? pose.getZ() : null;
+        final Float yaw = hasLook && Float.isFinite(pose.getYaw()) ? pose.getYaw() : null;
+        final Float pitch = hasLook && Float.isFinite(pose.getPitch()) ? pose.getPitch() : null;
+        analysis.recordMovement(now, event.getPacketType().getName(), flying.isOnGround(),
+                x, y, z, yaw, pitch, hasPosition, hasLook);
+    }
+
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
         // 被撤销的c03不应该再进入模拟
         if (event.isCancelled()
@@ -708,6 +732,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.serverOpenedInventoryThisTick = false;
 
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
+            recordRawMovement(player, event, flying);
 
             Vector3d position = VectorUtils.clampVector(flying.getLocation().getPosition());
             // Teleports must be POS LOOK

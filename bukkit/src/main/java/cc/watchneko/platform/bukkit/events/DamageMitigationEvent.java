@@ -2,6 +2,8 @@ package cc.watchneko.platform.bukkit.events;
 
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.combat.CpsLimit;
+import cc.watchneko.cloud.RecordingSession;
+import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.player.PlayerData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -25,6 +27,23 @@ public class DamageMitigationEvent implements Listener {
             multiplier = Math.min(multiplier, cpsMultiplier);
         }
         if (multiplier < 1) event.setDamage(event.getDamage() * multiplier);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void recordMeleeDamage(EntityDamageByEntityEvent event) {
+        final long now = System.nanoTime();
+        final String cause = event.getCause().name();
+        if (!isMelee(cause) || !(event.getDamager() instanceof Player attacker)) {
+            return;
+        }
+        final RecordingSession recording = RecordingSessions.active(attacker.getUniqueId()).orElse(null);
+        if (recording == null || !recording.localReplay()) {
+            return;
+        }
+        final var target = event.getEntity();
+        final int serverTick = WatchNekoAPI.INSTANCE.getTickManager().currentTick;
+        recording.recordDamage(now, serverTick, target.getEntityId(), target.getUniqueId(), target.getType().name(),
+                cause, event.isCancelled(), event.getFinalDamage());
     }
 
     private static boolean isMelee(String cause) {

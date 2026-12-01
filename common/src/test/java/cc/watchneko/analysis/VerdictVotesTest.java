@@ -9,6 +9,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VerdictVotesTest {
     @Test
+    void overlapDoesNotGiveTenDenseWindowsFullRotationCoverage() {
+        var dense = new VerdictVotes(10, 8, 0, 22);
+        for (int anchor = 1; anchor <= 10; anchor++) {
+            assertTrue(dense.add(VerdictLabel.CHEAT_LIKE, anchor, anchor));
+        }
+        assertFalse(dense.shouldFlag());
+        assertFalse(dense.add(VerdictLabel.CHEAT_LIKE, 11, 10));
+        dense.add(VerdictLabel.CHEAT_LIKE, 11, 11);
+        assertFalse(dense.shouldFlag());
+        dense.add(VerdictLabel.CHEAT_LIKE, 12, 12);
+        assertTrue(dense.shouldFlag());
+
+        var sparse = new VerdictVotes(10, 8, 0, 22);
+        for (int anchor = 0; anchor < 10; anchor++) {
+            sparse.add(VerdictLabel.CHEAT_LIKE, anchor * 50, anchor * 11);
+        }
+        assertTrue(sparse.shouldFlag());
+    }
+
+    @Test
     void expiresAttacksFromAnEarlierFight() {
         final var votes = new VerdictVotes(10, 8, 1_500);
         for (int attack = 0; attack < 10; attack++) {

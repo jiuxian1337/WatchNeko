@@ -300,6 +300,9 @@ class CloudFlowTest {
         assertTrue(saved.get("recorded_window_readiness").getAsBoolean());
         final var events = saved.getAsJsonArray("events");
         assertEquals(14, events.size());
+        assertEquals(-2.0, events.get(0).getAsJsonObject().get("delta_yaw").getAsDouble());
+        assertEquals(3.0, events.get(0).getAsJsonObject().get("delta_pitch").getAsDouble());
+        assertEquals(1, session.readyWindowCount());
         final var geometry = events.get(6).getAsJsonObject().getAsJsonObject("target_geometry");
         assertEquals(0.85, geometry.get("look_dot").getAsDouble());
         assertEquals(3.5, geometry.get("distance").getAsDouble());
@@ -318,6 +321,68 @@ class CloudFlowTest {
         assertEquals(6, ready.get("sequence").getAsLong());
         assertEquals(events.get(12).getAsJsonObject().get("elapsed_nanos"), ready.get("elapsed_nanos"));
         assertFalse(saved.has("player_name"));
+    }
+
+    @Test
+    void savesCutoffsForAResetAndAFinalDisconnect(@TempDir Path directory) throws Exception {
+        final var session = new RecordingSession("rs-" + UUID.randomUUID(), UUID.randomUUID(),
+                "Player", Label.LEGIT, 2, true);
+        final long now = System.nanoTime();
+        session.recordRotation("first", now, 7, -2, 3);
+        session.recordSegmentEnd("first", now + 10);
+        session.recordWindowReady("first", now + 11, 7);
+        session.recordRotation("second", now + 20, 1, 4, -5);
+        session.pause();
+        session.recordSegmentEnd("second", now + 30);
+        session.close();
+
+        final var saved = CloudJson.parse(Files.readString(ReplayRecording.save(directory, session)));
+        final var events = saved.getAsJsonArray("events");
+        final var ends = saved.getAsJsonObject("segment_ends");
+        final long firstRotation = events.get(0).getAsJsonObject().get("elapsed_nanos").getAsLong();
+        assertEquals(2, events.size());
+        assertEquals(0, session.readyWindowCount());
+        assertEquals(0, session.droppedEvents());
+        assertEquals(firstRotation + 10, ends.get("first").getAsLong());
+        assertEquals(firstRotation + 30, ends.get("second").getAsLong());
+    }
+
+    @Test
+    void savesRawMovementAndDistinguishesAmbiguousDamage(@TempDir Path directory) throws Exception {
+        final UUID target = UUID.randomUUID();
+        final var context = new RecordingSession.AttackContext(9, RecordingSession.playerKey(target), "player",
+                new RecordingSession.Point(1, 2, 3), null, null);
+        final var metadata = new RecordingSession.Metadata("test-server", "test-match", "build", "client", "server");
+        final var session = new RecordingSession("rs-" + UUID.randomUUID(), UUID.randomUUID(),
+                "Player", Label.LEGIT, 2, true, metadata);
+        final long now = System.nanoTime();
+        session.recordMovement("connection", now, 20, 100L,
+                new RecordingSession.Movement("POSITION", true, false, true, 4.0, 5.0, 6.0, null, null));
+        session.recordAttack("connection", now + 1, 7, null, 20, context);
+        session.recordDamage(now + 3, 20, 9, target, "PLAYER", "ENTITY_ATTACK", false, 2.0);
+        session.recordMovement("connection", now + 2, 20, 100L,
+                new RecordingSession.Movement("ROTATION", false, true, false, null, null, null, 90f, -15f));
+        session.recordAttack("connection", now + 4, 8, null, 20, context);
+        session.recordAttack("connection", now + 5, 8, null, 20, context);
+        session.recordDamage(now + 6, 20, 9, target, "PLAYER", "ENTITY_ATTACK", true, 0.0);
+        assertTrue(session.markLabel("unknown", "Label not verified"));
+        session.close();
+
+        final var saved = CloudJson.parse(Files.readString(ReplayRecording.save(directory, session)));
+        assertEquals(2, saved.get("schema_version").getAsInt());
+        assertEquals("test-match", saved.getAsJsonObject("metadata").get("match_id").getAsString());
+        assertEquals("unknown", saved.getAsJsonArray("label_marks").get(0).getAsJsonObject().get("label").getAsString());
+        final var events = saved.getAsJsonArray("events");
+        final var movement = events.get(0).getAsJsonObject().getAsJsonObject("movement");
+        assertEquals(4.0, movement.get("x").getAsDouble());
+        assertFalse(movement.has("yaw"));
+        assertEquals(90f, events.get(2).getAsJsonObject().getAsJsonObject("movement").get("yaw").getAsFloat());
+        final var matched = events.get(3).getAsJsonObject().getAsJsonObject("damage");
+        assertEquals(events.get(1).getAsJsonObject().get("event_id"), matched.get("attack_event_id"));
+        final var ambiguous = events.get(6).getAsJsonObject().getAsJsonObject("damage");
+        assertEquals("ambiguous", ambiguous.get("association").getAsString());
+        assertTrue(ambiguous.get("cancelled").getAsBoolean());
+        assertFalse(ambiguous.has("attack_event_id"));
     }
 
     private static FeatureSample sample(String id) {

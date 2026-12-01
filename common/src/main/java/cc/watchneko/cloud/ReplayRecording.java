@@ -16,7 +16,9 @@ public final class ReplayRecording {
         final Path target = directory.resolve("rs-" + safeName + ".json");
         final Path temporary = Files.createTempFile(directory, "replay-", ".tmp");
         try {
-            Files.writeString(temporary, CloudJson.write(CloudJson.toTree(session.replay())));
+            try (var writer = Files.newBufferedWriter(temporary)) {
+                CloudJson.writeTo(session.replay(), writer);
+            }
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException ignored) {
