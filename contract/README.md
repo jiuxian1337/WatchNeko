@@ -103,7 +103,7 @@
 
 **没有已发布模型时**：`POST /v1/inference` 返回 404，错误码 `no_model`，复用下文的错误形状。插件不会走到这条路径（冷启动时检查根本没启用），因此没有为它单独立 fixture。
 
-推理配额不足时均返回 `429 quota_exceeded`。该请求整批拒绝，样本额度按成功接收的批次扣减。云端可附带两个响应头。
+V1 与 V2 推理配额不足时均返回 `429 quota_exceeded`。该请求整批拒绝，样本额度按成功接收的批次扣减。云端可附带两个响应头。
 
 | 响应头 | 含义 |
 | --- | --- |
@@ -225,6 +225,14 @@
 ```
 
 ---
+
+## V2 旋转特征
+
+V2 复用 V1 的认证头和样本 ID 对应关系，通过 `GET /v2/model`、`POST /v2/inference` 和 `POST /v2/samples` 服务。请求体使用 `contract_version = 2` 和 `feature_schema = "rotation-kinematics-v2"`。输入是 34 个有限数值，依次为 22 个 V1 归一化增量、yaw 和 pitch 的最大绝对增量（度）、10 个连续旋转更新之间的间隔（毫秒）。
+
+模型元数据携带 `feature_schema`。V2 模型元数据与推理响应都携带整数 `deployment_generation`，每次正式发布或回滚推进部署版本。V1 与 V2 的模型元数据及推理端点都接受 `?shadow=true` 查询候选模型，样本上传仍按路径确定特征版本。同一录制会话的标签、服务器或协议版本冲突时，整批返回 `422 invalid_request`。
+
+Java 采样与 Python 离线回放共用 [V2 旋转特征样例](fixtures/v2/rotation_sample.json)。
 
 ## fixture 语料
 
