@@ -26,6 +26,7 @@
   - [`/watchneko version`](#watchneko-version)
 - [训练云端检测用](#训练云端检测用)
   - [`/watchneko record start`](#watchneko-record-start)
+  - [`/watchneko record replay`](#watchneko-record-replay)
   - [`/watchneko record start-replay`](#watchneko-record-start-replay)
   - [`/watchneko record stop`](#watchneko-record-stop)
 - [权限总结](#权限总结)
@@ -282,12 +283,33 @@ Milliseconds per prediction (avg. 20k): 0.019
 
 参数支持 **Tab 补全**：`<玩家>` 补全在线玩家，`<cheat|legit>` 补全这两个词。
 
+### `/watchneko record replay`
+
+指定有效战斗分钟数，达标后自动停止并保存到 `analysis-replays`。权限为 `watchneko.record`，标签默认 `legit`，分钟数可以用小数。同一连接段内，每次已记录攻击后的最多 5 秒参与累计，重叠时段只计一次。掉线时暂停，重连继续累计，未知标签区间跳过。
+
+```text
+/watchneko record replay Steve 10
+/watchneko record replay Steve 10 cheat round-01 pvp-a
+/watchneko record status Steve
+/watchneko record status
+/watchneko record save Steve
+```
+
+`status` 显示已录有效战斗时间、目标和完整窗口数，可省略玩家以查看全部。`save` 可以提前保存。自动录制达到文件事件上限时也会保存当前可用的部分，并报告提前结束。保存失败时可再次执行 `save`。
+
+双人 PvP 可省略 `match-id`。插件按实际攻击双方识别对局，两名玩家互打时各自的回放会使用同一 ID，停手后继续打同一对手也会沿用该 ID。任一方改打另一名玩家时，新配对会获得新 ID，之后换回原对手时也会生成新 ID。一次录制可以包含多场，自动 ID 随攻击事件写入。已知正式对局编号时，可以同时填入 `match-id` 作为人工对局标识。
+
 ### `/watchneko record start-replay`
 
 以 `watchneko.record` 权限采集用户指定玩家的本地事件回放，供分组评估。回放包含旋转更新、攻击锚点、相对时间、采样窗口实际就绪的时间和标注。支持显式客户端 tick 结束标记并使用统一移动引擎时，旋转更新还记录服务器已处理的客户端 tick 边界次序。可解析到补偿位置的玩家目标时，攻击事件附带视线与目标中心夹角的余弦、距离和补偿位置范围半径。新录制还附带水平与垂直中心角误差、可能碰撞箱的投影角域宽度，以及视线超出对应投影角域的角度。接近垂直的视线只记录有效的竖直轴。结束后用 `save` 写到插件数据目录的 `analysis-replays` 子目录。
 
+从回放格式 2 起，移动包记录原始位置和绝对视角、字段存在标志、着地状态及 tick。攻击记录独立事件 ID、目标匿名键和可取得的补偿包围盒。包围盒坐标相对攻击者眼睛。Bukkit 近战伤害另行记录，只有目标和时间均匹配且候选唯一时才给出推定的攻击事件 ID。缺少唯一关联时保留原伤害事件及其状态。
+
+`start-replay <玩家> <cheat|legit> [match-id] [server-id]` 会将 UTC 起点、版本和来源身份写入文件，也支持自动识别双人对局。填写人工对局 ID 时，同一场对局的各视角使用相同的 `match-id`。省略服务器 ID 时使用 `AnalysisA.cloud.server-id` 配置。录制过程中可用 `mark-replay <玩家> <cheat|legit|unknown> [依据]` 标记从当前时刻起的标签，之后可在清单中复核这些区间。
+
 ```
-/watchneko record start-replay Steve legit
+/watchneko record start-replay Steve legit round-01 pvp-a
+/watchneko record mark-replay Steve unknown 当前片段待复核
 /watchneko record stop Steve save
 ```
 

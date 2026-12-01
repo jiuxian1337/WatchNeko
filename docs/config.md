@@ -805,16 +805,19 @@ AnalysisA:
 | `cloud.server-id` | `""` | 本服标识，用于按服统计与样本归属 |
 | `cloud.timeout-ms` | `2000` | 单次请求超时（毫秒） |
 | `batch-size` | `8` | 同服样本达到此数量即可发批。每服最多两个推理请求在途，同一玩家同时最多在一个请求中 |
-| `max-batch-size` | 跟随 `batch-size` | 单次推理请求的样本上限。设得更大时，达到发批门槛后可额外等最多 1 ms 聚合突发样本 |
+| `max-batch-size` | 跟随 `batch-size` | 单次推理请求的样本上限。设得更大时，达到发批门槛后可额外等最多 1 ms 聚合突发样本。实测见云端服务文档 |
 | `batch-wait-ms` | `100` | 通道空闲且样本可发送时，最多凑批的毫秒数。实际取此值和请求超时一半的较小值。`0` 表示一有空闲通道就发送 |
 | `analysis-window-size` | `10` | 投票窗口大小 |
 | `min-cheat-votes` | `8` | 窗口内至少多少个 cheat-like 裁决才告警 |
-| `max-vote-age-ms` | `0` | 投票窗口内最早和最新攻击之间的最大跨度，单位毫秒。`0` 仅按票数计。 |
+| `max-vote-age-ms` | `0` | 投票窗口内最早和最新攻击之间的最大跨度，单位毫秒。`0` 关闭跨度上限。回放可使用 `--max-vote-age-ms` 对齐该设置 |
+| `min-vote-rotations` | `0` | 旋转覆盖加权投票所需的不同旋转数。非零时同时检查票数、旋转覆盖和其中的可疑旋转比例。稀疏窗的未录制间隔不计入覆盖。冻结回放可用 `--min-vote-rotations` 对齐该设置 |
 | `local-gate-min-energy` | `1.25` | 收到无退避提示的旧式 429 后，允许发送的最低窗口能量 |
 | `quota-cooldown-ms` | `30000` | 旧式 429 触发能量过滤的持续时间，单位毫秒 |
 | `debug-log` | `false` | 打印丢样与云端失败信息 |
 
 云端提供 `Retry-After` 和下一批容量时，插件按本服共享的等待时间与批上限安排推理。等待期间的样本继续受原有推理截止时间约束。
+
+16 窗发批、32 窗封顶的两轮本机压测覆盖 16→64→16 名活跃玩家的流量切换。每名玩家每秒产生 10 个窗口，峰值阶段全部送达，窗口提交到收到裁决的 p95 为 129–159 ms。 [压测条件与对照](../cloud-service/README.md#微批处理负载对照)
 
 ### 它与惩罚的关系
 
@@ -948,11 +951,11 @@ experimental-checks: false
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
 
+`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 分别通过各自的 `enabled` 设置控制，默认开启。
+
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 
 `PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
-`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 分别通过各自的 `enabled` 设置控制，默认开启。
-
 
 `AimD` 和 `AimJ` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
 
