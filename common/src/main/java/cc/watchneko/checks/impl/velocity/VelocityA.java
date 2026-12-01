@@ -182,19 +182,18 @@ public class VelocityA extends Check implements PostPredictionCheck {
     @Override
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
         interacted = false;
-        double offset = predictionComplete.getOffset();
+        boolean wasZero = knockbackPointThree;
+        knockbackPointThree = false;
         if (!predictionComplete.isChecked() || predictionComplete.getData().isTeleport()) {
             forceExempt();
             return;
         }
 
-        boolean wasZero = knockbackPointThree;
-        knockbackPointThree = false;
-
         if (player.likelyKB == null && player.firstBreadKB == null) {
             return;
         }
 
+        double offset = predictionComplete.getOffset();
         if (player.predictedVelocity.isFirstBreadKb()) {
             firstBreadOnlyKnockback = null;
             firstBreadMap.poll(); // Remove from map so we don't pull it again

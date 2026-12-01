@@ -19,6 +19,8 @@ public class VelocityC extends Check implements PostPredictionCheck {
             buffer = 0;
             return;
         }
+        if (!predictionComplete.isChecked() || predictionComplete.getData().isTeleport()) return;
+
         if (player.predictedVelocity.isKnockback() && player.lastOnGround) {
             if (player.predictedVelocity.isJump()) {
                 buffer++;

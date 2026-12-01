@@ -129,7 +129,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         MovementSimulation simulation = player.movementSimulation;
         if (!simulation.isUnified()) return;
         if (!simulation.hasPosition() && !player.disableGrim && !player.inVehicle() && !player.isInBed
-                && !player.getSetbackTeleportUtil().insideUnloadedChunk()) {
+                && !player.getSetbackTeleportUtil().shouldBlockMovement()) {
             var position = new Vector3d(player.x, player.y, player.z);
             player.lastX = player.x;
             player.lastY = player.y;
@@ -553,8 +553,10 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         double offset = player.predictedVelocity.vector.distance(player.actualMovement);
         offset = player.uncertaintyHandler.reduceOffset(offset);
 
-        if (reportedPosition && player.packetStateData.tryingToRiptide != clientClaimsRiptide) {
-            player.getSetbackTeleportUtil().executeForceResync(); // Could technically be lag due to packet timings.
+        SetbackTeleportUtil setbacks = player.getSetbackTeleportUtil();
+        boolean usablePosition = reportedPosition && player.movementSimulation.canJudgeMovement() && !setbacks.shouldBlockMovement();
+        if (usablePosition && player.packetStateData.tryingToRiptide != clientClaimsRiptide) {
+            setbacks.executeForceResync(); // Could technically be lag due to packet timings.
         }
 
         // If the player is abusing a setback in order to gain the onGround status of true.
@@ -562,30 +564,30 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         // Fixes LiquidBounce Jesus NCP, and theoretically AirJump bypass
         //
         // Checking for oldClientVel being too high fixes BleachHack vertical scaffold
-        if (reportedPosition && !player.movementSimulation.hasUnresolvedCollision()
-                && player.getSetbackTeleportUtil().getRequiredSetBack() != null && player.getSetbackTeleportUtil().getRequiredSetBack().getTicksComplete() == 1) {
-            Vector3dm setbackVel = player.getSetbackTeleportUtil().getRequiredSetBack().getVelocity();
+        var requiredSetback = setbacks.getRequiredSetBack();
+        if (usablePosition && !setbacks.blockOffsets && requiredSetback != null && requiredSetback.getTicksComplete() == 1) {
+            Vector3dm setbackVel = requiredSetback.getVelocity();
             // A player must have velocity going INTO the ground to be able to jump
             // Otherwise they could ignore upwards velocity that isn't useful into more useful upwards velocity (towering)
             // So if they are supposed to be going upwards, or are supposed to be off the ground, resync
             if (player.predictedVelocity.isJump()
                     && !player.wasTouchingLava && !player.wasTouchingWater
                     && ((setbackVel != null && setbackVel.getY() >= 0) || !Collisions.slowCouldPointThreeHitGround(player, player.lastX, player.lastY, player.lastZ))) {
-                player.getSetbackTeleportUtil().executeForceResync();
+                setbacks.executeForceResync();
             }
             boolean lavaBugFix = player.wasTouchingLava && player.predictedVelocity.isJump() &&
                     player.predictedVelocity.vector.getY() < 0.06 && player.predictedVelocity.vector.getY() > -0.02;
             // Player ignored the knockback or is delaying it a tick... bad!
-            if (!player.predictedVelocity.isKnockback() && !lavaBugFix && player.getSetbackTeleportUtil().getRequiredSetBack().getVelocity() != null) {
+            if (!player.predictedVelocity.isKnockback() && !lavaBugFix && setbackVel != null) {
                 // And then send it again!
-                player.getSetbackTeleportUtil().executeForceResync();
+                setbacks.executeForceResync();
             }
         }
 
         // Let's hope this doesn't desync :)
-        if (player.getSetbackTeleportUtil().blockOffsets) offset = 0;
+        if (setbacks.blockOffsets) offset = 0;
 
-        wasChecked &= player.movementSimulation.canJudgeMovement();
+        wasChecked &= usablePosition && !setbacks.blockOffsets;
         if (reportedPosition && (player.skippedTickInActualMovement || !wasChecked))
             player.uncertaintyHandler.lastPointThree.reset();
 
@@ -596,17 +598,11 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         player.wasLastPredictionCompleteChecked = wasChecked;
 
         // Patch sprint jumping with elytra exploit
-        if (reportedPosition && !player.movementSimulation.hasUnresolvedCollision()
+        if (wasChecked && !setbacks.blockOffsets && setbacks.lastKnownGoodPosition != null
                 && player.platformPlayer != null && player.isGliding && player.predictedVelocity.isJump() && player.isSprinting && !allowSprintJumpingWithElytra) {
-            SetbackTeleportUtil.SetbackPosWithVector lastKnownGoodPosition = player.getSetbackTeleportUtil().lastKnownGoodPosition;
+            SetbackTeleportUtil.SetbackPosWithVector lastKnownGoodPosition = setbacks.lastKnownGoodPosition;
             lastKnownGoodPosition.setVector(lastKnownGoodPosition.getVector().multiply(new Vector3dm(0.6 * 0.91, 1, 0.6 * 0.91)));
-            player.getSetbackTeleportUtil().executeNonSimulatingSetback();
-        }
-
-        if (reportedPosition && !wasChecked) {
-            // The player wasn't checked, explosion and knockback status unknown
-            player.checkManager.getExplosionHandler().forceExempt();
-            player.checkManager.getKnockbackHandler().forceExempt();
+            setbacks.executeNonSimulatingSetback();
         }
 
         player.lastOnGround = player.onGround;

@@ -25,7 +25,9 @@ public class NoSlowA extends Check implements PostPredictionCheck {
 
     @Override
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
-        if (!predictionComplete.isChecked()) return;
+        double offset = bestOffset;
+        bestOffset = 1;
+        if (!predictionComplete.isChecked() || player.getSetbackTeleportUtil().blockOffsets) return;
 
         // If the player was using an item for certain, and their predicted velocity had a flipped item
         if (player.packetStateData.isSlowedByUsingItem()) {
@@ -36,15 +38,15 @@ public class NoSlowA extends Check implements PostPredictionCheck {
             }
 
             if (buffer >= bufferThreshold) {
-                ItemStack spigotItem = player.platformPlayer.getInventory().getItemInHand();
+                ItemStack spigotItem = player.platformPlayer == null ? null : player.platformPlayer.getInventory().getItemInHand();
                 ItemStack grimItem = player.inventory.getHeldItem();
-                if (flagAndAlertWithSetback("bo=" + bestOffset + ", si=" + spigotItem + ", gi=" + grimItem)) {
+                if (flagAndAlertWithSetback("bo=" + offset + ", si=" + spigotItem + ", gi=" + grimItem)) {
                     player.mitigateDamage();
                     buffer = 1;
                 }
             }
 
-            if (bestOffset > offsetToFlag) {
+            if (offset > offsetToFlag) {
                 buffer++;
             } else {
                 reward();
@@ -53,8 +55,6 @@ public class NoSlowA extends Check implements PostPredictionCheck {
         } else {
             buffer = 0;
         }
-
-        bestOffset = 1;
     }
 
     public void handlePredictionAnalysis(double offset) {

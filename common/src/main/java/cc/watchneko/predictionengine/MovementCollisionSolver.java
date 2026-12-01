@@ -83,7 +83,7 @@ public final class MovementCollisionSolver {
         SimpleCollisionBox start = player.boundingBox;
         float step = player.getMaxUpStep();
         ClientVersion version = player.getClientVersion();
-        boolean xFirst = version.isOlderThan(ClientVersion.V_1_14) || Math.abs(x) >= Math.abs(z);
+        boolean xFirst = movesXFirst(version, x, z);
         BlockMotion motion = player.compensatedWorld.blockMotion;
         boolean canPush = candidate != null || setback;
         if (!canPush && x == 0 && y == 0 && z == 0) return new Result(new Vector3dm(), null, false);
@@ -95,6 +95,9 @@ public final class MovementCollisionSolver {
         SimpleCollisionBox entityQuery = entitySweep(version, start, x, y, z, step);
         boolean pointThree = step > 0 && (x != 0 || z != 0) && !player.lastOnGround
                 && player.pointThreeEstimator.canTryPointThreeStep(candidate);
+        boolean canFallAfterUnreportedMovement = candidate != null && candidate.isZeroPointZeroThree()
+                && !player.inVehicle() && player.lastOnGround && (x != 0 || z != 0)
+                && y < 0 && player.actualMovement.getY() < 0;
         double stepProbeDistance = PointThreeEstimator.stepProbeDistance(previousY);
         if (pointThree) {
             entityQuery.encompass(player.pointThreeEstimator.stepProbeBox(start).expandToCoordinate(0, -stepProbeDistance, 0));
@@ -129,7 +132,13 @@ public final class MovementCollisionSolver {
             List<SimpleCollisionBox> colliders = withEntities(travelBlocks, entities, entitySweep);
             Vector3dm direct = clip(moved, colliders, x, y, z, xFirst);
             Vector3dm clipped = tryStep(player, moved, colliders, entities, direct, x, y, z, step, pointThree, stepProbeDistance, xFirst);
-            Result result = new Result(clipped, shove, direct != clipped);
+            boolean stepped = direct != clipped;
+            if (canFallAfterUnreportedMovement && !stepped && shove == null
+                    && Math.abs(direct.getY()) <= SimpleCollisionBox.COLLISION_EPSILON) {
+                clipped = clipAfterUnreportedMovement(version, start, colliders, x, y, z,
+                        player.getMovementThreshold(), direct, player.actualMovement);
+            }
+            Result result = new Result(clipped, shove, stepped);
 
             if (setback) {
                 if (best != null && (result.travel().distanceSquared(best.travel()) != 0
@@ -146,6 +155,53 @@ public final class MovementCollisionSolver {
             }
         }
         return best;
+    }
+
+    private static Vector3dm clipAfterUnreportedMovement(ClientVersion version, SimpleCollisionBox start,
+                                                        List<SimpleCollisionBox> colliders, double x, double y, double z,
+                                                        double threshold, Vector3dm direct, Vector3dm actual) {
+        // The unreported move may have cleared the ledge along one axis before the player turned.
+        double fraction = Math.min(1, threshold / Math.hypot(x, z));
+        Vector3dm alongMovement = new Vector3dm(x * fraction, 0, z * fraction);
+        Vector3dm[] possibleMoves = x == 0 || z == 0 ? new Vector3dm[]{alongMovement} : new Vector3dm[]{
+                alongMovement,
+                new Vector3dm(Math.copySign(Math.min(Math.abs(x), threshold), x), 0, 0),
+                new Vector3dm(0, 0, Math.copySign(Math.min(Math.abs(z), threshold), z))
+        };
+
+        Vector3dm best = direct;
+        double bestError = direct.distanceSquared(actual);
+        for (Vector3dm move : possibleMoves) {
+            Vector3dm fall = clipAfterHorizontalMove(version, start, colliders, x, y, z, move);
+            if (fall.getY() >= direct.getY()) continue;
+
+            double error = fall.distanceSquared(actual);
+            if (error < bestError) {
+                best = fall;
+                bestError = error;
+            }
+        }
+        return best;
+    }
+
+    private static Vector3dm clipAfterHorizontalMove(ClientVersion version, SimpleCollisionBox start,
+                                                    List<SimpleCollisionBox> colliders, double x, double y, double z,
+                                                    Vector3dm move) {
+        double priorX = move.getX();
+        double priorZ = move.getZ();
+        Vector3dm unreported = clip(start, colliders, priorX, 0, priorZ, movesXFirst(version, priorX, priorZ));
+        SimpleCollisionBox shifted = start.copy().offset(unreported.getX(), 0, unreported.getZ());
+        double remainingX = x - unreported.getX();
+        double remainingZ = z - unreported.getZ();
+        Vector3dm fall = clip(shifted, colliders, remainingX, y, remainingZ, movesXFirst(version, remainingX, remainingZ));
+
+        // Keep the original component exactly when the remaining move was unobstructed.
+        return new Vector3dm(fall.getX() == remainingX ? x : unreported.getX() + fall.getX(),
+                fall.getY(), fall.getZ() == remainingZ ? z : unreported.getZ() + fall.getZ());
+    }
+
+    private static boolean movesXFirst(ClientVersion version, double x, double z) {
+        return version.isOlderThan(ClientVersion.V_1_14) || Math.abs(x) >= Math.abs(z);
     }
 
     static SimpleCollisionBox entitySweep(ClientVersion version, SimpleCollisionBox start, double x, double y, double z, float step) {

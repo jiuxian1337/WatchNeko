@@ -75,7 +75,7 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             if (cheatVehicleInterpolationDelay > 0) cheatVehicleInterpolationDelay = 10;
             // Teleport, let velocity be reset
             lastKnownGoodPosition = new SetbackPosWithVector(new Vector3d(player.x, player.y, player.z), afterTickFriction);
-        } else if ((requiredSetBack == null || requiredSetBack.isComplete()) && !player.movementSimulation.hasUnresolvedCollision()) {
+        } else if (!player.movementSimulation.hasUnresolvedCollision() && !shouldBlockMovement()) {
             cheatVehicleInterpolationDelay--;
             // No simulation... we can do that later. We just need to know the valid position.
             // As we didn't setback here, the new position is known to be safe!

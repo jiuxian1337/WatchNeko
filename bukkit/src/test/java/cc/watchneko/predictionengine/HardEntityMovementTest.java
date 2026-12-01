@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -174,6 +175,7 @@ class HardEntityMovementTest {
 
     @Test
     void pendingBoatMovementCannotAdvanceTheSetbackAnchor() {
+        doReturn(false).when(setbacks).insideUnloadedChunk();
         var boat = spawn(1, EntityTypes.OAK_BOAT, 1.65, 0, 0.5);
         var frame = new PositionUpdate(new Vector3d(), new Vector3d(), false, null, null, false);
         setbacks.onPredictionComplete(new PredictionComplete(0, frame, true));
