@@ -85,7 +85,9 @@ export const api = {
             { method: 'POST' },
         ),
     models: () => request('/models'),
-    rollback: () => request('/models/rollback', { method: 'POST' }),
+    rollback: (scope) => request('/models/rollback' + (scope ? '?' + new URLSearchParams(scope) : ''), { method: 'POST' }),
+    promoteModel: (payload) => request('/models/promote', { method: 'POST', body: JSON.stringify(payload) }),
+    importCandidate: (payload) => request('/models/candidate', { method: 'POST', body: JSON.stringify(payload) }),
     retrain: () => request('/retrain', { method: 'POST' }),
 };
 

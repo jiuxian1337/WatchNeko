@@ -2,20 +2,23 @@
 {% block content %}
 <div class="stack">
     <div class="section-head">
-        <span class="section-head__title">模型历史</span>
+        <span class="section-head__title">候选与发布记录</span>
         <button class="btn btn--outlined" type="button" id="rollback-button">
             <span class="material-symbols-outlined" aria-hidden="true">undo</span>
             回滚到上一个
         </button>
     </div>
 
+    <form id="candidate-form" class="stack" hidden>
+        <label>租户 <select id="candidate-tenant" required></select></label>
+        <label>回放训练产物 <input id="candidate-file" type="file" accept=".json,application/json" required></label>
+        <div><button class="btn btn--outlined" type="submit">导入旁路候选</button></div>
+    </form>
+
     <div class="table-wrap" id="model-table">
         <p class="empty">加载中…</p>
     </div>
 
-    <p class="card__hint">
-        回滚不删除任何版本：被回滚的模型仍然保留并可原样服务，这正是回滚安全的原因。
-    </p>
 </div>
 {% endblock %}
 {% block script %}

@@ -68,28 +68,13 @@ def make_dataset(samples: list[LabelledSample]) -> Dataset:
     return Dataset(dataset_id=_dataset_id(ordered), samples=ordered)
 
 
-def build_dataset(store: SampleStore, tenant_id: str) -> Dataset:
-    """Snapshot every labelled sample this tenant owns.
+def build_dataset(store: SampleStore, tenant_id: str, feature_version: int = 1) -> Dataset:
+    """Snapshot the tenant's labelled samples for one feature version."""
+    return dataset_from_labelled_rows(store.labelled_rows(tenant_id, feature_version))
 
-    A recording session whose label is missing or unrecognised contributes nothing: guessing a label is
-    worse than having one fewer sample.
-    """
-    samples: list[LabelledSample] = []
 
-    for session_id in store.session_ids(tenant_id):
-        label = store.session_label(tenant_id, session_id)
-        if label not in (CHEAT, LEGIT):
-            continue
-
-        for sample_id, player_name, features in store.samples_of_session(tenant_id, session_id):
-            samples.append(
-                LabelledSample(
-                    sample_id=sample_id,
-                    player_name=player_name,
-                    features=tuple(features),
-                    label=label,
-                )
-            )
-
-    ordered = tuple(sorted(samples, key=lambda s: s.sample_id))
-    return Dataset(dataset_id=_dataset_id(ordered), samples=ordered)
+def dataset_from_labelled_rows(rows: list[tuple]) -> Dataset:
+    return make_dataset([
+        LabelledSample(sample_id, player_name, tuple(json.loads(features)), label)
+        for sample_id, player_name, features, label, _, _ in rows
+    ])

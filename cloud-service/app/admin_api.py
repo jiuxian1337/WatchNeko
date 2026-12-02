@@ -10,11 +10,14 @@ two places.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from typing import Literal
+
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.admin_auth import COOKIE_NAME, AdminAuth
 from app.dataset import build_dataset
+from app.deployments import Deployments, read_artifact
 from app.metrics import Metrics
 from app.model import ModelRegistry
 from app.ops import OpsCycle
@@ -40,6 +43,20 @@ class UpdateTenantPayload(BaseModel):
     quota_per_minute: int | None = Field(default=None, ge=0)
 
 
+class ModelScope(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=64)
+    feature_version: Literal[1, 2] = 1
+
+
+class CandidatePayload(ModelScope):
+    artifact: dict
+
+
+class PromotePayload(ModelScope):
+    model_id: str = Field(min_length=1, max_length=128)
+    source_tenant: str | None = None
+
+
 def _tenant_dict(record) -> dict:
     return {
         "tenant_id": record.tenant_id,
@@ -60,7 +77,7 @@ def create_admin_router(
     metrics: Metrics,
     store: SampleStore,
     publisher: ModelPublisher,
-    registry: ModelRegistry,
+    registry: ModelRegistry | Deployments,
     ops: OpsCycle,
     default_quota_per_minute: int = DEFAULT_QUOTA_PER_MINUTE,
 ) -> APIRouter:
@@ -107,6 +124,18 @@ def create_admin_router(
     @router.get("/overview")
     def overview(username: str = Depends(require_admin)) -> dict:
         snapshot = metrics.snapshot()
+        if isinstance(registry, Deployments):
+            active = registry.active()
+            latest = max(active.values(), key=lambda release: release.generation, default=None)
+            records = tenants.list()
+            model = None
+            if latest is not None:
+                tenant, version = next(key for key, value in active.items() if value is latest)
+                model = dict(model_id=latest.model.model_id, dataset_id=latest.model.dataset_id,
+                             thresholds=latest.model.thresholds.model_dump(), tenant_id=tenant,
+                             feature_version=version)
+            return {"metrics": snapshot, "model": model, "retained_versions": 0, "scoped_models": True,
+                    "tenants": {"active": sum(not record.is_revoked for record in records), "total": len(records)}}
         current = publisher.current()
         return {
             "metrics": snapshot,
@@ -200,17 +229,17 @@ def create_admin_router(
     def list_datasets(username: str = Depends(require_admin)) -> dict:
         rows = []
         for record in tenants.list():
-            dataset = build_dataset(store, record.tenant_id)
-            rows.append(
-                {
+            for version in store.feature_versions(record.tenant_id):
+                dataset = build_dataset(store, record.tenant_id, version)
+                rows.append({
                     "tenant_id": record.tenant_id,
+                    "feature_version": version,
                     "dataset_id": dataset.dataset_id,
                     "samples": len(dataset.samples),
                     "cheat": dataset.cheat_count,
                     "legit": dataset.legit_count,
                     "trainable": dataset.is_trainable(),
-                }
-            )
+                })
         return {"datasets": rows}
 
     @router.get("/samples")
@@ -263,7 +292,13 @@ def create_admin_router(
     # -- models ----------------------------------------------------------------------------------
 
     @router.get("/models")
-    def list_models(username: str = Depends(require_admin)) -> dict:
+    def list_models(tenant_id: str | None = None, feature_version: int | None = Query(None, ge=1, le=2),
+                    username: str = Depends(require_admin)) -> dict:
+        if isinstance(registry, Deployments):
+            history = registry.history(tenant_id, feature_version)
+            active = [row for row in history if row["active"]]
+            return {"models": history, "scoped": True, "releases": registry.releases(),
+                    "current": active[0]["model_id"] if len(active) == 1 else None}
         return {
             "models": [
                 {
@@ -280,13 +315,60 @@ def create_admin_router(
         }
 
     @router.post("/models/rollback")
-    def rollback(username: str = Depends(require_admin)) -> dict:
+    def rollback(tenant_id: str | None = None, feature_version: int = Query(1, ge=1, le=2),
+                 expected_generation: int | None = None, username: str = Depends(require_admin)) -> dict:
+        if isinstance(registry, Deployments):
+            if tenant_id is None:
+                scopes = list(registry.active())
+                if len(scopes) != 1:
+                    raise HTTPException(status_code=409, detail="select a tenant and feature version to roll back")
+                tenant_id, feature_version = scopes[0]
+            restored = registry.rollback(tenant_id, feature_version, f"rollback by {username}",
+                                         expected_generation)
+            if restored is None:
+                raise HTTPException(status_code=409, detail="no previous model for this deployment")
+            metrics.record_rollback()
+            return {"restored": restored.model.model_id, "dataset_id": restored.model.dataset_id,
+                    "deployment_generation": restored.generation}
         restored = ops.rollback_now()
         if restored is None:
             raise HTTPException(
                 status_code=409, detail="no earlier model is retained, so there is nothing to roll back to"
             )
         return {"restored": restored.model_id, "dataset_id": restored.dataset_id}
+
+    @router.post("/models/candidate", status_code=201)
+    def import_candidate(payload: CandidatePayload, username: str = Depends(require_admin)) -> dict:
+        if not isinstance(registry, Deployments):
+            raise HTTPException(status_code=404, detail="model deployment store unavailable")
+        require_active_tenant(payload.tenant_id)
+        try:
+            candidate = registry.stage(payload.tenant_id, payload.feature_version, read_artifact(payload.artifact))
+        except (ValueError, TypeError, KeyError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {"model_id": candidate.model.model_id, "dataset_id": candidate.model.dataset_id}
+
+    @router.post("/models/promote")
+    def promote(payload: PromotePayload, username: str = Depends(require_admin)) -> dict:
+        if not isinstance(registry, Deployments):
+            raise HTTPException(status_code=404, detail="model deployment store unavailable")
+        require_active_tenant(payload.tenant_id)
+        if payload.source_tenant is not None:
+            require_active_tenant(payload.source_tenant)
+        try:
+            active = registry.promote(payload.tenant_id, payload.feature_version, payload.model_id,
+                                      f"promoted by {username}", payload.source_tenant)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="model not found in this scope") from error
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        metrics.record_publish(active.model.model_id, active.model.dataset_id)
+        return {"model_id": active.model.model_id, "deployment_generation": active.generation}
+
+    def require_active_tenant(tenant_id: str) -> None:
+        tenant = tenants.get(tenant_id)
+        if tenant is None or tenant.is_revoked:
+            raise HTTPException(status_code=404, detail="active tenant not found")
 
     @router.post("/retrain")
     def retrain(username: str = Depends(require_admin)) -> dict:
@@ -298,6 +380,7 @@ def create_admin_router(
             "rollback_reason": outcome.rollback_reason,
             "purged": outcome.purged,
             "skipped": outcome.skipped,
+            "staged": outcome.staged,
         }
 
     return router

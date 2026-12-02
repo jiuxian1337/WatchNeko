@@ -101,3 +101,7 @@ cloud-service/config.yaml
 cloud-service/*.db
 cloud-service/*.db-wal
 cloud-service/*.db-shm
+
+# Local replay data and CLI evaluation output.
+analysis-replays/
+cloud-service/evaluation/

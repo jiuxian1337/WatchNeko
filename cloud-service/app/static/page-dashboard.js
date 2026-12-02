@@ -55,7 +55,7 @@ async function load() {
 
     document.getElementById('metric-grid').replaceChildren(
         metricCard(
-            '当前模型',
+            data.scoped_models ? '最近发布的模型' : '当前模型',
             data.model ? data.model.model_id : '无',
             data.model ? data.model.dataset_id : '冷启动：检测不启用',
         ),
@@ -71,11 +71,17 @@ async function load() {
 
     document.getElementById('verdict-body').replaceChildren(verdictBar(metrics.verdicts));
 
-    document.getElementById('model-summary').textContent = data.model
-        ? `阈值 cheat ≥ ${data.model.thresholds.cheat_like}，legit ≤ ${data.model.thresholds.legit_like}，后端 ${data.model.trainer}。保留 ${data.retained_versions} 个版本。`
-        : '尚未发布任何模型。先录制样本，再重训。';
+    const model = data.model;
+    let summary = '尚未发布任何模型。录制并重训后，可在模型页查看候选。';
+    if (model) {
+        const scope = data.scoped_models ? `租户 ${model.tenant_id} / V${model.feature_version}`
+            : `后端 ${model.trainer}。保留 ${data.retained_versions} 个版本`;
+        summary = `${scope}。阈值 cheat ≥ ${model.thresholds.cheat_like}，legit ≤ ${model.thresholds.legit_like}。`;
+    }
+    document.getElementById('model-summary').textContent = summary;
 
     const rollback = document.getElementById('rollback-button');
+    rollback.hidden = Boolean(data.scoped_models);
     rollback.disabled = data.retained_versions < 2;
     rollback.title = rollback.disabled ? '没有可回滚的历史模型' : '';
 }
@@ -99,7 +105,9 @@ document.getElementById('retrain-button').addEventListener('click', async (event
         toast(
             result.published
                 ? `已发布新模型 ${result.published}`
-                : `未发布：${result.skipped || '无变化'}`,
+                : result.staged?.length
+                  ? `已生成 ${result.staged.length} 个旁路候选`
+                  : `重训结果 ${result.skipped || '无变化'}`,
         );
         await load();
     } catch (error) {

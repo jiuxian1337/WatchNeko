@@ -47,12 +47,15 @@ def main() -> None:
     if service.tenants.list() == []:
         log.warning("尚无租户：先登录控制台创建，或所有调用者会被当作同一个本地租户")
 
-    if settings.auto_retrain:
+    if service.ops is not None:
         service.ops.start()
     else:
         log.info("training.interval_seconds 为 0，自动重训已关闭，仅控制台可手动触发")
 
-    uvicorn.run(service.app, host=settings.host, port=settings.port)
+    try:
+        uvicorn.run(service.app, host=settings.host, port=settings.port)
+    finally:
+        service.close()
 
 
 if __name__ == "__main__":

@@ -50,14 +50,12 @@ def test_the_same_dataset_and_trainer_produce_the_same_model_id() -> None:
     assert first.model_id == second.model_id
 
 
-def test_a_different_trainer_produces_a_different_model_id() -> None:
+def test_different_fitted_weights_produce_a_different_model_id() -> None:
     dataset = synthetic_dataset()
     first = train_model(dataset, LogisticTrainer())
     second = train_model(dataset, LogisticTrainer(iterations=10))
 
-    # Same trainer name, same dataset -> same id, even though the fit differs. The id names the inputs,
-    # not the output, which is what makes it a traceability key.
-    assert first.model_id == second.model_id
+    assert first.model_id != second.model_id
 
 
 def test_a_model_remembers_the_dataset_that_trained_it() -> None:

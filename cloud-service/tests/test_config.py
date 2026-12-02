@@ -221,7 +221,6 @@ def test_the_trainer_can_be_selected_from_the_yaml(tmp_path: Path) -> None:
 
 
 def test_a_service_built_for_lightgbm_can_train_and_serve(tmp_path: Path) -> None:
-    from app.dataset import CHEAT, LabelledSample
     from app.train import available_trainers
 
     if "lightgbm" not in available_trainers():
@@ -248,5 +247,9 @@ def test_a_service_built_for_lightgbm_can_train_and_serve(tmp_path: Path) -> Non
 
     service.ops.run_once()
 
-    assert service.registry.current() is not None
-    assert service.registry.scorer().score(features(0.8)) > service.registry.scorer().score(features(0.2))
+    assert service.registry.snapshot("t1") is None
+    candidate = service.registry.snapshot("t1", shadow=True)
+    assert candidate is not None
+    service.registry.promote("t1", 1, candidate.model.model_id, "test release")
+    active = service.registry.snapshot("t1")
+    assert active.scorer.score(features(0.8)) > active.scorer.score(features(0.2))

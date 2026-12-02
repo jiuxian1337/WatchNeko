@@ -12,11 +12,17 @@ two tenants is one name here — that is intended.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from threading import RLock
 
 DEFAULT_RETENTION_DAYS = 90
+logger = logging.getLogger(__name__)
+
+
+class RecordingConflict(ValueError):
+    """An existing recording was uploaded with different session metadata."""
 
 
 def _join_names(names: list[str]) -> str:
@@ -51,6 +57,7 @@ CREATE TABLE IF NOT EXISTS recording_sessions (
     rejected INTEGER NOT NULL,
     undone_at TEXT,
     players TEXT NOT NULL DEFAULT '',
+    feature_version INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (tenant_id, session_id)
 );
 
@@ -74,13 +81,101 @@ CREATE TABLE IF NOT EXISTS samples (
 _INDEXES = """
 CREATE INDEX IF NOT EXISTS samples_by_player ON samples (tenant_id, player_name);
 CREATE INDEX IF NOT EXISTS samples_by_time ON samples (recorded_at);
+CREATE INDEX IF NOT EXISTS samples_by_session ON samples (tenant_id, session_id, sample_id);
 """
+
+
+def _advance_sample_revision(row: str) -> str:
+    return f"""
+        INSERT INTO training_revisions (tenant_id, feature_version, revision)
+        SELECT tenant_id, feature_version, 1 FROM recording_sessions
+        WHERE tenant_id = {row}.tenant_id AND session_id = {row}.session_id AND label IN ('cheat', 'legit')
+        ON CONFLICT (tenant_id, feature_version) DO UPDATE SET revision = training_revisions.revision + 1;
+    """
+
+
+def _advance_session_revision(row: str) -> str:
+    return f"""
+        INSERT INTO training_revisions (tenant_id, feature_version, revision)
+        SELECT {row}.tenant_id, {row}.feature_version, 1
+        WHERE {row}.label IN ('cheat', 'legit') AND EXISTS (
+            SELECT 1 FROM samples WHERE tenant_id = {row}.tenant_id AND session_id = {row}.session_id
+        )
+        ON CONFLICT (tenant_id, feature_version) DO UPDATE SET revision = training_revisions.revision + 1;
+    """
+
+
+# Existing samples start at revision zero. Triggers also cover changes made by older writers.
+_TRAINING_REVISIONS = f"""
+CREATE TABLE IF NOT EXISTS training_revisions (
+    tenant_id TEXT NOT NULL,
+    feature_version INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, feature_version)
+);
+CREATE TRIGGER IF NOT EXISTS training_sample_delete AFTER DELETE ON samples
+BEGIN
+    {_advance_sample_revision("OLD")}
+END;
+CREATE TRIGGER IF NOT EXISTS training_sample_update
+AFTER UPDATE OF tenant_id, session_id, sample_id, player_name, features ON samples
+WHEN OLD.tenant_id IS NOT NEW.tenant_id OR OLD.session_id IS NOT NEW.session_id
+     OR OLD.sample_id IS NOT NEW.sample_id OR OLD.player_name IS NOT NEW.player_name OR OLD.features IS NOT NEW.features
+BEGIN
+    {_advance_sample_revision("OLD")}
+    {_advance_sample_revision("NEW")}
+END;
+CREATE TRIGGER IF NOT EXISTS training_session_insert AFTER INSERT ON recording_sessions
+BEGIN
+    {_advance_session_revision("NEW")}
+END;
+-- Uploads increase accepted in the same transaction as their inserts. Bump once per batch.
+CREATE TRIGGER IF NOT EXISTS training_session_append AFTER UPDATE OF accepted ON recording_sessions
+WHEN NEW.accepted IS NOT OLD.accepted
+BEGIN
+    {_advance_session_revision("NEW")}
+END;
+CREATE TRIGGER IF NOT EXISTS training_session_delete AFTER DELETE ON recording_sessions
+BEGIN
+    {_advance_session_revision("OLD")}
+END;
+CREATE TRIGGER IF NOT EXISTS training_session_update
+AFTER UPDATE OF tenant_id, session_id, feature_version, label ON recording_sessions
+WHEN OLD.tenant_id IS NOT NEW.tenant_id OR OLD.session_id IS NOT NEW.session_id
+     OR OLD.feature_version IS NOT NEW.feature_version OR OLD.label IS NOT NEW.label
+BEGIN
+    {_advance_session_revision("OLD")}
+    {_advance_session_revision("NEW")}
+END;
+"""
+
+_LABELLED_SAMPLES = (
+    " FROM recording_sessions r JOIN samples s"
+    " ON s.tenant_id = r.tenant_id AND s.session_id = r.session_id"
+    " WHERE r.tenant_id = ? AND r.feature_version = ? AND r.label IN ('cheat', 'legit')"
+)
+
+
+def read_labelled_rows(connection: sqlite3.Connection, tenant_id: str, feature_version: int) -> list[tuple]:
+    return connection.execute(
+        "SELECT s.sample_id, s.player_name, s.features, r.label, r.server_id, r.session_id"
+        + _LABELLED_SAMPLES + " ORDER BY s.sample_id",
+        (tenant_id, feature_version),
+    ).fetchall()
+
+
+def read_training_revision(connection: sqlite3.Connection, tenant_id: str, feature_version: int) -> int:
+    row = connection.execute(
+        "SELECT revision FROM training_revisions WHERE tenant_id = ? AND feature_version = ?",
+        (tenant_id, feature_version),
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
 
 
 class SampleStore:
     """Labelled samples in SQLite, scoped to a tenant."""
 
-    def __init__(self, path: str = ":memory:", retention_days: int = DEFAULT_RETENTION_DAYS) -> None:
+    def __init__(self, path: str = ":memory:", retention_days: int = DEFAULT_RETENTION_DAYS, *, wal: bool = False) -> None:
         if retention_days < 1:
             raise ValueError("retention_days must be positive")
         self._lock = RLock()
@@ -90,17 +185,30 @@ class SampleStore:
         self._connection.executescript(_TABLES)
         self._migrate()
         self._connection.executescript(_INDEXES)
+        self._connection.executescript(_TRAINING_REVISIONS)
         self._retention_days = retention_days
+        if wal:
+            self._enable_wal()
+
+    def _enable_wal(self) -> None:
+        try:
+            mode = self._connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+        except sqlite3.OperationalError:
+            logger.warning("could not enable SQLite WAL", exc_info=True)
+        else:
+            if mode != "wal":
+                logger.warning("SQLite kept journal mode %s", mode)
 
     def _migrate(self) -> None:
         """Bring a database written by an older release up to the current schema.
 
         ``CREATE TABLE IF NOT EXISTS`` leaves an existing table alone, so anything added later has to be
-        applied explicitly. Three migrations so far:
+        applied explicitly.
 
         * ``recording_sessions.undone_at`` — nullable, so adding it to an existing table loses nothing.
         * ``recording_sessions.players`` — the distinct player names of a batch, so the upload history can
           still say who was in it after the samples are deleted. Existing rows default to empty.
+        * ``recording_sessions.feature_version`` — existing recordings contain V1 features.
         * ``samples.player_hash`` -> ``samples.player_name`` — the identity model changed from a salted
           hash to a plain name. A hash cannot be turned back into a name, so the old sample rows are
           dropped: keeping them under a placeholder name would make them impossible to attribute or
@@ -128,6 +236,11 @@ class SampleStore:
                     "ALTER TABLE recording_sessions ADD COLUMN players TEXT NOT NULL DEFAULT ''"
                 )
 
+            if "feature_version" not in session_columns:
+                self._connection.execute(
+                    "ALTER TABLE recording_sessions ADD COLUMN feature_version INTEGER NOT NULL DEFAULT 1"
+                )
+
             if "player_hash" in sample_columns and "player_name" not in sample_columns:
                 # The rows are dropped before the rename, not after: an old row's hash cannot be turned
                 # into a name, and a sample nobody can attribute is one nobody can delete on request.
@@ -152,6 +265,8 @@ class SampleStore:
         label: str,
         samples: list[dict],
         now: datetime | None = None,
+        *,
+        feature_version: int = 1,
     ) -> tuple[int, int]:
         """Store one uploaded batch. Returns ``(accepted, rejected)``.
 
@@ -163,6 +278,16 @@ class SampleStore:
         rejected = 0
 
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            session = self._connection.execute(
+                "SELECT server_id, label, feature_version, players FROM recording_sessions"
+                " WHERE tenant_id = ? AND session_id = ?",
+                (tenant_id, session_id),
+            ).fetchone()
+            if session is not None and session[:3] != (server_id, label, feature_version):
+                raise RecordingConflict("recording session metadata already fixed")
+
+            names = set(_split_names(session[3])) if session is not None else set()
             for sample in samples:
                 cursor = self._connection.execute(
                     "INSERT OR IGNORE INTO samples"
@@ -179,15 +304,9 @@ class SampleStore:
                 )
                 if cursor.rowcount:
                     accepted += 1
+                    names.add(str(sample["player_name"]))
                 else:
                     rejected += 1
-
-            # The names are recorded on the session row, not read back from the samples: undoing a batch
-            # deletes its samples, and the history still has to say who was in it. A re-upload of the same
-            # session id is the same batch continued, so its names join the record rather than replace it.
-            names = sorted({str(sample["player_name"]) for sample in samples})
-            previous = self._session_names(tenant_id, session_id)
-            merged = sorted(set(previous) | set(names))
 
             # ON CONFLICT rather than INSERT OR REPLACE: REPLACE deletes and re-inserts the row, which
             # would silently clear undone_at and make an undone upload look live again.
@@ -197,27 +316,19 @@ class SampleStore:
             # an upload that only contributed duplicates changes nothing and keeps the marker.
             self._connection.execute(
                 "INSERT INTO recording_sessions"
-                " (tenant_id, session_id, server_id, label, created_at, accepted, rejected, players)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                " (tenant_id, session_id, server_id, label, created_at, accepted, rejected, players,"
+                " feature_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(tenant_id, session_id) DO UPDATE SET"
-                " server_id = excluded.server_id,"
-                " label = excluded.label,"
                 " accepted = recording_sessions.accepted + excluded.accepted,"
                 " rejected = recording_sessions.rejected + excluded.rejected,"
                 " players = excluded.players,"
                 " undone_at = CASE WHEN excluded.accepted > 0 THEN NULL"
                 " ELSE recording_sessions.undone_at END",
-                (tenant_id, session_id, server_id, label, stamp, accepted, rejected, _join_names(merged)),
+                (tenant_id, session_id, server_id, label, stamp, accepted, rejected,
+                 _join_names(list(names)), feature_version),
             )
 
         return accepted, rejected
-
-    def _session_names(self, tenant_id: str, session_id: str) -> list[str]:
-        row = self._connection.execute(
-            "SELECT players FROM recording_sessions WHERE tenant_id = ? AND session_id = ?",
-            (tenant_id, session_id),
-        ).fetchone()
-        return _split_names(row[0]) if row is not None else []
 
     def sample_count(self, tenant_id: str | None = None) -> int:
         with self._lock:
@@ -265,6 +376,27 @@ class SampleStore:
                 (tenant_id, session_id),
             ).fetchall()
         return [(str(row[0]), str(row[1]), json.loads(row[2])) for row in rows]
+
+    def labelled_rows(self, tenant_id: str, feature_version: int) -> list[tuple]:
+        """Read the training rows and their recording metadata in one SQLite snapshot."""
+        with self._lock:
+            return read_labelled_rows(self._connection, tenant_id, feature_version)
+
+    def labelled_counts(self, tenant_id: str, feature_version: int) -> dict[str, int]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT r.label, COUNT(*)" + _LABELLED_SAMPLES + " GROUP BY r.label",
+                (tenant_id, feature_version),
+            ).fetchall()
+        return dict(rows)
+
+    def feature_versions(self, tenant_id: str) -> list[int]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT DISTINCT feature_version FROM recording_sessions WHERE tenant_id = ? ORDER BY feature_version",
+                (tenant_id,),
+            ).fetchall()
+        return [row[0] for row in rows] or [1]
 
     def delete_player(self, tenant_id: str, player_name: str) -> int:
         """Delete every sample belonging to one player. Returns how many rows went."""

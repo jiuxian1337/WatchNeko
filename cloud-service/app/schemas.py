@@ -7,11 +7,18 @@ shape, so a plugin that renames a field gets a 422 instead of being silently ign
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 CONTRACT_VERSION = 1
 FEATURE_DIMENSIONS = 22
+V2_FEATURE_DIMENSIONS = 34
+V2_FEATURE_SCHEMA = "rotation-kinematics-v2"
+
+
+def feature_dimensions(version: int) -> int:
+    return {1: FEATURE_DIMENSIONS, 2: V2_FEATURE_DIMENSIONS}[version]
 
 
 class VerdictLabel(str, Enum):
@@ -39,7 +46,7 @@ class Sample(BaseModel):
     #: sending an unbounded string that would then become a primary key and a console table cell.
     sample_id: str = Field(min_length=1, max_length=200)
     player_name: str = Field(min_length=1, max_length=64)
-    features: list[float] = Field(min_length=FEATURE_DIMENSIONS, max_length=FEATURE_DIMENSIONS)
+    features: list[FiniteFloat] = Field(min_length=FEATURE_DIMENSIONS, max_length=FEATURE_DIMENSIONS)
 
 
 class InferenceRequest(BaseModel):
@@ -64,7 +71,7 @@ class InferenceResponse(BaseModel):
 class Thresholds(BaseModel):
     """Classification thresholds: score to conclusion. Published with the model they were tuned for."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     cheat_like: float
     legit_like: float
@@ -97,3 +104,28 @@ class SampleUploadResponse(BaseModel):
 class ErrorResponse(BaseModel):
     contract_version: int
     error: str
+
+
+class SampleV2(Sample):
+    features: list[FiniteFloat] = Field(min_length=V2_FEATURE_DIMENSIONS, max_length=V2_FEATURE_DIMENSIONS)
+
+
+class InferenceRequestV2(InferenceRequest):
+    contract_version: Literal[2]
+    feature_schema: Literal["rotation-kinematics-v2"]
+    samples: list[SampleV2]
+
+
+class SampleUploadRequestV2(SampleUploadRequest):
+    contract_version: Literal[2]
+    feature_schema: Literal["rotation-kinematics-v2"]
+    samples: list[SampleV2]
+
+
+class InferenceResponseV2(InferenceResponse):
+    deployment_generation: int
+
+
+class ModelMetadataV2(ModelMetadata):
+    feature_schema: Literal["rotation-kinematics-v2"] = V2_FEATURE_SCHEMA
+    deployment_generation: int

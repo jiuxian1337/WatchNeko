@@ -1,58 +1,44 @@
-"""The endpoints of the plugin's contract, as a FastAPI application.
-
-Inference and the contract shapes arrived in #11; storage, authentication and retention are #13's. Nothing
-here changes what the shared corpus in ``contract/fixtures`` pins.
-
-The registry, scorer, tenant list and store are all constructor arguments rather than globals, so every
-policy this service enforces can be exercised from a test without patching module state.
-"""
+"""Plugin inference, sample upload and model metadata for both wire versions."""
 
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic_core import to_json
 
 from app.auth import Tenant, TenantRegistry
-from app.model import ModelRegistry, Scorer, StubScorer, classify
+from app.deployments import Deployments
 from app.metrics import Metrics
-from app.quota import QuotaDenial, QuotaLimiter
+from app.model import ModelRegistry, Scorer, classify, score_batch
+from app.quota import QuotaLimiter
 from app.schemas import (
     CONTRACT_VERSION,
     ErrorResponse,
     InferenceRequest,
+    InferenceRequestV2,
     InferenceResponse,
+    InferenceResponseV2,
     ModelMetadata,
+    ModelMetadataV2,
     SampleUploadRequest,
+    SampleUploadRequestV2,
     SampleUploadResponse,
-    Verdict,
 )
-from app.store import SampleStore
+from app.store import RecordingConflict, SampleStore
 
 
-def _quota_exceeded(denial: QuotaDenial) -> JSONResponse:
+def _error(code: int, name: str, version: int, *, headers: dict[str, str] | None = None) -> JSONResponse:
     return JSONResponse(
-        status_code=429,
-        content=ErrorResponse(
-            contract_version=CONTRACT_VERSION, error="quota_exceeded"
-        ).model_dump(),
-        headers={
-            "Retry-After": str(denial.retry_after_seconds),
-            "X-WatchNeko-Batch-Limit": str(denial.next_batch_limit),
-        },
-    )
-
-
-def _no_model() -> JSONResponse:
-    return JSONResponse(
-        status_code=404,
-        content=ErrorResponse(contract_version=CONTRACT_VERSION, error="no_model").model_dump(),
+        status_code=code,
+        content=ErrorResponse(contract_version=version, error=name).model_dump(),
+        headers=headers,
     )
 
 
 def create_app(
-    registry: ModelRegistry | None = None,
+    registry: ModelRegistry | Deployments | None = None,
     scorer: Scorer | None = None,
     tenants: list[Tenant] | None = None,
     store: SampleStore | None = None,
@@ -63,20 +49,13 @@ def create_app(
     console_router=None,
     assets_directory: str | None = None,
 ) -> FastAPI:
-    """Build the application.
-
-    ``tenants`` being ``None`` means authentication is not configured, and every caller is treated as one
-    local tenant. That is the development posture only: a deployment that accepts uploads from other people
-    must configure tenants, because otherwise anyone who can reach the port can write into the dataset.
-    """
     active_registry = registry if registry is not None else ModelRegistry.with_default_model()
-    if scorer is not None and active_registry.current() is not None:
-        # An explicitly supplied scorer becomes the registry's scorer, so there is exactly one place that
-        # decides what answers.
-        active_registry.set(active_registry.current(), scorer)
+    if scorer is not None and isinstance(active_registry, ModelRegistry):
+        model = active_registry.current()
+        if model is not None:
+            active_registry.set(model, scorer)
     tenant_registry = TenantRegistry(tenants) if tenants is not None else None
     sample_store = store if store is not None else SampleStore()
-    active_quota = quota
     active_metrics = metrics if metrics is not None else Metrics()
 
     app = FastAPI(title="WatchNeko cloud", version=str(CONTRACT_VERSION))
@@ -86,11 +65,6 @@ def create_app(
         authorization: str | None = Header(default=None),
         x_server_id: str | None = Header(default=None),
     ) -> str:
-        """Resolve the calling tenant.
-
-        A persisted tenant store wins over the in-memory list, because the store is what the console edits:
-        rotating a key there must take effect on the next request, not at the next restart.
-        """
         if tenant_store is not None:
             scheme, _, token = (authorization or "").partition(" ")
             if scheme.lower() != "bearer" or not token or not x_server_id:
@@ -106,148 +80,140 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        """Record the failure, then answer in the contract's error shape.
+        version = 2 if request.url.path.startswith("/v2/") else 1
+        if request.url.path in ("/v1/inference", "/v2/inference"):
+            active_metrics.record_error()
+        else:
+            active_metrics.record_other_error()
+        return _error(500, "internal_error", version)
 
-        Without this the error rate can only ever count retrain failures, which would leave the rollback
-        decision blind to the failure mode it most needs to see: requests that stop being answerable.
-        """
-        active_metrics.record_error()
-        return JSONResponse(
-            status_code=500,
-            content=ErrorResponse(
-                contract_version=CONTRACT_VERSION, error="internal_error"
-            ).model_dump(),
-        )
-
+    @app.exception_handler(RecordingConflict)
     @app.exception_handler(RequestValidationError)
-    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # The contract says every non-2xx body carries the error envelope. FastAPI's default 422 body does
-        # not, so it is translated here rather than documented as an exception to the rule.
-        return JSONResponse(
-            status_code=422,
-            content=ErrorResponse(
-                contract_version=CONTRACT_VERSION, error="invalid_request"
-            ).model_dump(),
-        )
+    async def invalid_request(request: Request, exc: Exception) -> JSONResponse:
+        version = 2 if request.url.path.startswith("/v2/") else 1
+        return _error(422, "invalid_request", version)
 
-    @app.get(
-        "/v1/model",
-        response_model=ModelMetadata,
-        responses={404: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
-    )
-    def model_metadata(tenant_id: str = Depends(authenticate)):
-        model = active_registry.current()
-        if model is None:
-            return _no_model()
-        return ModelMetadata(
-            contract_version=CONTRACT_VERSION,
-            model_id=model.model_id,
-            dataset_id=model.dataset_id,
-            feature_dimensions=model.feature_dimensions,
-            thresholds=model.thresholds,
+    def metadata(tenant_id: str, version: int, shadow: bool):
+        snapshot = active_registry.snapshot(tenant_id, version, shadow)
+        if snapshot is None:
+            return _error(404, "no_model", version)
+        model = snapshot.model
+        fields = dict(
+            contract_version=version, model_id=model.model_id, dataset_id=model.dataset_id,
+            feature_dimensions=model.feature_dimensions, thresholds=model.thresholds,
         )
+        if version == 2:
+            return ModelMetadataV2(**fields, deployment_generation=snapshot.generation)
+        return ModelMetadata(**fields)
 
-    @app.post(
-        "/v1/inference",
-        response_model=InferenceResponse,
-        responses={404: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
-    )
-    def infer(payload: InferenceRequest, tenant_id: str = Depends(authenticate)):
+    @app.get("/v1/model", response_model=ModelMetadata)
+    def model_v1(shadow: bool = False, tenant_id: str = Depends(authenticate)):
+        return metadata(tenant_id, 1, shadow)
+
+    @app.get("/v2/model", response_model=ModelMetadataV2)
+    def model_v2(shadow: bool = False, tenant_id: str = Depends(authenticate)):
+        return metadata(tenant_id, 2, shadow)
+
+    def infer(payload: InferenceRequest, tenant_id: str, version: int, shadow: bool):
         active_metrics.record_request()
-
-        denial = active_quota.consume(tenant_id, len(payload.samples)) if active_quota is not None else None
+        snapshot = active_registry.snapshot(tenant_id, version, shadow)
+        if snapshot is None:
+            active_metrics.record_status("no_model")
+            return _error(404, "no_model", version)
+        denial = quota.consume(tenant_id, len(payload.samples)) if quota is not None else None
         if denial is not None:
-            return _quota_exceeded(denial)
+            active_metrics.record_status("quota_exceeded")
+            return _error(429, "quota_exceeded", version, headers={
+                "Retry-After": str(denial.retry_after_seconds),
+                "X-WatchNeko-Batch-Limit": str(denial.next_batch_limit),
+            })
 
-        model = active_registry.current()
-        if model is None:
-            # The plugin never gets here: a cold start disables the check before it sends anything.
-            return _no_model()
-
-        # The scorer comes from the registry, not from a fixed field: publication and rollback both move it,
-        # so what answers is always the model the metrics name.
-        scorer = active_registry.scorer()
-
-        verdicts = []
-        for sample in payload.samples:
-            score = scorer.score(sample.features)
-            verdicts.append(
-                Verdict(
-                    sample_id=sample.sample_id,
-                    score=score,
-                    verdict=classify(score, model.thresholds),
-                )
-            )
+        model = snapshot.model
+        try:
+            scores = score_batch(snapshot.scorer, [sample.features for sample in payload.samples])
+            if not all(0 <= score <= 1 for score in scores):
+                raise ValueError("model produced an invalid score")
+            labels = []
+            verdicts = []
+            for sample, score in zip(payload.samples, scores, strict=True):
+                label = classify(score, model.thresholds).value
+                labels.append(label)
+                verdicts.append({"sample_id": sample.sample_id, "score": float(score), "verdict": label})
+        except Exception:
+            active_metrics.record_deployment(tenant_id, version, snapshot.generation, shadow, failure=True)
+            raise
 
         active_metrics.record_samples(tenant_id, len(payload.samples))
-        active_metrics.record_verdicts([verdict.verdict.value for verdict in verdicts])
+        if not shadow:
+            active_metrics.record_verdicts(labels)
+        active_metrics.record_deployment(tenant_id, version, snapshot.generation, shadow, labels=labels)
+        if version == 2:
+            return Response(
+                content=to_json({"contract_version": version, "model_id": model.model_id, "verdicts": verdicts,
+                                 "deployment_generation": snapshot.generation}),
+                media_type="application/json",
+            )
+        return InferenceResponse(contract_version=version, model_id=model.model_id, verdicts=verdicts)
 
-        return InferenceResponse(
-            contract_version=CONTRACT_VERSION,
-            model_id=model.model_id,
-            verdicts=verdicts,
-        )
+    @app.post("/v1/inference", response_model=InferenceResponse)
+    def infer_v1(payload: InferenceRequest, shadow: bool = False, tenant_id: str = Depends(authenticate)):
+        return infer(payload, tenant_id, 1, shadow)
+
+    @app.post("/v2/inference", response_model=InferenceResponseV2)
+    def infer_v2(payload: InferenceRequestV2, shadow: bool = False, tenant_id: str = Depends(authenticate)):
+        return infer(payload, tenant_id, 2, shadow)
 
     @app.get("/metrics", response_class=PlainTextResponse, include_in_schema=False)
     def prometheus_metrics() -> PlainTextResponse:
-        """Prometheus scrape target.
+        active_models = None
+        if isinstance(active_registry, Deployments):
+            active_models = [
+                {"tenant": tenant, "feature_version": str(version), "generation": str(snapshot.generation),
+                 "model_id": snapshot.model.model_id, "dataset_id": snapshot.model.dataset_id}
+                for (tenant, version), snapshot in sorted(active_registry.active().items())
+            ]
+        return PlainTextResponse(active_metrics.render(active_models))
 
-        Unauthenticated on purpose: it is scraped by the operator's own monitoring, carries no player data,
-        and putting the tenant key in front of it would only mean duplicating the key into a second place.
-        """
-        return PlainTextResponse(active_metrics.render())
-
-    @app.post(
-        "/v1/samples",
-        response_model=SampleUploadResponse,
-        responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
-    )
-    def upload_samples(
-        payload: SampleUploadRequest,
-        tenant_id: str = Depends(authenticate),
-        x_server_id: str | None = Header(default=None),
-    ) -> SampleUploadResponse:
+    def upload(payload: SampleUploadRequest, tenant_id: str, server_id: str | None, version: int):
         accepted, rejected = sample_store.record(
             tenant_id=tenant_id,
-            server_id=x_server_id or "local",
+            server_id=server_id or "local",
             session_id=payload.recording_session_id,
             label=payload.label.value,
             samples=[sample.model_dump() for sample in payload.samples],
+            feature_version=version,
+        )
+        return SampleUploadResponse(
+            contract_version=version, recording_session_id=payload.recording_session_id,
+            accepted=accepted, rejected=rejected,
         )
 
-        return SampleUploadResponse(
-            contract_version=CONTRACT_VERSION,
-            recording_session_id=payload.recording_session_id,
-            accepted=accepted,
-            rejected=rejected,
-        )
+    @app.post("/v1/samples", response_model=SampleUploadResponse)
+    def upload_v1(
+        payload: SampleUploadRequest, tenant_id: str = Depends(authenticate),
+        x_server_id: str | None = Header(default=None),
+    ):
+        return upload(payload, tenant_id, x_server_id, 1)
+
+    @app.post("/v2/samples", response_model=SampleUploadResponse)
+    def upload_v2(
+        payload: SampleUploadRequestV2, tenant_id: str = Depends(authenticate),
+        x_server_id: str | None = Header(default=None),
+    ):
+        return upload(payload, tenant_id, x_server_id, 2)
 
     @app.delete("/v1/samples/{player_name}")
-    def delete_player_samples(
-        player_name: str,
-        tenant_id: str = Depends(authenticate),
-    ) -> dict:
-        """Delete every sample belonging to one player, within the caller's own tenant.
-
-        Scoped to the authenticated tenant on purpose: a server owner fulfilling a player's deletion
-        request should not be able to reach into anyone else's data.
-        """
-        removed = sample_store.delete_player(tenant_id=tenant_id, player_name=player_name)
+    def delete_player_samples(player_name: str, tenant_id: str = Depends(authenticate)) -> dict:
         return {
             "contract_version": CONTRACT_VERSION,
             "player_name": player_name,
-            "deleted": removed,
+            "deleted": sample_store.delete_player(tenant_id, player_name),
         }
 
     if admin_router is not None:
         app.include_router(admin_router)
-
     if assets_directory is not None:
-        # Assets live under their own prefix so the page routes can own /admin/{page} without a mount
-        # swallowing them. Registered before the console router for the same reason.
         app.mount("/admin/assets", StaticFiles(directory=assets_directory), name="admin-assets")
-
     if console_router is not None:
         app.include_router(console_router)
-
     return app

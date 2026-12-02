@@ -39,6 +39,20 @@ class StubScorer:
         return 0.0
 
 
+def score_batch(scorer: Scorer, rows: Sequence[Sequence[float]]) -> list[float]:
+    if not rows:
+        return []
+    batch = getattr(scorer, "score_batch", None)
+    return batch(rows) if batch is not None else [scorer.score(row) for row in rows]
+
+
+@dataclass(frozen=True)
+class ModelSnapshot:
+    model: Model
+    scorer: Scorer
+    generation: int = 0
+
+
 DEFAULT_MODEL = Model(
     model_id="m-0001",
     dataset_id="ds-0001",
@@ -54,8 +68,7 @@ class ModelRegistry:
     """
 
     def __init__(self, model: Model | None = None, scorer: Scorer | None = None) -> None:
-        self._model = model
-        self._scorer = scorer
+        self._snapshot = ModelSnapshot(model, scorer or StubScorer()) if model is not None else None
 
     @classmethod
     def with_default_model(cls) -> "ModelRegistry":
@@ -67,18 +80,23 @@ class ModelRegistry:
         return cls(None)
 
     def current(self) -> Model | None:
-        return self._model
+        snapshot = self._snapshot
+        return snapshot.model if snapshot is not None else None
 
     def scorer(self) -> Scorer:
-        return self._scorer if self._scorer is not None else StubScorer()
+        snapshot = self._snapshot
+        return snapshot.scorer if snapshot is not None else StubScorer()
+
+    def snapshot(
+        self, tenant_id: str, feature_version: int = 1, shadow: bool = False,
+    ) -> ModelSnapshot | None:
+        return self._snapshot if feature_version == 1 and not shadow else None
 
     def set(self, model: Model, scorer: Scorer) -> None:
-        self._model = model
-        self._scorer = scorer
+        self._snapshot = ModelSnapshot(model, scorer)
 
     def clear(self) -> None:
-        self._model = None
-        self._scorer = None
+        self._snapshot = None
 
 
 def classify(score: float, thresholds: Thresholds) -> VerdictLabel:

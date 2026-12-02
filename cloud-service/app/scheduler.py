@@ -1,8 +1,7 @@
 """The thing that makes the cycle periodic, and that keeps serving in step with publication.
 
-A plain daemon thread rather than an async task: the work is CPU-bound training, and putting it on the event
-loop would stall inference for the duration of a fit. Running it off-loop means a retrain costs latency
-nowhere.
+The timer uses a daemon thread. File-backed services send dataset preparation and model fitting to a
+separate process, keeping their Python work outside the inference interpreter.
 
 Two behaviours are deliberately small but load-bearing:
 
@@ -78,6 +77,9 @@ class PeriodicOps:
         """One tick, with its failures contained."""
         try:
             outcome = self._cycle.run_once(self._current_tenants())
+            for candidate in outcome.staged:
+                logger.info("staged model %s for tenant %s protocol %s",
+                            candidate["model_id"], candidate["tenant_id"], candidate["feature_version"])
             if outcome.published is not None:
                 logger.info("published model %s from dataset %s",
                             outcome.published.model_id, outcome.published.dataset_id)
@@ -85,7 +87,10 @@ class PeriodicOps:
                 logger.warning("rolled back model %s: %s",
                                outcome.rolled_back, outcome.rollback_reason)
         except Exception:
-            self._metrics.record_error()
+            if getattr(self._cycle, "deployments", None) is None:
+                self._metrics.record_error()
+            else:
+                self._metrics.record_training_error()
             logger.exception("retrain cycle failed; will retry next tick")
 
     def _current_tenants(self) -> list[str]:
@@ -99,15 +104,11 @@ class PeriodicOps:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join()
 
     def _loop(self) -> None:
-        # Retrain immediately on start, then on the interval.
-        #
-        # Models are deliberately not persisted: the published history lives in this process only, so a
-        # restart begins with no model at all. Waiting a full interval first would leave the service
-        # answering 404 no_model - and every plugin that talks to it running detection-disabled - for up
-        # to an hour after every restart. The samples are in SQLite, so the work to recover is one cycle,
-        # and there is no reason to delay it.
+        # Check retention and stage changed datasets on startup and each subsequent interval.
         self.run_once()
         while not self._stop.wait(self._interval):
             self.run_once()

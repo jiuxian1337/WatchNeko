@@ -18,16 +18,17 @@ from app.admin_api import create_admin_router
 from app.admin_auth import AdminAuth
 from app.config import Settings
 from app.console import create_console_router, template_directory
+from app.deployments import Deployments
 from app.main import create_app
 from app.metrics import Metrics
-from app.model import ModelRegistry
 from app.ops import OpsCycle
 from app.publish import ModelPublisher
 from app.quota import QuotaLimiter
-from app.scheduler import PeriodicOps, apply_to_registry
+from app.scheduler import PeriodicOps
 from app.store import SampleStore
 from app.tenants import TenantStore
-from app.train import available_trainers
+from app.train import MotionTrainer, available_trainers
+from app.training_worker import TrainingWorker
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,22 @@ logger = logging.getLogger(__name__)
 @dataclass
 class Service:
     app: FastAPI
-    registry: ModelRegistry
+    registry: Deployments
     metrics: Metrics
     store: SampleStore
     tenants: TenantStore
-    ops: PeriodicOps
+    ops: PeriodicOps | None
     admin: AdminAuth | None
+    training_worker: TrainingWorker | None = None
+
+    def close(self) -> None:
+        if self.ops is not None:
+            self.ops.stop()
+        if self.training_worker is not None:
+            self.training_worker.close()
+        self.registry.close()
+        self.store.close()
+        self.tenants.close()
 
 
 def build_service(settings: Settings, trainer_name: str | None = None) -> Service:
@@ -49,10 +60,11 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
     The tenant list being empty is not an error here — it is the development posture, and `create_app`
     documents what that means. A deployment serving other people configures it.
     """
-    store = SampleStore(path=settings.database_path, retention_days=settings.retention_days)
+    file_backed = settings.database_path not in ("", ":memory:")
+    store = SampleStore(path=settings.database_path, retention_days=settings.retention_days, wal=file_backed)
     tenants = TenantStore(path=settings.database_path)
     metrics = Metrics()
-    registry = ModelRegistry()
+    registry = Deployments(settings.database_path)
 
     trainers = available_trainers()
     requested = trainer_name or settings.trainer
@@ -61,12 +73,15 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
         logger.warning("trainer %r unavailable; falling back to logistic", requested)
         requested = "logistic"
 
+    training_worker = TrainingWorker(settings.database_path) if file_backed else None
     cycle = OpsCycle(
         store=store,
         publisher=ModelPublisher(),
         trainer=trainers[requested],
         metrics=metrics,
-        on_model_changed=apply_to_registry(registry),
+        deployments=registry,
+        v2_trainer=MotionTrainer(boosting=requested == "lightgbm"),
+        training_worker=training_worker,
     )
 
     # The quota ceiling comes from the tenant's own row, so the console can change one tenant's limit
@@ -121,7 +136,7 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
         tenants=lambda: [record.tenant_id for record in tenants.list() if not record.is_revoked],
         interval_seconds=settings.retrain_interval_seconds,
         metrics=metrics,
-    )
+    ) if settings.auto_retrain else None
 
     return Service(
         app=app,
@@ -131,6 +146,7 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
         tenants=tenants,
         ops=ops,
         admin=admin_auth,
+        training_worker=training_worker,
     )
 
 

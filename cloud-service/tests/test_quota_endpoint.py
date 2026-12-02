@@ -98,21 +98,36 @@ def post_samples(service, key: str, count: int):
     )
 
 
+def activate_model(service):
+    from app.dataset import LabelledSample, make_dataset
+    from app.train import LogisticTrainer, train_model
+
+    dataset = make_dataset([
+        LabelledSample("safe", "Steve", (-0.5,) * 22, "legit"),
+        LabelledSample("unsafe", "Steve", (0.5,) * 22, "cheat"),
+    ])
+    model = train_model(dataset, LogisticTrainer())
+    service.registry.stage("t1", 1, model)
+    service.registry.promote("t1", 1, model.model_id, "test release")
+
+
 def test_a_tenant_with_an_unlimited_quota_is_never_refused() -> None:
     service = service_with_quota(10)
     _, key = service.tenants.create("t1", servers=["s1"], quota_per_minute=0)
+    activate_model(service)
 
     response = post_samples(service, key, 500)
 
-    # 404 is the cold start: the request was accepted and reached the model lookup.
-    assert response.status_code != 429
+    assert response.status_code == 200
 
 
 def test_a_tenant_with_a_finite_quota_is_refused_past_it() -> None:
     service = service_with_quota(6000)
     _, key = service.tenants.create("t1", servers=["s1"], quota_per_minute=5)
+    assert post_samples(service, key, 5).status_code == 404
+    activate_model(service)
 
-    assert post_samples(service, key, 5).status_code != 429
+    assert post_samples(service, key, 5).status_code == 200
     assert post_samples(service, key, 1).status_code == 429
 
 
