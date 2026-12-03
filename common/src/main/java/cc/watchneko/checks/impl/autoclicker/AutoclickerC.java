@@ -15,7 +15,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "AutoclickerC", description = "Repeated combat click interval differences",
-        experimental = true, requiresExperimentalChecks = false, requiresExactPunishmentMatch = true, setback = -1)
+        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
 public final class AutoclickerC extends Check implements PacketCheck {
     private static final long COMBAT_GAP = TimeUnit.MILLISECONDS.toNanos(1_500);
     private final Cadence cadence = new Cadence();

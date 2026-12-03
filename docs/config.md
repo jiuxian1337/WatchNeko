@@ -951,7 +951,7 @@ experimental-checks: false
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
 
-`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 分别通过各自的 `enabled` 设置控制，默认开启。
+`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 除各自的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
 
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 
@@ -961,7 +961,7 @@ experimental-checks: false
 
 ### `ChestStealer`、`ScaffoldF` 和 `AimX`
 
-三个检查的 `enabled` 默认开启。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性取物搭桥和转向检查)
+三个检查都需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性取物搭桥和转向检查)
 
 | 检查 | 判定依据 |
 |---|---|
@@ -971,7 +971,7 @@ experimental-checks: false
 
 ### `AimY` 和 `AimZ`
 
-这两项默认启用，适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
+这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。需要把 `experimental-checks` 设为 `true`，并分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
 
 | 检查 | 判定依据 |
 |---|---|
@@ -984,7 +984,7 @@ experimental-checks: false
 
 ### 连点和旧版输入时序
 
-这些检查的 `enabled` 默认开启。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包的 `InputTiming` 组只记录和告警。 [处罚配置](punishments.md#输入时序检查)
+这些检查需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包的 `InputTiming` 组只记录和告警。 [处罚配置](punishments.md#输入时序检查)
 
 | 检查 | 判定依据 |
 |---|---|

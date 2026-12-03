@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.function.ToDoubleFunction;
 
 @CheckData(name = "NoSlowC", description = "Fits different item slowdown states during one use",
-        experimental = true, requiresExperimentalChecks = false, setback = -1)
+        experimental = true, setback = -1)
 public final class NoSlowC extends Check implements PostPredictionCheck {
     private volatile Settings settings;
 

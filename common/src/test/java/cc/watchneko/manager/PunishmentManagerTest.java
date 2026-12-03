@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class PunishmentManagerTest {
 
@@ -38,7 +37,6 @@ class PunishmentManagerTest {
             assertEquals(false, config.get("experimental-checks"), language);
             for (var entry : expectedGroups.entrySet()) {
                 CheckData data = entry.getKey().getAnnotation(CheckData.class);
-                assertFalse(data.requiresExperimentalChecks(), data.name());
                 assertEquals(true, ((Map<?, ?>) config.get(data.name())).get("enabled"), data.name());
                 var check = new NamedCheck(data.name(), data.alternativeName());
                 assertEquals(List.of(entry.getValue()), matchingGroups(check, groups), data.name());

@@ -10,7 +10,6 @@ import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
-import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetbrains.annotations.NotNull;
@@ -37,8 +36,6 @@ public class Check extends GrimProcessor implements AbstractCheck {
     private String description;
 
     private boolean experimental;
-    @Getter(AccessLevel.NONE)
-    private final boolean requiresExperimentalChecks;
     private @Setter boolean isEnabled;
 
     private volatile boolean exemptPermission;
@@ -50,7 +47,6 @@ public class Check extends GrimProcessor implements AbstractCheck {
         this.player = Objects.requireNonNull(player);
 
         final CheckData checkData = this.getClass().getAnnotation(CheckData.class);
-        requiresExperimentalChecks = checkData != null && checkData.experimental() && checkData.requiresExperimentalChecks();
         if (checkData != null) {
             this.checkName = checkData.name();
             this.configName = checkData.configName();
@@ -96,7 +92,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
 
     protected final boolean isDetectionEnabled() {
         return isEnabled && !player.disableGrim && !exemptPermission
-                && (!requiresExperimentalChecks || player.isExperimentalChecks());
+                && (!experimental || player.isExperimentalChecks());
     }
 
     public final void updatePermissions() {
@@ -130,7 +126,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
     }
 
     public final boolean flag(String verbose) {
-        if (player.disableGrim || (requiresExperimentalChecks && !player.isExperimentalChecks()) || exemptPermission)
+        if (player.disableGrim || (experimental && !player.isExperimentalChecks()) || exemptPermission)
             return false; // Avoid calling event if disabled
 
         FlagEvent event = new FlagEvent(player, this, verbose);
@@ -146,7 +142,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
 
     public final boolean canSetback() {
 
-        if (player.disableGrim || (requiresExperimentalChecks && !player.isExperimentalChecks()) || exemptPermission)
+        if (player.disableGrim || (experimental && !player.isExperimentalChecks()) || exemptPermission)
             return false; // Avoid calling event if disabled
 
         return player.punishmentManager.handleViolation(this);

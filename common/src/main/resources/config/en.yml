@@ -149,7 +149,7 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# Experimental score for rapid chains of confirmed bridging placements.
+# Experimental score for rapid chains of confirmed bridging placements. Requires experimental-checks.
 ScaffoldF:
     enabled: true
 
@@ -169,7 +169,7 @@ NoSlowA:
     # Decay's when the player uses an item AND is slowed by it
     decay: 0.25
 
-# Compares movement with and without item slowdown.
+# Compares movement with and without item slowdown. Requires experimental-checks.
 NoSlowC:
     enabled: true
     # Both distances use blocks after prediction uncertainty.
@@ -406,7 +406,7 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# Compares ordered attack intervals against valid targets.
+# Compares ordered attack intervals against valid targets. Requires experimental-checks.
 AutoclickerB:
     enabled: true
     window-size: 24
@@ -418,7 +418,7 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
-# These input timing checks are enabled individually below.
+# These input timing checks require experimental-checks and are enabled individually below.
 AutoclickerC:
     # Combat click interval differences and repeated upper edges.
     enabled: true
@@ -454,7 +454,7 @@ AutoTotem:
     max-replenish-ms: 1500
     max-deviation-ms: 15
 
-# Experimental check for repeated rapid storage transfers followed by quick closes.
+# Experimental check for repeated rapid storage transfers followed by quick closes. Requires experimental-checks.
 ChestStealer:
     enabled: true
 
@@ -475,11 +475,11 @@ AimS:
     ratio-threshold: 1000.0
     window-size: 5
 
-# Experimental correlation between observed turns and the compensated target direction.
+# Experimental correlation between observed turns and the compensated target direction. Requires experimental-checks.
 AimX:
     enabled: true
 
-# Experimental aim checks for native Java 1.8 PvP.
+# Experimental aim checks for native Java 1.8 PvP. Requires experimental-checks.
 AimY:
     enabled: true
     debug-log: false

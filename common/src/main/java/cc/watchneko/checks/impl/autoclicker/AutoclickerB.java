@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat attack intervals",
-        experimental = true, requiresExperimentalChecks = false, setback = -1)
+        experimental = true, setback = -1)
 public final class AutoclickerB extends Check implements PacketCheck {
     private static final long TELEPORT_GRACE_MS = 500;
     private static final long MIN_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(2);

@@ -155,7 +155,7 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# 实验性检查，按服务端确认的连续搭桥放置评分。
+# 实验性检查，按服务端确认的连续搭桥放置评分。需要开启 experimental-checks。
 ScaffoldF:
     enabled: true
 
@@ -174,7 +174,7 @@ NoSlowA:
     # 当玩家使用一个物品并被它减慢时衰减多少VL
     decay: 0.25
 
-# 对比使用物品时减速与未减速的移动。
+# 对比使用物品时减速与未减速的移动。需要开启 experimental-checks。
 NoSlowC:
     enabled: true
     # 两个阈值均为扣除预测不确定性后以方块计的距离。
@@ -411,7 +411,7 @@ AutoclickerA:
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
 
-# 比较对有效目标的攻击间隔顺序。
+# 比较对有效目标的攻击间隔顺序。需要开启 experimental-checks。
 AutoclickerB:
     enabled: true
     window-size: 24
@@ -423,7 +423,7 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
-# 以下输入时序检测由各自的 enabled 开关控制。
+# 以下输入时序检测需要开启 experimental-checks，再由各自的 enabled 开关控制。
 AutoclickerC:
     # 战斗点击的相邻间隔差分与反复出现的间隔上界。
     enabled: true
@@ -459,7 +459,7 @@ AutoTotem:
     max-replenish-ms: 1500
     max-deviation-ms: 15
 
-# 实验性检查，检测反复快速取物并随即关闭容器。
+# 实验性检查，检测反复快速取物并随即关闭容器。需要开启 experimental-checks。
 ChestStealer:
     enabled: true
 
@@ -480,11 +480,11 @@ AimS:
     ratio-threshold: 1000.0
     window-size: 5
 
-# 实验性检查，分析实际转向与补偿后目标所需转向的相关性。
+# 实验性检查，分析实际转向与补偿后目标所需转向的相关性。需要开启 experimental-checks。
 AimX:
     enabled: true
 
-# 针对原生 Java 1.8 PvP 的实验性瞄准检查。
+# 针对原生 Java 1.8 PvP 的实验性瞄准检查。需要开启 experimental-checks。
 AimY:
     enabled: true
     debug-log: false

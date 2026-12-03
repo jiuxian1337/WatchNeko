@@ -10,12 +10,11 @@ import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
-import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.util.Vector3i;
 
 @CheckData(name = "LegacyFastBreak", description = "Repeated same-tick completion of non-instant legacy block breaks",
-        experimental = true, requiresExperimentalChecks = false, requiresExactPunishmentMatch = true, setback = -1)
+        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
 public final class LegacyFastBreak extends Check implements PacketCheck {
     private final DigTiming timing = new DigTiming();
     private volatile Settings settings;

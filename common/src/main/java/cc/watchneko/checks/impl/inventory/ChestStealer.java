@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "ChestStealer", description = "Repeated rapid container transfers and closes",
-        experimental = true, requiresExperimentalChecks = false, requiresExactPunishmentMatch = true, setback = -1)
+        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
 public final class ChestStealer extends Check {
     private volatile Settings settings;
     private volatile boolean observing;

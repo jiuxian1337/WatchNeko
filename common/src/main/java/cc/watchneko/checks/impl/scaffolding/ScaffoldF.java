@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "ScaffoldF", description = "Repeated rapid placements against recently placed supports",
-        experimental = true, requiresExperimentalChecks = false, requiresExactPunishmentMatch = true, setback = -1)
+        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
 public final class ScaffoldF extends Check {
     private final Chain chain = new Chain();
     private volatile Settings settings;
