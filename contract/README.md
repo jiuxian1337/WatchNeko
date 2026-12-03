@@ -236,7 +236,7 @@ Java 采样与 Python 离线回放共用 [V2 旋转特征样例](fixtures/v2/rot
 
 ## fixture 语料
 
-位置：`contract/fixtures/<case>.json`，一个 case 一个文件。
+位置：`contract/fixtures/<case>.json`，一个 case 一个文件。端点之外的样例（配额、V2 特征）可以放在子目录里，用 `子目录/文件名` 引用，例如 `quota/oversized_batch`。`case_names()` 返回的就是这个引用名。
 
 ```json
 {
@@ -258,6 +258,7 @@ Java 采样与 Python 离线回放共用 [V2 旋转特征样例](fixtures/v2/rot
 规则：
 
 - `case` 必须等于文件名去后缀。两侧都断言这一点。
+- 子目录里的 case 用相对路径引用（`quota/oversized_batch`）；根目录的 case 直接用文件名去后缀。服务侧测试的 case 列表断言覆盖全部子目录。
 - `request.body` 为 `null` 表示该端点无请求体（GET）。
 - 请求头名一律小写；两侧比较前统一小写化。
 - 数值按数值比较（`0` 与 `0.0` 等价），不按 JSON 文本比较。
@@ -273,6 +274,8 @@ Java 采样与 Python 离线回放共用 [V2 旋转特征样例](fixtures/v2/rot
 | `sample_upload` | `POST /v1/samples` | 录制会话批次上传与回执 |
 | `model_metadata` | `GET /v1/model` | 模型版本、数据集版本、分类阈值下发 |
 | `model_metadata_absent` | `GET /v1/model` | 冷启动 404 |
+| `quota/oversized_batch` | `POST /v1/inference` | 配额耗尽时的 429，以及 `Retry-After` / `X-WatchNeko-Batch-Limit` 建议 |
+| `v2/rotation_sample` | — | V2 旋转特征：34 维输入、最大增量和帧间隔 |
 
 ### 契约期的桩实现
 

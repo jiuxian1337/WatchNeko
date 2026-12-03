@@ -22,8 +22,15 @@ def directory() -> Path:
 
 
 def case_names() -> list[str]:
-    """Every case in the corpus, in a stable order."""
-    return sorted(path.stem for path in directory().glob("*.json"))
+    """Every case in the corpus, in a stable order.
+
+    Nested cases keep their directory prefix (``quota/oversized_batch``) so that
+    :func:`document` can resolve them; root-level cases stay bare stems.
+    """
+    return sorted(
+        path.relative_to(directory()).with_suffix("").as_posix()
+        for path in directory().rglob("*.json")
+    )
 
 
 def document(case_name: str) -> dict[str, Any]:
