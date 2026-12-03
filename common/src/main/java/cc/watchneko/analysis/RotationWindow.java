@@ -72,6 +72,9 @@ public final class RotationWindow {
     }
 
     public Optional<ExtractedWindow> extract(final long centerSequence, final int featureVersion) {
+        if (featureVersion != 1 && featureVersion != 2) {
+            throw new IllegalArgumentException("Unsupported feature version " + featureVersion);
+        }
         final int center = centerIndex(centerSequence);
         if (center < 0) {
             return Optional.empty();

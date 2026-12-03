@@ -12,6 +12,7 @@ import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RotationWindowTest {
     @Test
@@ -28,6 +29,17 @@ class RotationWindowTest {
         assertEquals(RotationWindow.State.READY, window.state(10));
         window.append(17, 17, 1, -1);
         assertEquals(RotationWindow.State.INCOMPLETE, window.state(12));
+    }
+
+    @Test
+    void rejectsAnUnknownFeatureVersionInsteadOfSilentlyDowngrading() {
+        final RotationWindow window = new RotationWindow();
+        for (int seq = 1; seq <= 11; seq++) {
+            window.append(seq, seq, 1, -1);
+        }
+        assertEquals(22, window.extract(6, 1).orElseThrow().features().length);
+        assertEquals(34, window.extract(6, 2).orElseThrow().features().length);
+        assertThrows(IllegalArgumentException.class, () -> window.extract(6, 3));
     }
 
     @Test
