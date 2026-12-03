@@ -76,27 +76,33 @@ public final class CloudGateway {
 
     public static void reload(final ConfigManager config) {
         final long generation;
+        final CloudGateway detached;
         synchronized (CloudGateway.class) {
             generation = ++configGeneration;
             lastConfig = config;
             reloading = true;
-            replace(null);
+            detached = replace(null);
         }
+        // Closing waits on in-flight inference, so it happens outside the class lock.
+        dispose(detached);
         final CloudGateway gateway = attemptFrom(config);
+        final CloudGateway previous;
+        final boolean stale;
         synchronized (CloudGateway.class) {
-            if (generation != configGeneration) {
-                if (gateway != null) {
-                    gateway.close();
+            stale = generation != configGeneration;
+            previous = stale ? null : replace(gateway);
+            if (!stale) {
+                reloading = false;
+                if (recovery == null && config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
+                    recovery = Executors.newSingleThreadScheduledExecutor(daemonThreads("watchneko-cloud-recovery"));
+                    recovery.scheduleWithFixedDelay(CloudGateway::recoverIfNeeded, RECOVERY_INTERVAL_SECONDS,
+                            RECOVERY_INTERVAL_SECONDS, TimeUnit.SECONDS);
                 }
-                return;
             }
-            replace(gateway);
-            reloading = false;
-            if (recovery == null && config.getBooleanElse("AnalysisA.cloud.enabled", false)) {
-                recovery = Executors.newSingleThreadScheduledExecutor(daemonThreads("watchneko-cloud-recovery"));
-                recovery.scheduleWithFixedDelay(CloudGateway::recoverIfNeeded, RECOVERY_INTERVAL_SECONDS,
-                        RECOVERY_INTERVAL_SECONDS, TimeUnit.SECONDS);
-            }
+        }
+        dispose(previous);
+        if (stale) {
+            dispose(gateway);
         }
     }
 
@@ -153,12 +159,15 @@ public final class CloudGateway {
             return;
         }
         final CloudGateway gateway = attemptFrom(config);
+        final CloudGateway previous;
+        final boolean published;
         synchronized (CloudGateway.class) {
-            if (generation == configGeneration && current == null) {
-                replace(gateway);
-            } else if (gateway != null) {
-                gateway.close();
-            }
+            published = generation == configGeneration && current == null;
+            previous = published ? replace(gateway) : null;
+        }
+        dispose(previous);
+        if (!published) {
+            dispose(gateway);
         }
     }
 
@@ -243,22 +252,31 @@ public final class CloudGateway {
         return result;
     }
 
-    private static void replace(final CloudGateway next) {
+    /** Publishes {@code next} and hands back the gateway it replaced; the caller closes it outside the lock. */
+    private static CloudGateway replace(final CloudGateway next) {
         final CloudGateway previous = current;
         current = next;
-        if (previous != null) {
-            previous.close();
-        }
+        return previous;
     }
 
-    public static synchronized void shutdown() {
-        configGeneration++;
-        lastConfig = null;
-        reloading = false;
-        replace(null);
-        if (recovery != null) {
-            recovery.shutdownNow();
+    private static void dispose(final CloudGateway gateway) {
+        if (gateway != null) gateway.close();
+    }
+
+    public static void shutdown() {
+        final CloudGateway previous;
+        final ScheduledExecutorService timer;
+        synchronized (CloudGateway.class) {
+            configGeneration++;
+            lastConfig = null;
+            reloading = false;
+            previous = replace(null);
+            timer = recovery;
             recovery = null;
+        }
+        dispose(previous);
+        if (timer != null) {
+            timer.shutdownNow();
         }
     }
 
@@ -271,8 +289,10 @@ public final class CloudGateway {
     private static void log(final Runnable action) {
         try {
             action.run();
-        } catch (RuntimeException ignored) {
-            // The transport also runs in tests without a plugin logger.
+        } catch (Throwable ignored) {
+            // Logging must never be what breaks detection. The plugin logger resolves through the running
+            // plugin instance, which is absent in headless contexts and not ready during the earliest
+            // startup; there it fails with an Error rather than an Exception.
         }
     }
 
