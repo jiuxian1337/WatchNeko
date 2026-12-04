@@ -8,6 +8,7 @@ import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
 import cc.watchneko.platform.bukkit.entity.BukkitEntity;
 import cc.watchneko.platform.bukkit.utils.anticheat.MultiLibUtil;
 import cc.watchneko.platform.bukkit.utils.convert.BukkitConversionUtils;
+import cc.watchneko.platform.bukkit.utils.reflection.EntitySharedFlags;
 import cc.watchneko.platform.bukkit.utils.reflection.PaperUtils;
 import cc.watchneko.utils.math.Location;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
@@ -62,6 +63,11 @@ public class BukkitPlatformPlayer extends BukkitEntity implements PlatformPlayer
     @Override
     public void setSneaking(boolean isSneaking) {
         bukkitPlayer.setSneaking(isSneaking);
+    }
+
+    @Override
+    public void resyncSharedFlags() {
+        EntitySharedFlags.resync(bukkitPlayer);
     }
 
     @Override

@@ -19,6 +19,8 @@ public class BadPacketsM extends Check implements PacketCheck {
     // not a boolean because the server could send packets that cause
     // the client to send a respawn packet before it receives the first
     private int exempt;
+    // The client reopens the death screen after respawning while it stays enabled.
+    private boolean menu;
 
     public BadPacketsM(final PlayerData player) {
         super(player);
@@ -33,44 +35,72 @@ public class BadPacketsM extends Check implements PacketCheck {
                 return;
             }
 
-            if (!player.compensatedEntities.self.isDead) {
-                if (flagAndAlert() && shouldModifyPackets()) {
-                    event.setCancelled(true);
-                    player.onPacketCancel();
-                }
+            if (!player.compensatedEntities.self.isDead && !menu) {
+                // Don't cancel: a false positive would leave the client stuck on the death screen.
+                flagAndAlert();
             }
+
+            menu = player.compensatedEntities.self.isDead && player.packetStateData.showsDeathScreen;
         }
     }
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
         if (event.isCancelled()) return;
-        if (event.getPacketType() == PacketType.Play.Server.CHANGE_GAME_STATE && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
-                && new WrapperPlayServerChangeGameState(event).getReason() == WrapperPlayServerChangeGameState.Reason.WIN_GAME) {
-            exemptAfterSend(event);
-        }
+        if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)) return;
 
-        if (event.getPacketType() == PacketType.Play.Server.DEATH_COMBAT_EVENT && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
-            if (new WrapperPlayServerDeathCombatEvent(event).getPlayerId() == player.entityID) {
-                exemptAfterSend(event);
+        if (event.getPacketType() == PacketType.Play.Server.CHANGE_GAME_STATE) {
+            WrapperPlayServerChangeGameState packet = new WrapperPlayServerChangeGameState(event);
+            if (packet.getReason() != WrapperPlayServerChangeGameState.Reason.WIN_GAME) return;
+
+            if (packet.getValue() != 0 && packet.getValue() != 1) {
+                return; // client ignores this
             }
+
+            exemptAfterSend(event, () -> {
+                // we COULD get a DEATH_COMBAT_EVENT/COMBAT_EVENT while the credits are rolling, (IF packet.getValue == 1)
+                // but this can only cause at most one false negative (for each of this packet sent)
+                exempt++;
+                menu = false;
+            });
         }
 
-        if (event.getPacketType() == PacketType.Play.Server.COMBAT_EVENT && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
+        if (event.getPacketType() == PacketType.Play.Server.DEATH_COMBAT_EVENT
+                && new WrapperPlayServerDeathCombatEvent(event).getPlayerId() == player.entityID) {
+            exemptAfterSend(event, this::onDeathCombatEvent);
+        }
+
+        if (event.getPacketType() == PacketType.Play.Server.COMBAT_EVENT) {
             WrapperPlayServerCombatEvent packet = new WrapperPlayServerCombatEvent(event);
             if (packet.getCombat() == Combat.ENTITY_DEAD && packet.getPlayerId() == player.entityID) {
-                exemptAfterSend(event);
+                exemptAfterSend(event, this::onDeathCombatEvent);
             }
         }
     }
 
-    private void exemptAfterSend(PacketSendEvent event) {
+    private void exemptAfterSend(PacketSendEvent event, Runnable task) {
         event.getTasksAfterSend().add(() -> {
-            if (!event.isCancelled()) player.addRealTimeTaskNow(() -> exempt++);
+            if (!event.isCancelled()) player.addRealTimeTaskNow(task);
         });
+    }
+
+    private void onDeathCombatEvent() {
+        if (player.packetStateData.showsDeathScreen) {
+            menu = true;
+        } else {
+            exempt++;
+        }
     }
 
     public void handleRespawn() {
         exempt = 0;
+        menu = false; // the client closes any open screens on respawn
+    }
+
+    // the menu is actually kept when the player's health is set to >0
+    public void onDeath() {
+        if (player.packetStateData.showsDeathScreen) {
+            menu = true;
+        }
     }
 }

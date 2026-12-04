@@ -87,6 +87,7 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.GhostBlockDetector;
 import cc.watchneko.predictionengine.SneakingEstimator;
 import cc.watchneko.utils.anticheat.update.*;
+import cc.watchneko.utils.latency.CompensatedCameraEntity;
 import cc.watchneko.utils.latency.CompensatedCooldown;
 import cc.watchneko.utils.latency.CompensatedFireworks;
 import cc.watchneko.utils.latency.CompensatedInventory;
@@ -146,6 +147,7 @@ public class CheckManager {
                 .put(PacketEntityReplication.class, new PacketEntityReplication(player))
                 .put(PacketChangeGameState.class, new PacketChangeGameState(player))
                 .put(CompensatedInventory.class, player.inventory)
+                .put(CompensatedCameraEntity.class, player.cameraEntity)
                 .put(PacketPlayerAbilities.class, new PacketPlayerAbilities(player))
                 .put(PacketWorldBorder.class, new PacketWorldBorder(player))
                 .put(ActionManager.class, player.actionManager)

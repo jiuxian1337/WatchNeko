@@ -122,6 +122,7 @@ public class PlayerData implements GrimUser {
     public final CompensatedWorld compensatedWorld;
     public final CompensatedEntities compensatedEntities;
     public final CompensatedInventory inventory;
+    public final CompensatedCameraEntity cameraEntity;
     public final CompensatedOpenWindow openWindow = new CompensatedOpenWindow();
     public final LatencyUtils latencyUtils = new LatencyUtils(this);
     public final MovementReceipts movementReceipts = new MovementReceipts(this);
@@ -327,6 +328,9 @@ public class PlayerData implements GrimUser {
         movementSimulation = new MovementSimulation(WatchNekoAPI.INSTANCE.getConfigManager().getConfig());
         fireworks = new CompensatedFireworks(this); // Must be before checkmanager
         inventory = new CompensatedInventory(this);
+        // Must be before checkmanager; resolves the self entity lazily because compensatedEntities
+        // is created after the check manager.
+        cameraEntity = new CompensatedCameraEntity(this);
 
         lastInstanceManager = new LastInstanceManager(this);
         actionManager = new ActionManager(this);
@@ -918,10 +922,12 @@ public class PlayerData implements GrimUser {
                 || isGlider(inventory.getBoots(), EquipmentSlot.OFF_HAND);
     }
 
-    public void resyncPose() {
-        if (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_14) && platformPlayer != null) {
-            platformPlayer.setSneaking(!platformPlayer.isSneaking());
-        }
+    /**
+     * Makes the server resend the shared entity flags so the client stops showing a glide the server
+     * never accepted.
+     */
+    public void resyncGlidingState() {
+        if (platformPlayer != null) platformPlayer.resyncSharedFlags();
     }
 
     public boolean canPlaceGameMasterBlocks() {

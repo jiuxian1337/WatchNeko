@@ -33,6 +33,9 @@ public class PacketStateData {
     public boolean lastServerTransWasValid = false;
     // If true, the player's rotation was forced to the horse's rotation only on 1.13-
     public boolean horseInteractCausedForcedRotation = false;
+    // Whether the client is allowed to show the death screen; the client keeps that screen open
+    // after respawning while it stays enabled.
+    public boolean showsDeathScreen = true;
     @Getter
     private int slowedByUsingItemSlot = Integer.MIN_VALUE;
     @Getter

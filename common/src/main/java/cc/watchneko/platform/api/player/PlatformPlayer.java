@@ -47,4 +47,11 @@ public interface PlatformPlayer extends GrimEntity, OfflinePlatformPlayer {
      */
     default void replaceNativePlayer(Object nativePlayerObject) {
     }
+
+    /*
+     * Makes the server resend this entity's shared entity flags so the client's pose catches up
+     * with the server after a cancelled action.
+     */
+    default void resyncSharedFlags() {
+    }
 }

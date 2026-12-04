@@ -47,7 +47,9 @@ public class PacketOrderD extends Check implements PacketCheck {
                 final int entity = packet.getEntityId();
 
                 if (packet.getHand() == InteractionHand.OFF_HAND) {
-                    if (action == InteractAction.INTERACT) {
+                    // From 26.1 the client may skip the main-hand interact before the off-hand one.
+                    if (action == InteractAction.INTERACT
+                            || player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_26_1)) {
                         if (!sentMainhand) {
                             if (flagAndAlert("Skipped Mainhand") && shouldModifyPackets()) {
                                 event.setCancelled(true);

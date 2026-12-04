@@ -5,7 +5,9 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerChangeGameState;
 
@@ -38,6 +40,16 @@ public class PacketChangeGameState extends Check implements PacketCheck {
                         WatchNekoAPI.INSTANCE.getSpectateManager().handlePlayerStopSpectating(player.uuid);
                     }
                 });
+            }
+
+            if (packet.getReason() == WrapperPlayServerChangeGameState.Reason.ENABLE_RESPAWN_SCREEN) {
+                if (player.getClientVersion().isOlderThan(ClientVersion.V_1_15)
+                        || event.getServerVersion().isOlderThan(ServerVersion.V_1_15)) return;
+
+                player.sendTransaction();
+                final boolean enabled = packet.getValue() == 0f;
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(),
+                        () -> player.packetStateData.showsDeathScreen = enabled);
             }
         }
     }

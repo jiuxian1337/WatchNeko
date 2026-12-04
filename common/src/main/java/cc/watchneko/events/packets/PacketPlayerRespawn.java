@@ -107,7 +107,10 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
             }
 
             if (health.getHealth() <= 0) {
-                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> player.compensatedEntities.self.isDead = true);
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
+                    player.compensatedEntities.self.isDead = true;
+                    player.checkManager.getPacketCheck(BadPacketsM.class).onDeath();
+                });
             } else {
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get() + 1, () -> player.compensatedEntities.self.isDead = false);
             }
@@ -126,6 +129,11 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
             player.worldName = joinGame.getWorldName();
             if (player.movementSimulation.isUnified()) {
                 player.compensatedWorld.recordSentWorld(joinGame.getDimensionType(), joinGame.getWorldName());
+            }
+
+            if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_15)
+                    && event.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_15)) {
+                player.packetStateData.showsDeathScreen = joinGame.isRespawnScreenEnabled();
             }
 
             if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_17))
@@ -194,6 +202,8 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
                 player.checkManager.getPacketCheck(BadPacketsG.class).handleRespawn();
                 player.checkManager.getPacketCheck(BadPacketsM.class).handleRespawn();
+                // The client drops any camera attachment on respawn.
+                player.cameraEntity.reset();
 
                 // compensate for immediate respawn gamerule
                 if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_15)) {

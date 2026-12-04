@@ -8,17 +8,16 @@ import cc.watchneko.utils.anticheat.MessageUtil;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.protocol.player.GameMode;
-import com.github.retrooper.packetevents.util.Vector3f;
+import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 
-@CheckData(name = "MultiInteractB", experimental = true)
+@CheckData(name = "MultiInteractB", description = "Sent multiple entity interaction packets with different hit positions in one tick", experimental = true)
 public class MultiInteractB extends Check implements PostPredictionCheck {
     private final ArrayList<String> flags = new ArrayList<>();
-    private Vector3f lastPos;
-    private boolean hasInteracted = false;
+    private @Nullable Vector3d lastPos;
 
     public MultiInteractB(final PlayerData player) {
         super(player);
@@ -26,19 +25,17 @@ public class MultiInteractB extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
-            hasInteracted = false;
-            return;
-        }
         if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            Vector3f pos = new WrapperPlayClientInteractEntity(event).getTarget().orElse(null);
+            WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
+            // Only INTERACT_AT carries a hit position; plain INTERACT and ATTACK do not.
+            if (packet.getAction() != WrapperPlayClientInteractEntity.InteractAction.INTERACT_AT) return;
 
-            if (pos == null) {
-                return;
-            }
+            Vector3d pos = packet.getLocation();
+            if (pos == null) return;
 
-            if (hasInteracted && !pos.equals(lastPos)) {
-                String verbose = "pos=" + MessageUtil.toUnlabledString(pos) + ", lastPos=" + MessageUtil.toUnlabledString(lastPos);
+            if (lastPos != null && !pos.equals(lastPos)) {
+                String verbose = "pos=" + MessageUtil.toUnlabledString(pos)
+                        + ", lastPos=" + MessageUtil.toUnlabledString(lastPos);
                 if (!player.canSkipTicks()) {
                     if (flagAndAlert(verbose) && shouldModifyPackets()) {
                         event.setCancelled(true);
@@ -50,9 +47,11 @@ public class MultiInteractB extends Check implements PostPredictionCheck {
             }
 
             lastPos = pos;
-            hasInteracted = true;
         }
 
+        if (!player.cameraEntity.isSelf() || isTickPacket(event.getPacketType())) {
+            lastPos = null;
+        }
     }
 
     @Override
