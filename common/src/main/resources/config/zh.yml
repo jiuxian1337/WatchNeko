@@ -217,10 +217,6 @@ TimerLimit:
     # 填写-1则关闭
     ping-abuse-limit-threshold: 1000
 
-NegativeTimer:
-    # 在开始检查玩家时，玩家的移动丢失了多少毫秒数
-    drift: 1200
-
 # 与 TimerA 相同的检查方法，但适用于坐骑
 VehicleTimer:
     # 实体1.0005 检查

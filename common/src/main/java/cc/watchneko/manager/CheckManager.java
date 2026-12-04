@@ -252,7 +252,6 @@ public class CheckManager {
 
         postPredictionChecks = new ImmutableClassToInstanceMap.Builder<PostPredictionCheck>()
                 .put(NoFallB.class, new NoFallB(player))
-                .put(NegativeTimer.class, new NegativeTimer(player))
                 .put(VelocityB.class, new VelocityB(player))
                 .put(VelocityA.class, new VelocityA(player))
                 .put(VelocityC.class, new VelocityC(player))

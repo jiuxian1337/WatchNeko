@@ -521,7 +521,7 @@ VelocityB:
 >
 > `max-advantage` / `immediate-setback-threshold` 填负数会被当成 `Double.MAX_VALUE`（等于关闭）。
 
-### `TimerA` / `TimerLimit` / `NegativeTimer` / `VehicleTimer` — 时间加速
+### `TimerA` / `TimerLimit` / `VehicleTimer` — 时间加速
 
 ```yaml
 TimerA:
@@ -529,8 +529,6 @@ TimerA:
     drift: 120
 TimerLimit:
     ping-abuse-limit-threshold: 1000
-NegativeTimer:
-    drift: 1200
 VehicleTimer:
     setbackvl: 10
 ```
