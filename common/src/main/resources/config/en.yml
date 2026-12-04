@@ -121,15 +121,11 @@ ScaffoldA:
     cancel-for-ms: 500
 
 ScaffoldB:
-    # Checks if the player is placing while not looking toward the support face
-    angle: true
     time:
         # Checks if downward scaffold placements are happening too quickly
         active: false
         # Minimum average interval between placements, in ticks
         average: 2
-    # Checks for sprint-assisted downward placements shortly after sprinting
-    sprint: true
     rotate:
         # Checks for a large yaw change on the tick after placing
         active: true

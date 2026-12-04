@@ -127,15 +127,11 @@ ScaffoldA:
     cancel-for-ms: 500
 
 ScaffoldB:
-    # 检查放置时是否明显没有朝向支撑方块面
-    angle: true
     time:
         # 检查低头连续搭路时放块间隔是否过快
         active: false
         # 低于该平均放置间隔(单位: tick)时开始判定
         average: 2
-    # 检查玩家在冲刺后短时间内向下放块
-    sprint: true
     rotate:
         # 检查放置后的下一 tick 是否出现过大的水平转向变化
         active: true
