@@ -206,7 +206,6 @@ class AimTrajectoryTest {
         for (Class<?> check : List.of(AimY.class, AimZ.class)) {
             CheckData annotation = check.getAnnotation(CheckData.class);
             assertTrue(annotation.experimental());
-            assertTrue(annotation.requiresExactPunishmentMatch());
             assertEquals(-1, annotation.setback());
             for (String language : List.of("en", "zh")) {
                 String checkName = annotation.name();

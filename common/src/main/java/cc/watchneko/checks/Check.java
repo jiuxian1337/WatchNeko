@@ -14,7 +14,6 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Locale;
 import java.util.Objects;
 
 import static com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying.isFlying;
@@ -38,7 +37,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
     private boolean experimental;
     private @Setter boolean isEnabled;
 
-    private volatile boolean exemptPermission;
+    private boolean exemptPermission;
     private boolean noSetbackPermission;
     private boolean noModifyPacketPermission;
     private long lastViolationTime;
@@ -97,16 +96,10 @@ public class Check extends GrimProcessor implements AbstractCheck {
 
     public final void updatePermissions() {
         if (configName == null || player.platformPlayer == null) return;
-        final String id = configName.toLowerCase(Locale.ROOT);
-        final String alias = alternativeName == null || alternativeName.equals("UNKNOWN") ? null : alternativeName.toLowerCase(Locale.ROOT);
-        exemptPermission = hasCheckPermission("watchneko.exempt.", id, alias);
-        noSetbackPermission = hasCheckPermission("watchneko.nosetback.", id, alias);
-        noModifyPacketPermission = hasCheckPermission("watchneko.nomodifypacket.", id, alias);
-    }
-
-    private boolean hasCheckPermission(String prefix, String id, String alias) {
-        return player.platformPlayer.hasPermission(prefix + id)
-                || (alias != null && player.platformPlayer.hasPermission(prefix + alias));
+        final String id = configName.toLowerCase();
+        exemptPermission = player.platformPlayer.hasPermission("watchneko.exempt." + id);
+        noSetbackPermission = player.platformPlayer.hasPermission("watchneko.nosetback." + id);
+        noModifyPacketPermission = player.platformPlayer.hasPermission("watchneko.nomodifypacket." + id);
     }
 
     public final boolean flagAndAlert(String verbose) {

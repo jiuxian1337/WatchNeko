@@ -6,7 +6,6 @@ import ac.grim.grimac.api.config.ConfigReloadable;
 import ac.grim.grimac.api.event.events.CommandExecuteEvent;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
-import cc.watchneko.checks.CheckData;
 import cc.watchneko.events.packets.ProxyAlertMessenger;
 import cc.watchneko.platform.api.player.PlatformPlayer;
 import cc.watchneko.player.PlayerData;
@@ -50,10 +49,9 @@ public class PunishmentManager implements ConfigReloadable {
         clickCommand = config.getStringElse("alerts.click.command", "/watchneko spectate %player%");
         try {
             groups.clear();
-            Collection<AbstractCheck> allChecks = player.checkManager.allChecks.values();
 
             // To support reloading
-            for (AbstractCheck check : allChecks) {
+            for (AbstractCheck check : player.checkManager.allChecks.values()) {
                 check.setEnabled(false);
             }
 
@@ -65,6 +63,29 @@ public class PunishmentManager implements ConfigReloadable {
                 int removeViolationsAfter = (int) map.getOrDefault("remove-violations-after", 300);
 
                 List<ParsedCommand> parsed = new ArrayList<>();
+                List<AbstractCheck> checksList = new ArrayList<>();
+                List<AbstractCheck> excluded = new ArrayList<>();
+                for (String command : checks) {
+                    command = command.toLowerCase(Locale.ROOT);
+                    boolean exclude = false;
+                    if (command.startsWith("!")) {
+                        exclude = true;
+                        command = command.substring(1);
+                    }
+                    for (AbstractCheck check : player.checkManager.allChecks.values()) { // o(n) * o(n)?
+                        if (check.getCheckName() != null &&
+                                (check.getCheckName().toLowerCase(Locale.ROOT).contains(command)
+                                        || check.getAlternativeName().toLowerCase(Locale.ROOT).contains(command))) { // Some checks have equivalent names like AntiKB and AntiKnockback
+                            if (exclude) {
+                                excluded.add(check);
+                            } else {
+                                checksList.add(check);
+                                check.setEnabled(true);
+                            }
+                        }
+                    }
+                    for (AbstractCheck check : excluded) checksList.remove(check);
+                }
 
                 for (String command : commands) {
                     String firstNum = command.substring(0, command.indexOf(":"));
@@ -83,6 +104,7 @@ public class PunishmentManager implements ConfigReloadable {
             LogUtil.error("Error while loading punishments.yml! This is likely your fault!", e);
         }
     }
+
     private String replaceAlertPlaceholders(String original, int vl, Check check, String verboseReplacement) {
         return MessageUtil.replacePlaceholders(player, original
                 .replace("[alert]", alertString)
