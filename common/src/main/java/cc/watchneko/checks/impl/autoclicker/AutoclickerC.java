@@ -14,8 +14,7 @@ import com.github.retrooper.packetevents.protocol.player.GameMode;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "AutoclickerC", description = "Repeated combat click interval differences",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "AutoclickerC", description = "Repeated combat click interval differences", setback = -1)
 public final class AutoclickerC extends Check implements PacketCheck {
     private static final long COMBAT_GAP = TimeUnit.MILLISECONDS.toNanos(1_500);
     private final Cadence cadence = new Cadence();

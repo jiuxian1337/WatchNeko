@@ -20,8 +20,7 @@ import java.util.UUID;
 @CheckData(
         name = "AimJ",
         description = "stable optimal-yaw deviation",
-        experimental = true,
-        requiresExactPunishmentMatch = true
+        experimental = true
 )
 public final class AimJ extends Check implements RotationCheck {
     private static final int WINDOW_SIZE = 25;

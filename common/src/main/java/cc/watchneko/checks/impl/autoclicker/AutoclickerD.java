@@ -14,8 +14,7 @@ import com.github.retrooper.packetevents.util.Vector3i;
 
 import java.util.Locale;
 
-@CheckData(name = "AutoclickerD", description = "Repeated starts and cancellations on the same block",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "AutoclickerD", description = "Repeated starts and cancellations on the same block", setback = -1)
 public final class AutoclickerD extends Check implements PacketCheck {
     private final MiningCadence mining = new MiningCadence();
     private volatile Settings settings;

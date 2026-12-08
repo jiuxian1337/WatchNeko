@@ -10,8 +10,7 @@ import com.github.retrooper.packetevents.util.Vector3i;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "ScaffoldF", description = "Repeated rapid placements against recently placed supports",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "ScaffoldF", description = "Repeated rapid placements against recently placed supports", setback = -1)
 public final class ScaffoldF extends Check {
     private final Chain chain = new Chain();
     private volatile Settings settings;

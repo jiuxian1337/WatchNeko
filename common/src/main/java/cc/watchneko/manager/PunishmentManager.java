@@ -65,7 +65,6 @@ public class PunishmentManager implements ConfigReloadable {
                 int removeViolationsAfter = (int) map.getOrDefault("remove-violations-after", 300);
 
                 List<ParsedCommand> parsed = new ArrayList<>();
-                List<AbstractCheck> checksList = selectChecks(allChecks, checks);
 
                 for (String command : commands) {
                     String firstNum = command.substring(0, command.indexOf(":"));
@@ -79,42 +78,11 @@ public class PunishmentManager implements ConfigReloadable {
                 }
 
                 groups.add(new PunishGroup(checksList, parsed, removeViolationsAfter * 1000));
-                checksList.forEach(check -> check.setEnabled(true));
             }
         } catch (Exception e) {
             LogUtil.error("Error while loading punishments.yml! This is likely your fault!", e);
         }
     }
-
-    static List<AbstractCheck> selectChecks(Collection<AbstractCheck> available, List<String> selectors) {
-        List<AbstractCheck> selected = new ArrayList<>();
-        Set<AbstractCheck> excluded = new HashSet<>();
-        for (String selector : selectors) {
-            boolean exclude = selector.startsWith("!");
-            String pattern = (exclude ? selector.substring(1) : selector).toLowerCase(Locale.ROOT);
-            for (AbstractCheck check : available) {
-                if (!matchesCheck(check, pattern, exclude)) continue;
-                if (exclude) excluded.add(check);
-                else selected.add(check);
-            }
-        }
-        selected.removeAll(excluded);
-        return selected;
-    }
-
-    private static boolean matchesCheck(AbstractCheck check, String pattern, boolean exclude) {
-        String name = check.getCheckName();
-        if (name == null) return false;
-        String alias = check.getAlternativeName();
-        CheckData data = check.getClass().getAnnotation(CheckData.class);
-        if (!exclude && data != null && data.requiresExactPunishmentMatch()) {
-            return name.equalsIgnoreCase(pattern)
-                    || (alias != null && !alias.equals("UNKNOWN") && alias.equalsIgnoreCase(pattern));
-        }
-        return name.toLowerCase(Locale.ROOT).contains(pattern)
-                || (alias != null && alias.toLowerCase(Locale.ROOT).contains(pattern));
-    }
-
     private String replaceAlertPlaceholders(String original, int vl, Check check, String verboseReplacement) {
         return MessageUtil.replacePlaceholders(player, original
                 .replace("[alert]", alertString)

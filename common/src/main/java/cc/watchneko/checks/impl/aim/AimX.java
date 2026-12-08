@@ -17,8 +17,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-@CheckData(name = "AimX", description = "Repeated proportional turns toward the compensated target",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "AimX", description = "Repeated proportional turns toward the compensated target", setback = -1)
 public final class AimX extends Check implements RotationCheck {
     private static final double MAX_TARGET_SPREAD = Math.sin(Math.toRadians(1.5));
     private final Correlation correlation = new Correlation();

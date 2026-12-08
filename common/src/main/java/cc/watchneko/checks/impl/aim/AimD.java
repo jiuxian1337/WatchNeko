@@ -20,8 +20,7 @@ import java.util.UUID;
 
 // Original author: Dg32z
 // https://github.com/Dg32z
-@CheckData(name = "AimD", configName = "AimD", decay = 0.85, experimental = true,
-        requiresExactPunishmentMatch = true)
+@CheckData(name = "AimD", configName = "AimD", decay = 0.85, experimental = true)
 public final class AimD extends Check implements RotationCheck {
     private static final int WINDOW_SIZE = 60;
     private static final int SHAPE_HISTORY = 10;

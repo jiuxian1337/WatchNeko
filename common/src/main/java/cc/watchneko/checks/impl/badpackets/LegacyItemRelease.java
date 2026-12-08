@@ -14,8 +14,7 @@ import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 
-@CheckData(name = "LegacyItemRelease", description = "Repeated item releases from a known idle state",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "LegacyItemRelease", description = "Repeated item releases from a known idle state", setback = -1)
 public final class LegacyItemRelease extends Check implements PacketCheck {
     private final ItemUse use = new ItemUse();
     private volatile Settings settings;

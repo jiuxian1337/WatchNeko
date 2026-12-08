@@ -12,8 +12,7 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
 
-@CheckData(name = "LegacyEntityActions", description = "Repeated opposite movement actions within a legacy client tick",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "LegacyEntityActions", description = "Repeated opposite movement actions within a legacy client tick", setback = -1)
 public final class LegacyEntityActions extends Check implements PacketCheck {
     private final Transitions transitions = new Transitions();
     private volatile Settings settings;

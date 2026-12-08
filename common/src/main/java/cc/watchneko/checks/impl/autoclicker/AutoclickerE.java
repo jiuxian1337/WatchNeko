@@ -15,8 +15,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUs
 
 import java.util.Locale;
 
-@CheckData(name = "AutoclickerE", description = "Repeated rapid right-click intervals",
-        experimental = true, requiresExactPunishmentMatch = true, setback = -1)
+@CheckData(name = "AutoclickerE", description = "Repeated rapid right-click intervals", setback = -1)
 public final class AutoclickerE extends Check implements PacketCheck {
     private final RightClicks clicks = new RightClicks();
     private volatile Settings settings;

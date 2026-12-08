@@ -372,6 +372,7 @@ public class CheckManager {
                 .put(ChestStealer.class, new ChestStealer(player))
                 .put(ScaffoldE.class, new ScaffoldE(player))
                 .put(ScaffoldF.class, new ScaffoldF(player))
+                .put(ScaffoldG.class, new ScaffoldG(player))
                 .put(AimY.class, new AimY(player))
                 .put(AimZ.class, new AimZ(player))
                 .put(XRayA.class, new XRayA(player))
