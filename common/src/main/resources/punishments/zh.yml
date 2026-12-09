@@ -84,7 +84,6 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "BadPackets"
-            - "!BadPacketsZ"
             - "PacketOrder"
             - "Post"
         commands:
@@ -118,7 +117,6 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "Scaffold"
-            - "!ScaffoldF"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"
@@ -139,13 +137,22 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "Break"
-            - "!LegacyFastBreak"
+            - "!WrongBreak"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
+    WrongBreak:
+        remove-violations-after: 300
+        checks:
+            - "WrongBreak"
+        commands:
+            - "1:1 [log]"
+            - "50:10 [alert]"
+            - "50:10 [webhook]"
+            - "50:10 [proxy]"
     TransactionOrder:
         remove-violations-after: 300
         checks:
@@ -180,19 +187,6 @@ Punishments:
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
-    InputTiming:
-        remove-violations-after: 300
-        checks:
-            - "AutoclickerB"
-            - "AutoclickerC"
-            - "AutoclickerD"
-            - "AutoclickerE"
-            - "LegacyItemRelease"
-            - "LegacyEntityActions"
-            - "LegacyFastBreak"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
     AutoTotem:
         remove-violations-after: 300
         checks:
@@ -207,42 +201,6 @@ Punishments:
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
-    ScaffoldF:
-        remove-violations-after: 300
-        checks:
-            - "ScaffoldF"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    AimX:
-        remove-violations-after: 300
-        checks:
-            - "AimX"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    AimY:
-        remove-violations-after: 300
-        checks:
-            - "AimY"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    AimZ:
-        remove-violations-after: 300
-        checks:
-            - "AimZ"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    AimExperimental:
-        remove-violations-after: 300
-        checks:
-            - "AimD"
-            - "AimJ"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
     Baritone:
         remove-violations-after: 300
         checks:
@@ -250,24 +208,10 @@ Punishments:
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
-    XRayA:
+    XRay:
         remove-violations-after: 300
         checks:
-            - "XRayA"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    XRayB:
-        remove-violations-after: 300
-        checks:
-            - "XRayB"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    XRayC:
-        remove-violations-after: 300
-        checks:
-            - "XRayC"
+            - "XRay"
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
@@ -277,14 +221,13 @@ Punishments:
             - "Interact"
         commands:
             - "1:1 [log]"
-            - "50:10 [alert]"
-            - "50:10 [webhook]"
-            - "50:10 [proxy]"
+            - "10:5 [alert]"
+            - "10:5 [webhook]"
+            - "10:5 [proxy]"
     Aim:
         remove-violations-after: 300
         checks:
             - "Aim"
-            - "!AimX"
             - "Analysis"
             - "!AnalysisC"
             - "!AnalysisD"
@@ -309,27 +252,13 @@ Punishments:
             - "AnalysisN"
         commands:
             - "1:1 [log]"
-            - "5:5 [alert]"
-            - "5:5 [webhook]"
-            - "5:5 [proxy]"
-    Invalid:
-        remove-violations-after: 300
-        checks:
-            - "BadPacketsZ"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-            - "1:1 [webhook]"
-            - "1:1 [proxy]"
-            - "1:0 kick %player% cheating"
+            - "10:5 [alert]"
+            - "10:5 [webhook]"
+            - "10:5 [proxy]"
     Autoclicker:
         remove-violations-after: 300
         checks:
             - "Autoclicker"
-            - "!AutoclickerB"
-            - "!AutoclickerC"
-            - "!AutoclickerD"
-            - "!AutoclickerE"
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
