@@ -53,6 +53,9 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
+# fix 1.20.5+ noweb exploit
+break-exploit-fix: true
+
 movement:
     # Applies to new connections. Set legacy to use the previous movement engine.
     engine: unified

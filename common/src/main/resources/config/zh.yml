@@ -56,6 +56,9 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
+# 修一个1.20.5+的NoWeb漏洞
+break-exploit-fix: true
+
 movement:
     # 玩家连接时选择移动引擎。设为 unified 使用统一模拟。
     engine: unified

@@ -610,7 +610,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
             event.getPostTasks().add(() -> {
                 boolean accepted = breakable && !event.isCancelled() && !blockBreak.isCancelled();
                 if (recordBaritone) baritone.onDig(blockBreak, accepted, receivedAt);
-                if (recordCadence) miningCadence.onDig(blockBreak, accepted, nonInstant, receivedAt);
+                if (recordCadence)
+                    miningCadence.onDig(blockBreak, accepted, nonInstant, receivedAt);
                 if (recordLegacyTiming) legacyFastBreak.onDig(blockBreak, accepted, nonInstant);
             });
         }
@@ -634,10 +635,37 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         player.queuedBreaks.add(blockBreak);
 
+        if (action == DiggingAction.CANCELLED_DIGGING && player.isBreakExploitFix()) {
+            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
+            if (type.getType() == StateTypes.COBWEB
+                    && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+                player.packetStateData.lastDigWebLoc = null;
+            }
+        }
+
         if (action == DiggingAction.FINISHED_DIGGING && BREAKABLE.apply(blockBreak.block.getType())) {
+            // TODO: 这个逻辑更适合调整为检查，看见这个TODO的有缘人可以给他改成检查 而不是直接在input处理
+            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
+            // 这个时候肯定有人会问 你为啥要特判WEB 直接全部判了不行吗
+            // 不行! 因为他妈的mojang写的这个协议太弱智了
+            // 比如方块被保护的场景下+高延迟 很容易出现什么start和dig的位置不一致的问题 (写过这个检查导致误判疯了 呜呜)
+            // 而且我的世界原版从1.8开始到现在一直都有一个abort dig的bug 所以说这里做最小处理了 XD
+            if (player.isBreakExploitFix() &&
+                    type.getType() == StateTypes.COBWEB
+                    && player.packetStateData.lastDigWebLoc != null
+                    && !player.packetStateData.lastDigWebLoc.equals(packet.getBlockPosition())
+                    && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+                event.setCancelled(true);
+                // 1.20.6+ 部分聪明的外挂可以通过直接发送finish break不发送start break
+                // 做到让虚拟世界一直刷新方块 然后反复在AIR和WEB之间横跳
+                // 且不会被fastbreak检查所检查到 因为fastbreak是计算 start -> finish的时间 你没了start检查你妈
+                // 这里让他不更新就绕过滚木了
+                return;
+            }
             player.compensatedWorld.startPredicting();
             player.compensatedWorld.updateBlock(blockBreak.position.x, blockBreak.position.y, blockBreak.position.z, 0);
             player.compensatedWorld.stopPredicting(packet);
+            player.packetStateData.lastDigWebLoc = null;
         }
 
         if (action == DiggingAction.START_DIGGING) {
@@ -664,6 +692,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 }
                 player.compensatedWorld.stopPredicting(packet);
             }
+            if (player.compensatedWorld.getBlock(packet.getBlockPosition()).getType() == StateTypes.COBWEB) {
+                player.packetStateData.lastDigWebLoc = packet.getBlockPosition();
+            }
         }
 
         player.compensatedWorld.handleBlockBreakPrediction(packet);
@@ -674,7 +705,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
         if (player.checkManager.wasRejectedByExperimentalCrash(event)) {
-            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) player.checkManager.onUncertainAimTick();
+            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()))
+                player.checkManager.onUncertainAimTick();
             return;
         }
 
