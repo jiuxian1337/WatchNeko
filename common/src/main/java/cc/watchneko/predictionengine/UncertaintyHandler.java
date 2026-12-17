@@ -88,6 +88,7 @@ public class UncertaintyHandler {
     public LastInstance lastStuckSouth;
     public LastInstance lastStuckWest;
     public LastInstance lastStuckEast;
+    public LastInstance lastSprintChange;
     public LastInstance lastVehicleSwitch;
     public double lastHorizontalOffset = 0;
     public double lastVerticalOffset = 0;
@@ -108,6 +109,7 @@ public class UncertaintyHandler {
         this.lastStuckWest = new LastInstance(player);
         this.lastStuckEast = new LastInstance(player);
         this.lastVehicleSwitch = new LastInstance(player);
+        this.lastSprintChange = new LastInstance(player);
         tick();
 
         this.riptideEntities.add(0);

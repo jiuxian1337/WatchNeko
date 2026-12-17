@@ -68,7 +68,8 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         }
 
         long start = System.nanoTime();
-        if (player.movementSimulation.isUnified()) player.movementSimulation.begin(player, data, true);
+        if (player.movementSimulation.isUnified())
+            player.movementSimulation.begin(player, data, true);
         try {
             check(data, true);
         } finally {
@@ -369,12 +370,15 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         // Sprinting status itself does not desync, only the attribute as mojang forgot that the server
         // can change the attribute
         if (!player.inVehicle()) {
+            boolean guessSprint = !player.uncertaintyHandler.lastSprintChange.hasOccurredSince(2)
+                            && !player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(2)
+                            && player.isSprinting;
             // 1.8 has no sprinting *attribute*: the client's sprint state is the only signal, and using the
             // attribute there desyncs on every speed change. 1.9+ keeps the attribute path because its
             // desync is rarer (and shaped differently, see Grim issue #2946).
             boolean fixedSprint = player.getClientVersion().isOlderThan(ClientVersion.V_1_9)
                     ? player.isSprinting
-                    : player.compensatedEntities.hasSprintingAttributeEnabled;
+                    : player.compensatedEntities.hasSprintingAttributeEnabled || guessSprint;
             player.speed += fixedSprint ? player.speed * 0.3f : 0;
         }
 
@@ -442,7 +446,8 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                         || checkData.first().getType() == StateTypes.CHEST || checkData.first().getType() == StateTypes.TRAPPED_CHEST);
 
         player.uncertaintyHandler.isOrWasNearGlitchyBlock = isGlitchy || player.uncertaintyHandler.isNearGlitchyBlock;
-        if (!player.movementSimulation.isUnified()) player.uncertaintyHandler.checkForHardCollision();
+        if (!player.movementSimulation.isUnified())
+            player.uncertaintyHandler.checkForHardCollision();
 
         if (player.isFlying != player.wasFlying)
             player.uncertaintyHandler.lastFlyingStatusChange.reset();
@@ -592,8 +597,10 @@ public class MovementCheckRunner extends Check implements PositionCheck {
             player.uncertaintyHandler.lastPointThree.reset();
 
         // We shouldn't attempt to send this prediction analysis into checks if we didn't predict anything
-        if (player.movementSimulation.isUnified()) player.movementSimulation.commit(player, wasChecked);
-        if (reportedPosition) player.checkManager.onPredictionFinish(new PredictionComplete(offset, update, wasChecked));
+        if (player.movementSimulation.isUnified())
+            player.movementSimulation.commit(player, wasChecked);
+        if (reportedPosition)
+            player.checkManager.onPredictionFinish(new PredictionComplete(offset, update, wasChecked));
 
         player.wasLastPredictionCompleteChecked = wasChecked;
 
