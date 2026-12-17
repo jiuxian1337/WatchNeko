@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
     // Sync to netty
     public final ConcurrentLinkedQueue<TeleportData> pendingTeleports = new ConcurrentLinkedQueue<>();
-    public final Set<Integer> pendingConfirmIds = Collections.synchronizedSet(Collections.synchronizedSet(new HashSet<>());
+    public final Set<Integer> pendingConfirmIds = Collections.synchronizedSet(Collections.synchronizedSet(new HashSet<>()));
     private final Random random = new Random();
     // Sync to netty, a player MUST accept a teleport to spawn into the world
     // A teleport is used to end the loading screen.  Some cheats pretend to never end the loading screen
