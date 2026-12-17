@@ -711,8 +711,10 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
-        // 被撤销的c03不应该再进入模拟
+        // 被撤销的input不应该再进入模拟
         if (event.isCancelled()
+                || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
+                || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
                 && WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
             player.checkManager.onUncertainAimTick();
@@ -727,6 +729,39 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         TeleportAcceptData teleportData = null;
+        if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
+            WrapperPlayClientTeleportConfirm teleportConfirm = new WrapperPlayClientTeleportConfirm(event);
+
+            if (!Double.isFinite(teleportConfirm.getX()) || !Double.isFinite(teleportConfirm.getY()) || !Double.isFinite(teleportConfirm.getZ()) || !Float.isFinite(teleportConfirm.getYaw()) || !Float.isFinite(teleportConfirm.getPitch())) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
+
+            if (player.getSetbackTeleportUtil().pendingTeleports.isEmpty()) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
+
+            boolean realTp = player.getSetbackTeleportUtil().pendingConfirmIds.remove(teleportConfirm.getTeleportId());
+
+            if (!realTp
+                    // 26.3没在confirm的时候没C03 所以这里不做处理
+                    && !PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3)) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
+
+            // 我其实一直不理解 这个reach 绕过为什么会工作我后面去翻了服务端才发现好像这个东西类似于跟meta data一样
+            // 他服务端就不更新实体位置了 但是实际你客户端还是可以正常发C03 这个其实挺唐的
+            // 这里直接让他进同步逻辑就行了
+            Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
+            teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
+            player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
+        }
 
         if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
             player.serverOpenedInventoryThisTick = false;
