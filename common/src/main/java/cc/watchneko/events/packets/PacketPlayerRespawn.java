@@ -197,6 +197,8 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                     } else {
                         player.lastSprintingForSpeed = false;
                     }
+                } else if (player.vehicleData.lastDummy) {
+                    player.isSprinting = player.lastSprinting;
                 }
 
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
