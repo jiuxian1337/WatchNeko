@@ -28,6 +28,10 @@ final class CloudJson {
         return GSON.toJson(value);
     }
 
+    static void writeTo(Object value, Appendable destination) {
+        GSON.toJson(value, destination);
+    }
+
     static <T> T read(String body, Class<T> type) {
         return GSON.fromJson(body, type);
     }

@@ -29,6 +29,7 @@ public class MultiPlace extends BlockPlaceCheck {
 
     @Override
     public void onBlockPlace(final BlockPlace place) {
+        if (place.isCancelled()) return;
         final BlockFace face = place.getFace();
         final Vector3f cursor = place.cursor;
         final Vector3i pos = place.position;

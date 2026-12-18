@@ -7,7 +7,7 @@ public record KnownInput(boolean forward, boolean backward, boolean left, boolea
     public static final KnownInput DEFAULT = new KnownInput(false, false, false, false, false, false, false);
 
     @Contract(pure = true)
-    public boolean moving() {
-        return forward || backward || left || right || jump;
+    public boolean hasHorizontalInput() {
+        return forward != backward || left != right;
     }
 }

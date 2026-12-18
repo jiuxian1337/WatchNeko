@@ -41,6 +41,7 @@ public class GhostBlockDetector extends Check implements PostPredictionCheck {
 
     // Must process data first to get rid of false positives from ghost blocks
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
+        if (!predictionComplete.isChecked()) return;
         // If the offset is low, there probably isn't ghost blocks
         // However, if we would flag nofall, check for ghost blocks
         if (predictionComplete.getOffset() < 0.001 && (player.clientClaimsLastOnGround == player.onGround || player.inVehicle()))

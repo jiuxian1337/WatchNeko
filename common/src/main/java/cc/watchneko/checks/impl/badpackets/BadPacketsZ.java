@@ -6,29 +6,16 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
-import cc.watchneko.utils.math.Statistics;
-import cc.watchneko.utils.math.Vec2f;
+import cc.watchneko.utils.math.MathUtil;
 
-/**
- * Impossible pitch, from MX's {@code AimInvalidCheck}.
- *
- * <p>It lives with the bad-packet checks because that is what it is: a client reporting a pitch value no
- * legitimate client produces. It reads rotation updates rather than raw packets only because that is where
- * this build keeps decoded rotations.
- *
- * <p>Upstream gives this one enough VL to punish on the first occurrence, and the {@code Invalid} group
- * reproduces that by kicking at one violation. It does not block attacks upstream, so it does not suppress
- * damage here either.
- */
 @CheckData(
         name = "BadPacketsZ",
         configName = "BadPacketsZ",
-        description = "impossible pitch value",
+        description = "out-of-range pitch or repeated sub-step pitch",
         decay = 0.05
 )
 public final class BadPacketsZ extends Check implements RotationCheck {
 
-    private static final float INVALID_PITCH = 90f + 1e-6f;
     private static final int BUFFER_LIMIT = 70;
     private static final int ADD_BUFFER = 20;
 
@@ -40,29 +27,35 @@ public final class BadPacketsZ extends Check implements RotationCheck {
 
     @Override
     public void process(final RotationUpdate update) {
-        if (AimHeuristicGate.blocks(player)) {
-            return;
-        }
-        if (AimHeuristicGate.noPitchChange(update)) {
+        if (!isDetectionEnabled() || AimHeuristicGate.dropRotation(player, update)
+                || update.isCinematic() || update.isCinematic2() || update.getProcessor() == null) {
+            buffer = 0;
             return;
         }
 
-        final Vec2f delta = AimHeuristicGate.referenceDelta(update);
-        final float absDeltaX = Math.abs(Math.abs(update.getTo().getYaw()) - Math.abs(update.getFrom().getYaw()));
-        final float absDeltaY = Math.abs(Math.abs(update.getTo().getPitch()) - Math.abs(update.getFrom().getPitch()));
-
-        if (Statistics.isExponentiallySmall(absDeltaY) && absDeltaY > 0.0 && absDeltaX > 0.5f) {
+        final float yaw = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw()));
+        final float from = update.getFrom().getPitch();
+        final float to = update.getTo().getPitch();
+        final double step = update.getProcessor().getModeY();
+        if (yaw > 0.5f && isSubStep(from, to, step)) {
             buffer += ADD_BUFFER;
             if (buffer > BUFFER_LIMIT) {
-                flagAndAlert("invalid pitch " + delta.y());
-                buffer = BUFFER_LIMIT - 1;
+                flagAndAlert("pitch step=" + Math.abs(to - from) + " mouse step=" + step);
+                buffer = 0;
             }
         } else {
             buffer = Math.max(0, buffer - 1);
         }
+    }
 
-        if (update.getTo().getPitch() > INVALID_PITCH) {
-            flagAndAlert("unlimited pitch " + delta.y());
-        }
+    boolean handlesInvalidPitch() {
+        return isDetectionEnabled();
+    }
+
+    static boolean isSubStep(float from, float to, double step) {
+        if (!(step >= MathUtil.MINIMUM_DIVISOR && step <= 0.615) || Math.abs(from) >= 90 || Math.abs(to) >= 90) return false;
+        final double delta = Math.abs((double) to - from);
+        final double rounding = 2 * Math.max(Math.ulp(from), Math.ulp(to));
+        return delta > rounding && delta < Math.min(0.001, step * 0.25);
     }
 }

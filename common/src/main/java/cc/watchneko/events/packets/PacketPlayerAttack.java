@@ -3,6 +3,7 @@ package cc.watchneko.events.packets;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.badpackets.BadPacketsW;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.PacketEntityHorse;
 import com.github.retrooper.packetevents.PacketEvents;
@@ -26,25 +27,27 @@ public class PacketPlayerAttack extends PacketListenerAbstract {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            WrapperPlayClientInteractEntity interact = new WrapperPlayClientInteractEntity(event);
+        boolean dedicatedAttack = event.getPacketType() == PacketType.Play.Client.ATTACK;
+        if (!event.isCancelled() && (dedicatedAttack || event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY)) {
             PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
 
             if (player == null) return;
 
+            WrapperPlayClientInteractEntity interact = dedicatedAttack ? null : new WrapperPlayClientInteractEntity(event);
+            int entityId = interact == null ? CombatPackets.attackTarget(event) : interact.getEntityId();
             // The entity does not exist
-            if (!player.compensatedEntities.entityMap.containsKey(interact.getEntityId()) && !player.compensatedEntities.serverPositionsMap.containsKey(interact.getEntityId())
+            if (!player.compensatedEntities.entityMap.containsKey(entityId) && !player.compensatedEntities.serverPositionsMap.containsKey(entityId)
                     // the list of entities used to raytrace isn't the same as the list of entities in the world in pre-1.14 (wtf mojang)
-                    && (!player.compensatedEntities.entitiesRemovedThisTick.contains(interact.getEntityId()) || player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_14))) {
+                    && (!player.compensatedEntities.entitiesRemovedThisTick.contains(entityId) || player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_14))) {
                 final BadPacketsW badPacketsW = player.checkManager.getCheck(BadPacketsW.class);
-                if (badPacketsW.flagAndAlert("entityId=" + interact.getEntityId()) && badPacketsW.shouldModifyPackets()) {
+                if (badPacketsW.flagAndAlert("entityId=" + entityId) && badPacketsW.shouldModifyPackets()) {
                     event.setCancelled(true);
                     player.onPacketCancel();
                 }
                 return;
             }
 
-            if (interact.getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
+            if (interact == null || interact.getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
                 if (player.isResetItemUsageOnAttack()) {
                     WatchNekoAPI.INSTANCE.getItemResetHandler().resetItemUsage(player.platformPlayer);
                 }
@@ -55,7 +58,7 @@ public class PacketPlayerAttack extends PacketListenerAbstract {
                     return;
 
                 ItemStack heldItem = player.inventory.getHeldItem();
-                PacketEntity entity = player.compensatedEntities.getEntity(interact.getEntityId());
+                PacketEntity entity = player.compensatedEntities.getEntity(entityId);
                 player.setTarget(entity);
 
                 if (entity != null && (!entity.isLivingEntity || entity.type == EntityTypes.PLAYER || entity.type == EntityTypes.PAINTING
@@ -100,7 +103,7 @@ public class PacketPlayerAttack extends PacketListenerAbstract {
             } else if (interact.getAction() == WrapperPlayClientInteractEntity.InteractAction.INTERACT) {
                 // Interacting with a horse in versions 1.13- will cause the client to
                 // set the player's rotation to the horse's rotation
-                if (player.compensatedEntities.getEntity(interact.getEntityId()) instanceof PacketEntityHorse
+                if (player.compensatedEntities.getEntity(entityId) instanceof PacketEntityHorse
                         && player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_13)) {
                     player.packetStateData.horseInteractCausedForcedRotation = true;
                 }

@@ -16,6 +16,7 @@ import cc.watchneko.manager.player.features.FeatureManagerImpl;
 import cc.watchneko.manager.player.handlers.DefaultResyncHandler;
 import cc.watchneko.platform.api.player.PlatformPlayer;
 import cc.watchneko.predictionengine.MovementCheckRunner;
+import cc.watchneko.predictionengine.MovementSimulation;
 import cc.watchneko.predictionengine.PointThreeEstimator;
 import cc.watchneko.predictionengine.UncertaintyHandler;
 import cc.watchneko.utils.anticheat.LogUtil;
@@ -109,6 +110,7 @@ public class PlayerData implements GrimUser {
     public final ActionManager actionManager;
     public final PunishmentManager punishmentManager;
     public final MovementCheckRunner movementCheckRunner;
+    public final MovementSimulation movementSimulation;
     public final SyncedTags tagManager;
     public final PacketOrderProcessor packetOrderProcessor = new PacketOrderProcessor(this);
     public final long joinTime = System.currentTimeMillis();
@@ -120,7 +122,10 @@ public class PlayerData implements GrimUser {
     public final CompensatedWorld compensatedWorld;
     public final CompensatedEntities compensatedEntities;
     public final CompensatedInventory inventory;
+    public final CompensatedCameraEntity cameraEntity;
+    public final CompensatedOpenWindow openWindow = new CompensatedOpenWindow();
     public final LatencyUtils latencyUtils = new LatencyUtils(this);
+    public final MovementReceipts movementReceipts = new MovementReceipts(this);
     public final PointThreeEstimator pointThreeEstimator;
     public final TrigHandler trigHandler = new TrigHandler(this);
     public final PacketStateData packetStateData = new PacketStateData();
@@ -266,9 +271,6 @@ public class PlayerData implements GrimUser {
      */
     public final RotationSequence rotationSequence = new RotationSequence();
     public boolean serverOpenedInventoryThisTick;
-    public boolean hasInventoryOpen;
-    public long lastInventoryOpen;
-    public String inventoryDesyncStatus = "NOT_DESYNCED";
     // end config
     public boolean noModifyPacketPermission = false;
     public boolean noSetbackPermission = false;
@@ -317,14 +319,18 @@ public class PlayerData implements GrimUser {
     private boolean resetItemUsageOnSlotChange;
     private boolean mitigateDamageEnabled = true;
     @Getter
-    private long mitigateDamageTime;
+    private volatile long mitigateDamageTime;
     private @Nullable UserConnection viaUserConnection;
 
     public PlayerData(@NonNull User user) {
         this.user = user;
         this.uuid = user.getUUID();
+        movementSimulation = new MovementSimulation(WatchNekoAPI.INSTANCE.getConfigManager().getConfig());
         fireworks = new CompensatedFireworks(this); // Must be before checkmanager
         inventory = new CompensatedInventory(this);
+        // Must be before checkmanager; resolves the self entity lazily because compensatedEntities
+        // is created after the check manager.
+        cameraEntity = new CompensatedCameraEntity(this);
 
         lastInstanceManager = new LastInstanceManager(this);
         actionManager = new ActionManager(this);
@@ -916,10 +922,12 @@ public class PlayerData implements GrimUser {
                 || isGlider(inventory.getBoots(), EquipmentSlot.OFF_HAND);
     }
 
-    public void resyncPose() {
-        if (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_14) && platformPlayer != null) {
-            platformPlayer.setSneaking(!platformPlayer.isSneaking());
-        }
+    /**
+     * Makes the server resend the shared entity flags so the client stops showing a glide the server
+     * never accepted.
+     */
+    public void resyncGlidingState() {
+        if (platformPlayer != null) platformPlayer.resyncSharedFlags();
     }
 
     public boolean canPlaceGameMasterBlocks() {
@@ -938,7 +946,9 @@ public class PlayerData implements GrimUser {
 
     @Contract(pure = true)
     public boolean supportsEndTick() {
-        return getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_2);
+        return getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2)
+                && (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_2)
+                || movementSimulation.readsTranslatedTickEnd());
     }
 
     @Contract(pure = true)
@@ -1038,6 +1048,7 @@ public class PlayerData implements GrimUser {
         for (AbstractCheck value : checkManager.allChecks.values()) value.reload();
         // reload punishment manager
         punishmentManager.reload(config);
+        checkManager.getXRay().reset();
     }
 
     @Override

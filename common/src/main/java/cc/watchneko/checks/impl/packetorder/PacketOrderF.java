@@ -23,19 +23,22 @@ public class PacketOrderF extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
+        if (event.isCancelled()) return;
         if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
+                || event.getPacketType() == PacketType.Play.Client.ATTACK
                 || event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || event.getPacketType() == PacketType.Play.Client.USE_ITEM
-                || event.getPacketType() == PacketType.Play.Client.PICK_ITEM
+                || PacketOrderProcessor.isPickItem(event.getPacketType())
                 || event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING
                 || (event.getPacketType() == PacketType.Play.Client.CLIENT_STATUS
                 && new WrapperPlayClientClientStatus(event).getAction() == WrapperPlayClientClientStatus.Action.OPEN_INVENTORY_ACHIEVEMENT)
         )
             if (player.packetOrderProcessor.isSprinting() || player.packetOrderProcessor.isSneaking()) {
                 String verbose = "action=" + (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY ? "interact"
+                        : event.getPacketType() == PacketType.Play.Client.ATTACK ? "attack"
                         : event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT ? "place"
                         : event.getPacketType() == PacketType.Play.Client.USE_ITEM ? "use"
-                        : event.getPacketType() == PacketType.Play.Client.PICK_ITEM ? "pick"
+                        : PacketOrderProcessor.isPickItem(event.getPacketType()) ? "pick"
                         : event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING ? "dig"
                         : "openInventory")
                         + ", sprinting=" + player.packetOrderProcessor.isSprinting()

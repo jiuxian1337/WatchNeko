@@ -93,6 +93,8 @@ public class InitManager {
     }
 
     public void stop() {
+        cc.watchneko.cloud.CloudGateway.shutdown();
+        cc.watchneko.cloud.RecordingSessions.clear();
         for (StoppableInitable initable : initializersOnStop)
             try {
                 initable.stop();

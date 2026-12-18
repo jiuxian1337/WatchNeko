@@ -20,19 +20,19 @@ public class NoSwingBreak extends Check implements BlockBreakCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
-        if (blockBreak.action != DiggingAction.CANCELLED_DIGGING) {
+        if (!blockBreak.isCancelled() && blockBreak.action != DiggingAction.CANCELLED_DIGGING) {
             sentBreak = true;
         }
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.ANIMATION) {
+        if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.ANIMATION) {
             sentAnimation = true;
         }
 
         if (isTickPacket(event.getPacketType())) {
-            if (sentBreak && !sentAnimation) {
+            if (!event.isCancelled() && sentBreak && !sentAnimation && player.isTickingReliablyFor(3)) {
                 flagAndAlert();
             }
 

@@ -35,12 +35,18 @@ public final class CloudClient {
      */
     public Optional<ModelMetadata> fetchModelMetadata() {
         CloudResponse response = transport.exchange(
-                new CloudRequest("GET", CloudContract.MODEL_PATH, headers(false), null));
+                new CloudRequest("GET", queryPath("model"), headers(false), null));
         if (response.status() == 404) {
             return Optional.empty();
         }
         requireOk(response, "model metadata");
-        return Optional.of(CloudJson.read(response.body(), ModelMetadata.class));
+        final ModelMetadata metadata = CloudJson.read(response.body(), ModelMetadata.class);
+        requireVersion(metadata.contractVersion());
+        if (settings.version() == 2 && (!CloudContract.V2_FEATURE_SCHEMA.equals(metadata.featureSchema())
+                || metadata.deploymentGeneration() < 1)) {
+            throw new IllegalArgumentException("Unexpected model feature schema");
+        }
+        return Optional.of(metadata);
     }
 
     /**
@@ -49,14 +55,17 @@ public final class CloudClient {
      * <p>Samples are sent as one batch; the answer carries one verdict per sample.
      */
     public InferenceResult infer(List<FeatureSample> samples) {
-        JsonObject body = new JsonObject();
-        body.addProperty("contract_version", CloudContract.CONTRACT_VERSION);
-        body.add("samples", samplesToJson(samples));
+        JsonObject body = sampleBody(settings.version(), samples);
 
         CloudResponse response = transport.exchange(
-                new CloudRequest("POST", CloudContract.INFERENCE_PATH, headers(true), CloudJson.write(body)));
+                new CloudRequest("POST", queryPath("inference"), headers(true), CloudJson.write(body)));
         requireOk(response, "inference");
-        return CloudJson.read(response.body(), InferenceResult.class);
+        final InferenceResult result = CloudJson.read(response.body(), InferenceResult.class);
+        requireVersion(result.contractVersion());
+        if (settings.version() == 2 && result.deploymentGeneration() < 1) {
+            throw new IllegalArgumentException("Invalid deployment generation");
+        }
+        return result;
     }
 
     /**
@@ -67,16 +76,48 @@ public final class CloudClient {
      */
     public SampleUploadResult uploadSamples(
             String recordingSessionId, Label label, List<FeatureSample> samples) {
-        JsonObject body = new JsonObject();
-        body.addProperty("contract_version", CloudContract.CONTRACT_VERSION);
+        return uploadSamples(recordingSessionId, label, samples, settings.version());
+    }
+
+    public SampleUploadResult uploadSamples(
+            String recordingSessionId, Label label, List<FeatureSample> samples, int version) {
+        JsonObject body = sampleBody(version, samples);
         body.addProperty("recording_session_id", recordingSessionId);
         body.add("label", CloudJson.toTree(label));
-        body.add("samples", samplesToJson(samples));
 
         CloudResponse response = transport.exchange(
-                new CloudRequest("POST", CloudContract.SAMPLES_PATH, headers(true), CloudJson.write(body)));
+                new CloudRequest("POST", "/v" + version + "/samples", headers(true), CloudJson.write(body)));
         requireOk(response, "sample upload");
         return CloudJson.read(response.body(), SampleUploadResult.class);
+    }
+
+    private String queryPath(final String operation) {
+        final String path = "/v" + settings.version() + "/" + operation;
+        return settings.shadow() ? path + "?shadow=true" : path;
+    }
+
+    private void requireVersion(final int actual) {
+        if (actual != settings.version()) {
+            throw new IllegalArgumentException("Unexpected cloud protocol version " + actual);
+        }
+    }
+
+    private static JsonObject sampleBody(final int version, final List<FeatureSample> samples) {
+        final int dimensions = CloudContract.featureDimensions(version);
+        final JsonObject body = new JsonObject();
+        body.addProperty("contract_version", version);
+        if (version == 2) {
+            body.addProperty("feature_schema", CloudContract.V2_FEATURE_SCHEMA);
+        }
+        final JsonArray array = new JsonArray();
+        for (final FeatureSample sample : samples) {
+            if (sample.features().length != dimensions) {
+                throw new IllegalArgumentException("Sample does not match protocol version " + version);
+            }
+            array.add(sampleToJson(sample));
+        }
+        body.add("samples", array);
+        return body;
     }
 
     private Map<String, String> headers(boolean carriesJsonBody) {
@@ -88,14 +129,6 @@ public final class CloudClient {
             headers.put(CloudContract.HEADER_CONTENT_TYPE, CloudContract.CONTENT_TYPE_JSON);
         }
         return headers;
-    }
-
-    private static JsonArray samplesToJson(List<FeatureSample> samples) {
-        JsonArray array = new JsonArray();
-        for (FeatureSample sample : samples) {
-            array.add(sampleToJson(sample));
-        }
-        return array;
     }
 
     private static JsonObject sampleToJson(FeatureSample sample) {
@@ -114,7 +147,20 @@ public final class CloudClient {
     private static void requireOk(CloudResponse response, String operation) {
         if (response.status() != 200) {
             throw new CloudContractException(
-                    response.status(), operation + " answered " + response.status() + ": " + response.body());
+                    response.status(), operation + " answered " + response.status() + ": " + response.body(),
+                    headerInteger(response.retryAfter(), -1), headerInteger(response.batchLimit(), 0));
         }
+    }
+
+    private static int headerInteger(String value, int fallback) {
+        if (value != null) {
+            try {
+                final int parsed = Integer.parseInt(value.trim());
+                return parsed >= 0 ? parsed : fallback;
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
     }
 }

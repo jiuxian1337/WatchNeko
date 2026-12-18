@@ -54,6 +54,11 @@ public final class HttpCloudTransport implements CloudTransport {
         try {
             final HttpResponse<String> response =
                     client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 429) {
+                return new CloudResponse(response.statusCode(), response.body(),
+                        response.headers().firstValue(CloudContract.HEADER_RETRY_AFTER).orElse(null),
+                        response.headers().firstValue(CloudContract.HEADER_BATCH_LIMIT).orElse(null));
+            }
             return new CloudResponse(response.statusCode(), response.body());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

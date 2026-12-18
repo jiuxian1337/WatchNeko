@@ -16,23 +16,18 @@ public class BadPacketsD extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (player.packetStateData.lastPacketWasTeleport) return;
+        if (event.isCancelled() || player.packetStateData.lastPacketWasTeleport
+                || event.getPacketType() != PacketType.Play.Client.PLAYER_ROTATION
+                && event.getPacketType() != PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION) return;
 
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_ROTATION || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION) {
-            final float pitch = new WrapperPlayClientPlayerFlying(event).getLocation().getPitch();
-            if (pitch > 90 || pitch < -90) {
-                // Ban.
-                if (flagAndAlert("pitch=" + pitch)) {
-                    if (shouldModifyPackets()) {
-                        // prevent other checks from using an invalid pitch
-                        if (player.yRot > 90) player.yRot = 90;
-                        if (player.yRot < -90) player.yRot = -90;
+        final float pitch = new WrapperPlayClientPlayerFlying(event).getLocation().getPitch();
+        if (Math.abs(pitch) <= 90) return;
 
-                        event.setCancelled(true);
-                        player.onPacketCancel();
-                    }
-                }
-            }
+        final BadPacketsZ invalid = player.checkManager.getRotationCheck(BadPacketsZ.class);
+        final Check check = invalid.handlesInvalidPitch() ? invalid : this;
+        if (check.isEnabled() && check.flagAndAlert("pitch=" + pitch) && check.shouldModifyPackets()) {
+            event.setCancelled(true);
+            player.onPacketCancel();
         }
     }
 }

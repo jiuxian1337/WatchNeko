@@ -6,7 +6,7 @@
 
 改完之后输入 `/watchneko reload` 生效（**数据库设置除外**，那个必须重启服务器）。
 
-> ⚠️ **升级插件后，新增的配置项会自动补进你已有的 `config.yml`。** 插件启动时（以及 `/watchneko reload` 时）会把新版默认文件里有、你文件里没有的键**连同注释**插进去，已有内容一行都不会改。
+> ⚠️ **升级插件后，新增的配置项会自动补进你已有的 `config.yml`。** 插件启动时和运行 `/watchneko reload` 时，会连同注释补齐缺失项，并保留已有配置值。
 >
 > - 补之前会先备份成 `config.yml.bak`（`messages.yml` / `discord.yml` 同理）。
 > - 只补缺失的键，不会覆盖你改过的值，也不会删任何东西。
@@ -309,6 +309,13 @@ mitigate-damage:
 **这是整个插件最核心的检测**，判断玩家移动是否违反游戏物理。抓 Fly、Speed、Step 等。
 
 ```yaml
+movement:
+    engine: unified
+```
+
+`movement.engine` 默认使用 `unified`。统一引擎按客户端确认推进虚拟世界，并使用版本化方块碰撞盒和实体位置候选。设为 `legacy` 可切回旧引擎。运行 `/watchneko reload` 后，新连接采用新设置。已连接的玩家重新加入后切换引擎。可以用 `/watchneko perf` 查看每个引擎的连接数。
+
+```yaml
 Simulation:
     setback-decay-multiplier: 0.999
     threshold: 0.03
@@ -363,7 +370,7 @@ Phase:
     decay: 0.005
 ```
 
-检查玩家是否穿墙。`setbackvl: 1` 表示违规 1 次就拉回（因为错误方块可能让人爬墙，这个检查相对稳定，可以激进一点）。
+`Phase` 默认启用，累计违规等级超过 `setbackvl` 时拉回。随包的 `punishments.yml` 用独立的 `Phase` 组记录和提醒。已有服可把随包的 `Phase` 组加入现有处罚配置，再运行 `/watchneko reload` 启用。
 
 ### `NoFallB` — 摔落伤害伪造
 
@@ -444,6 +451,8 @@ ScaffoldB:
 
 想临时关掉某一项，把它设成 `false` 即可。
 
+`ScaffoldE` 只统计可关联到服务端确认的连续搭桥放置的短潜行。违规处理由 `punishments.yml` 设置，原先的 `ScaffoldE.cancelvl` 已移除。
+
 ### `NoSlowA` — 用物品不减速
 
 ```yaml
@@ -464,6 +473,19 @@ NoSlowA:
 | `buffer-decay` | 玩家正常使用物品并被减速时，每 tick 减少多少缓冲值 |
 | `setbackvl` | 违规多少次拉回。`0` = 不拉回 |
 | `decay` | 玩家正常使用物品并被减速时，违规值衰减多少 |
+
+### `NoSlowC` — 物品减速双候选
+
+`NoSlowC.enabled` 默认为 `true`。它用同一帧的移动预测分别验证减速和未减速两组候选。两组证据都须在同一段物品使用期间出现。达到补算上限的未决帧不计证据。
+
+默认处罚配置通过 `NoSlow` 组匹配此检查。自定义组仅列出特定检查名时，可把 `NoSlowC` 加入对应组。
+
+| 设置 | 默认值 | 说明 |
+|---|---:|---|
+| `fit-distance` | 0.003 | 候选可拟合位移的最大残差，单位为方块。 |
+| `reject-distance` | 0.012 | 排除整组候选的残差下限，须大于 `fit-distance`。 |
+| `required-unslowed-ticks` | 4 | 同一物品使用段内需要的纯未减速证据帧数。 |
+| `max-additional-candidates` | 64 | 每个移动帧在主预测之外最多计算的碰撞候选数。 |
 
 ### `VelocityA` / `VelocityB` — 击退
 
@@ -499,7 +521,7 @@ VelocityB:
 >
 > `max-advantage` / `immediate-setback-threshold` 填负数会被当成 `Double.MAX_VALUE`（等于关闭）。
 
-### `TimerA` / `TimerLimit` / `NegativeTimer` / `VehicleTimer` — 时间加速
+### `TimerA` / `TimerLimit` / `VehicleTimer` — 时间加速
 
 ```yaml
 TimerA:
@@ -507,8 +529,6 @@ TimerA:
     drift: 120
 TimerLimit:
     ping-abuse-limit-threshold: 1000
-NegativeTimer:
-    drift: 1200
 VehicleTimer:
     setbackvl: 10
 ```
@@ -543,6 +563,61 @@ Reach:
 
 > 关于 `threshold: 0.03`：1.9–1.18.1（不含 1.18.2）或某些客户端/服务器组合存在 **0.03 的距离增加**，这是协议变更导致的。这个检查在 **1.8 服务器上的 1.7/1.8 客户端**效果最好。
 
+### `Baritone` — 挖掘与放置瞄准
+
+`Baritone.enabled` 默认为 `true`。检测观察挖掘前的精确转向和持续瞄准、已确认放置前的转向，以及挖掘时俯仰固定且水平往复转动的行为。固定俯仰判定需要近期挖掘瞄准证据或第二批独立方块上的复现。四种行为共用 `Baritone` 的违规计数，详细告警包含触发的模式。
+
+随包的 `Baritone` 组只记录和告警。已有服务器使用当前 `punishments.yml` 中匹配 `Baritone` 的规则。
+
+### `XRayA`、`XRayB`、`XRayC` — 矿脉发现行为
+
+三项默认开启。将对应检查的 `.enabled` 设为 `false` 可关闭。每项的 `blocks` 留空时继承 `XRay.blocks`，默认观测钻石矿、深层钻石矿和远古残骸。
+
+| 检测 | 判定 |
+|---|---|
+| `XRayA` | 统计在爆炸露矿之前已经对封闭矿石开始挖掘的发现。能识别引爆者时，只统计其他来源的爆炸。同一爆炸在一个窗口只贡献一次命中，默认每 8 个有效发现评估一次。 |
+| `XRayB` | 在两次独立矿脉发现之间，从挖出的相邻方块计算连通路线和高度变化。当前矿点须由这一段挖掘揭开。露出前已经开始挖掘的矿点加权，经过自然开口的矿道降低权重。`fake-cave-detection` 为告警提供人工矿道上下文。 |
+| `XRayC` | 在破坏首块之前用 26 邻接搜索矿脉。每个计分样本都要求挖掘开始时矿石仍封闭，且服务端之后确认该矿石露出。默认连续 3 个符合条件且少于 4 块的完整矿脉会触发告警。 |
+
+已加载且属于当前区域的方块才参与扫描。A、B 使用半径 5 格、最多读取 96 个方块的矿脉扫描，C 使用自己的 `distance` 和 `max-scan-blocks`。有自然开口与矿石直接相邻时，环境判为开放。矿石的放置、搬运和已发现记录在本次插件运行期间跨区块卸载和配置重载保留。随包规则只记录和提醒。
+
+升级时，原 `XRayD/E/F` 的配置分别迁移到 `XRayA/B/C`，旧版共用列表迁移到 `XRay.blocks`。迁移保留已有的 `enabled: false`。旧处罚规则中的检查名和权限仍可匹配。已有服务器若缺少对应的处罚组，可将下例加到 `Punishments` 下。
+
+```yaml
+    XRayA:
+        remove-violations-after: 300
+        checks:
+            - "XRayA"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
+```
+
+### `FairReach` — PvP 延迟补偿上限
+
+```yaml
+FairReach:
+    enabled: true
+    block-impossible-hits: false
+    max-ping-compensation-ms: 300
+    reach-leniency: 0.1
+```
+
+FairReach 比较常规补偿和设有延迟上限时的攻击距离，只评估玩家之间的攻击。默认开启，通过服务端日志中的 `[FairReach]` 和 `would block` 记录观察结果。将 `block-impossible-hits` 设为 `true` 可拦截这些命中。
+
+`max-ping-compensation-ms` 设置目标位置等待回执的补偿上限。检测额外给目标位置插值留出时间。`reach-leniency` 是额外的距离容差，单位为方块。结果单独记录，与作弊违规和自动处罚分开。
+
+### `CrashJ` 至 `CrashS` — 实验性收包防护
+
+这十项检查由 `experimental-checks` 启用，并由 `Crash` 组匹配。协议格式错误仍按该组的规则记录违规，随包规则会在首次违规时踢出玩家。达到服务端配置的内容、流量或频道限制时，检查会丢弃对应包并限频记录到控制台。这类丢包独立于处罚组和 `packet-spam-threshold` 的违规计数。Tab 补全与插件频道的自定义限制列表默认留空。
+
+检查覆盖书本编辑、创造模式物品、收包频率、插件频道、告示牌、配方、命令补全和背包数据。
+
+- `CrashJ` 和 `CrashL` 的速率按配置持续补充预算，默认可吸收约两秒额度的短时突发。`CrashJ.min-edit-interval-ms` 限制平均编辑速率。`CrashL` 会排除 WatchNeko 已匹配的事务回包。
+- `CrashN.max-packet-bytes` 按包 ID 之后的载荷长度计数。`CrashO.max-payload-bytes` 最高为 PacketEvents 支持的 32,767 字节，`BungeeCord` 与 `bungeecord:main` 视为同一频道。
+- `CrashP.max-sign-line-bytes` 默认是 1,152 字节，可容纳协议允许的 384 个 UTF-16 单元。已有配置中的旧默认值 384 按新默认上限处理。
+- `CrashQ` 支持 1.21.2 及以上版本的配方公告，收到同协议的完整配方书后才校验公告 ID。`CrashS` 在原生协议下用已确认的窗口布局检查槽位范围。
+
 ### `PingSpoofB` / `C` / `D` — 延迟伪造
 
 ```yaml
@@ -563,16 +638,20 @@ PingSpoofD:
 
 > 📌 这三个的 `cancelVL: 0` 同样是**「第一次违规就取消」**的意思（和上面 `cancelvl` 规则一致，只是大小写不同）。想关掉就填 `-1`。
 
-### `InteractA` / `InteractB` — 交互
+### `InteractA` / `InteractB` / `InteractC` — 交互
 
 ```yaml
 InteractA:
-    cancelVL: 0
+    cancelvl: 0
 InteractB:
-    cancelVL: 0
+    cancelvl: 0
+InteractC:
+    cancelvl: 0
 ```
 
-> 📌 同上：`0` = 第一次违规就取消，`-1` = 永不取消。
+`cancelvl` 设为 `0` 时会在第一次违规时取消操作，设为 `-1` 时只记录违规。
+
+`InteractC` 检查村民交易、操作盔甲架等右键实体时的方块遮挡。它覆盖普通交互和带点击位置的交互。
 
 ### `AutoclickerA` — 连点器
 
@@ -597,6 +676,50 @@ AutoclickerA:
 | `entropy-jiff-min` / `max` | 熵的判定区间 |
 
 **看不懂这些参数很正常**——它们是通过统计学方法分析点击规律的。改动前建议先用 `/watchneko verbose` 观察一段时间，确认当前默认值在你服务器上是否误报。
+
+### `AutoclickerB` — 有序点击窗口
+
+`AutoclickerB.enabled` 默认为 `true`。它采集对有效目标的攻击包到达间隔，比较两段连续、互不重叠的窗口。检查会跳过近常量窗口和具有显著短周期节拍的窗口，过短或过长的间隔会中断采样。
+
+随包配置通过 `InputTiming` 组记录和告警。保留自定义处罚文件的服务器可将 `AutoclickerB` 加入观察组。
+
+配置只有旧的 `AutoclickerF` 区段时，插件会将它迁移至 `AutoclickerB` 并保留设置。两个区段同时存在时使用 `AutoclickerB`。旧名仍可用于自定义处罚和权限。
+
+| 设置 | 默认值 | 说明 |
+|---|---:|---|
+| `window-size` | 24 | 每段窗口的间隔数。 |
+| `required-matches` | 2 | 连续匹配的独立窗口对数。 |
+| `max-gap-ms` | 350 | 可计入窗口的最大间隔。 |
+| `combat-window-ms` | 3000 | 战斗采样在上次攻击之后保留的最长时间。 |
+| `min-correlation` | 0.95 | 两段序列的最低 Pearson 相关系数。 |
+| `max-relative-error` | 0.10 | 两段间隔的最大相对平均绝对差。 |
+| `min-deviation-ms` | 4.0 | 两段窗口各自所需的最低标准差。 |
+
+### `CPSLimit` 可选近战规则
+
+```yaml
+CPSLimit:
+    enabled: true
+    max-cps: 20
+    damage-multiplier: 0.25
+    duration-ms: 250
+```
+
+插件默认在玩家交战期间统计主手挥手。最近一秒的点击数持续超过 `max-cps` 时，近战 PvP 命中在 `duration-ms` 内按 `damage-multiplier` 结算。若已有更低的伤害倍率，取较低值。可将 `CPSLimit.enabled` 设为 `false`，也可通过 `watchneko.exempt.cpslimit` 豁免指定玩家。
+
+### `AutoTotem` — 图腾补充时序
+
+实验检查。开启 `experimental-checks` 后生效，`AutoTotem.enabled` 可单独关闭。检查关联副手图腾触发事件和发给玩家的状态包，将点击包与背包事件配对，并在下一刻核对副手。检测依据是鼠标拾取后放入副手的快速点击配对，每次触发最多贡献一个样本。
+
+| 设置 | 默认值 | 说明 |
+|---|---:|---|
+| `sample-size` | 8 | 鼠标补充方式的采样窗口大小。 |
+| `rapid-pairs` | 4 | 鼠标拾取后快速放入副手的最少次数。 |
+| `rapid-gap-ms` | 5 | 两次点击的接收间隔上限。 |
+| `max-replenish-ms` | 1500 | 发送图腾状态包至收到补充操作的最长时间。 |
+| `max-deviation-ms` | 15 | 为已满足快速点击条件的窗口标注节奏一致性的标准差上限。 |
+
+时间使用状态包发送和补充包接收时刻。网络合包可能压缩点击间隔，相近时间收到其他包的样本会跳过。默认 `AutoTotem` 惩罚组记录并提醒，已有服务器需在自己的 `punishments.yml` 中增加匹配 `AutoTotem` 的规则。
 
 ### 瞄准检测
 
@@ -662,8 +785,11 @@ AnalysisA:
         server-id: "survival-1"
         timeout-ms: 2000
     batch-size: 8
+    # max-batch-size: 32
+    batch-wait-ms: 100
     analysis-window-size: 10
     min-cheat-votes: 8
+    max-vote-age-ms: 0
     local-gate-min-energy: 1.25
     quota-cooldown-ms: 30000
     debug-log: false
@@ -676,16 +802,24 @@ AnalysisA:
 | `cloud.api-key` | `""` | 租户 API key，与 `server-id` 一起认证 |
 | `cloud.server-id` | `""` | 本服标识，用于按服统计与样本归属 |
 | `cloud.timeout-ms` | `2000` | 单次请求超时（毫秒） |
-| `batch-size` | `8` | 攒够多少样本发一次；同一玩家同时最多一个请求在途 |
+| `batch-size` | `8` | 同服样本达到此数量即可发批。每服最多两个推理请求在途，同一玩家同时最多在一个请求中 |
+| `max-batch-size` | 跟随 `batch-size` | 单次推理请求的样本上限。设得更大时，达到发批门槛后可额外等最多 1 ms 聚合突发样本。实测见云端服务文档 |
+| `batch-wait-ms` | `100` | 通道空闲且样本可发送时，最多凑批的毫秒数。实际取此值和请求超时一半的较小值。`0` 表示一有空闲通道就发送 |
 | `analysis-window-size` | `10` | 投票窗口大小 |
 | `min-cheat-votes` | `8` | 窗口内至少多少个 cheat-like 裁决才告警 |
-| `local-gate-min-energy` | `1.25` | 超出配额时只发送能量不低于此值的窗口；静止窗口不携带瞄准信号 |
-| `quota-cooldown-ms` | `30000` | 收到 429 后只发高能量样本的持续时间 |
+| `max-vote-age-ms` | `0` | 投票窗口内最早和最新攻击之间的最大跨度，单位毫秒。`0` 关闭跨度上限。回放可使用 `--max-vote-age-ms` 对齐该设置 |
+| `min-vote-rotations` | `0` | 旋转覆盖加权投票所需的不同旋转数。非零时同时检查票数、旋转覆盖和其中的可疑旋转比例。稀疏窗的未录制间隔不计入覆盖。冻结回放可用 `--min-vote-rotations` 对齐该设置 |
+| `local-gate-min-energy` | `1.25` | 收到无退避提示的旧式 429 后，允许发送的最低窗口能量 |
+| `quota-cooldown-ms` | `30000` | 旧式 429 触发能量过滤的持续时间，单位毫秒 |
 | `debug-log` | `false` | 打印丢样与云端失败信息 |
+
+云端提供 `Retry-After` 和下一批容量时，插件按本服共享的等待时间与批上限安排推理。等待期间的样本继续受原有推理截止时间约束。
+
+16 窗发批、32 窗封顶的两轮本机压测覆盖 16→64→16 名活跃玩家的流量切换。每名玩家每秒产生 10 个窗口，峰值阶段全部送达，窗口提交到收到裁决的 p95 为 129–159 ms。 [压测条件与对照](../cloud-service/README.md#微批处理负载对照)
 
 ### 它与惩罚的关系
 
-云端裁决**只累加 VL**。是否踢人仍由 `punishments.yml` 里的 `Analysis` 组决定——那一组按检查名子串匹配，所以 `AnalysisA` 自动继承它，不需要新增配置。
+正式云端裁决累加 VL，并按 `mitigate-damage-ms` 减伤。`0` 关闭这条检查的减伤。随包的 `Aim` 组通过 `Analysis` 匹配 `AnalysisA`，由该组的命令决定何时踢人。
 
 ### 三种不会误判的情形
 
@@ -705,19 +839,19 @@ AnalysisA:
 
 | 检查 | 抓什么 | 加 VL | 命中后减伤 |
 |---|---|---|---|
-| `AnalysisB` | 十次旋转窗口内的统计特征（随机化缺陷、同步、常量、快照） | 是 | — |
+| `AnalysisB` | 同一战斗目标的旋转统计，以及从不同俯仰反复转到同一固定角度 | 是 | — |
 | `AnalysisC` | `AnalysisB` 的 component 分数累积 | **否** | 3500 ms |
 | `AnalysisD` | `AnalysisB` 的 interpolation 分数累积 | **否** | 2500 ms |
 | `AnalysisE` | 连续旋转增量共享同一个公约数 | **否** | 4000 ms |
 | `AnalysisF` | 六十个样本里离群值与重复值都过少 | **否** | 4000 ms |
 | `AnalysisG` | 一百个样本里出现重复的增量序列 | 是 | 5000 ms |
-| `AnalysisH` | 一次大幅旋转夹在两次小幅旋转之间 | 是 | — |
+| `AnalysisH` | 攻击包附近的孤立大幅 yaw 转动 | 是 | — |
 | `AnalysisI` | 增量向量角度连续三次完全相同 | 是 | — |
 | `AnalysisJ` | 二十五次旋转窗口的统计量（IQR、z 值、机器人模式、不可能值） | 是 | — |
 | `AnalysisK` | `AnalysisJ` 的 IQR 累积 | 是 | — |
 | `AnalysisL` | `AnalysisJ` 的 z 值累积 | 是 | 5500 ms |
 | `AnalysisM` | 熵稳定性、不同值过少、尖峰模型、随机化缺陷 | 是 | — |
-| `AnalysisN` | `AnalysisM` 的熵稳定性累积 | **否** | 5000 ms |
+| `AnalysisN` | `AnalysisM` 的熵稳定性和有序双轴变化累积 | **否** | 5000 ms |
 | `AnalysisO` | `AnalysisM` 的不同值过少累积 | 是 | 3000 ms |
 
 **减伤只出现在 C/D/E/F/G/L/N/O 上**。`AnalysisB` 的随机化缺陷、`AnalysisH`、`AnalysisI`、`AnalysisJ`、`AnalysisM` 只加 VL、不压低伤害。
@@ -775,13 +909,13 @@ AnalysisO:
 - `AnalysisB`、`AnalysisG`、`AnalysisH`、`AnalysisI`、`AnalysisJ`、`AnalysisL`、`AnalysisM`、`AnalysisO` 进默认的 `Analysis` 组，与其他 Analysis 检测共用阈值。
 - `AnalysisC`、`AnalysisD`、`AnalysisE`、`AnalysisF`、`AnalysisK`、`AnalysisN` 被 `!` 从 `Analysis` 组剔除，放进 `NoPenalty` 组：只记录、只提醒，永不踢人。
 
-> ⚠️ `punishments.yml` 的 `checks` 列表**按顺序处理**：`- "!AnalysisC"` 必须写在 `- "Analysis"` 之后，否则排除不生效，这些检测会重新开始累计违规。
+> 组内的 `"!AnalysisC"` 会从 `"Analysis"` 的匹配结果中排除 `AnalysisC`，可以写在匹配项前后。
 
 ---
 
 ## `BadPacketsZ` — 不可能的俯仰角
 
-`BadPacketsZ` 判断客户端上报了正常客户端不会产生的 pitch 值。
+`BadPacketsZ` 检查俯仰越界以及反复小于已估计鼠标步长的俯仰变化。步长分支使用前后俯仰的实际角差，跳过平滑镜头和碰到俯仰上限的更新。
 
 默认配置把它从 `BadPackets` 组剔除，单独放进 `Invalid` 组：**一次就踢**。
 
@@ -810,10 +944,54 @@ experimental-checks: false
 
 | 值 | 效果 |
 |---|---|
-| `false`（默认） | 不启用实验性检测 |
-| `true` | **启用实验性检测** |
+| `false`（默认） | 由全局开关控制的实验检测处于关闭状态 |
+| `true` | 启用由全局开关控制的实验检测 |
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
+
+`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 除各自的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
+
+`PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
+
+`PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
+
+`AimD` 和 `AimJ` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
+
+### `ChestStealer`、`ScaffoldF` 和 `AimX`
+
+三个检查都需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性取物搭桥和转向检查)
+
+| 检查 | 判定依据 |
+|---|---|
+| `ChestStealer` | 在多个储物容器会话里，玩家通过 Shift 点击或数字键快速、稳定地取出不同槽位的物品，并随即关窗。每次取物需匹配补偿后的窗口、服务端点击事件和物品转移。 |
+| `ScaffoldF` | 目标下方和侧边的地形存在空隙，后续方块依附近期已确认放置的方块。结合放置间隔、方向变化、脚下状态与转向量评分。 |
+| `AimX` | 持续攻击同一名玩家时，对齐补偿后的目标位置，比较实际水平转向与对准目标所需转向。要求多个采样窗口内的关系稳定。 |
+
+### `AimY` 和 `AimZ`
+
+这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。需要把 `experimental-checks` 设为 `true`，并分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
+
+| 检查 | 判定依据 |
+|---|---|
+| `AimY` | 检查 yaw 与 pitch 之间约每 20 个客户端刻重复的扰动。多个周期窗口还需由独立的制动片段佐证。 |
+| `AimZ` | 比较多个幅度的转向制动和收尾形状，使用平滑曲线拟合筛除常见的平滑转向。 |
+
+对应检查的 `debug-log` 默认关闭。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
+
+处罚组按检查全名匹配。随包配置为两项分别提供使用 `[log]` 和 `[alert]` 的规则，可复制到已有的 `punishments.yml`。
+
+### 连点和旧版输入时序
+
+这些检查需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包的 `InputTiming` 组只记录和告警。 [处罚配置](punishments.md#输入时序检查)
+
+| 检查 | 判定依据 |
+|---|---|
+| `AutoclickerC` | 在独立窗口内分析战斗挥手间隔的相邻差分与重复上界，并筛除落在原生客户端刻上的节奏。 |
+| `AutoclickerD` | 反复开始并取消挖掘同一非瞬挖方块，需有多次缺少主手挥手的证据。 |
+| `AutoclickerE` | 持续高速且规律的主手右键。物品使用与方块交互分别取样。 |
+| `LegacyItemRelease` | 原生 1.8 及更早连接在已知空闲期间反复发送物品释放动作。 |
+| `LegacyEntityActions` | 原生 1.8 及更早客户端在同一 tick 内重复发送相反的冲刺或潜行动作。 |
+| `LegacyFastBreak` | 在原生 1.8 及更早连接中，多次在同一客户端刻开始并完成原本需要持续挖掘的方块。 |
 
 > ⚠️ **实验性检测误报率可能较高**。开之前建议先配合 `verbose` 模式观察一段时间。
 

@@ -4,10 +4,10 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 
 @CheckData(name = "PingSpoofB", description = "combat vs idle transaction ping discrepancy", decay = 0.05)
 public final class PingSpoofB extends Check implements PacketCheck {
@@ -18,6 +18,10 @@ public final class PingSpoofB extends Check implements PacketCheck {
     private long generalCount, combatCount;
     private long shortSum, shortCount;
     private long lastShortReset;
+    private long lastKeepAlive;
+    private long lastCombatSample;
+    private int lastCombatReceipt;
+    private int lastGeneralReceipt;
 
     public PingSpoofB(PlayerData player) {
         super(player);
@@ -25,15 +29,27 @@ public final class PingSpoofB extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            WrapperPlayClientInteractEntity interact = new WrapperPlayClientInteractEntity(event);
-            if (interact.getAction() != WrapperPlayClientInteractEntity.InteractAction.ATTACK)
-                return;
+        if (!isDetectionEnabled() || event.isCancelled()) return;
+        long now = System.currentTimeMillis();
+        if (event.getPacketType() == PacketType.Play.Client.KEEP_ALIVE) {
+            lastKeepAlive = now;
+            return;
+        }
+        int receipt = player.getLastTransactionReceived();
+        if (CombatPackets.attackTarget(event) >= 0) {
             if (player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR || player.inVehicle())
                 return;
 
             int transPing = player.getTransactionPing();
-            if (transPing <= 0) return;
+            if (transPing <= 0 || receipt == lastCombatReceipt
+                    || now - player.lastTransReceived > Math.max(250L, transPing * 2L)) return;
+            lastCombatReceipt = receipt;
+            if (now - lastCombatSample > 4000) {
+                buffer = 0;
+                combatSum = 0;
+                combatCount = 0;
+            }
+            lastCombatSample = now;
 
             // Add to combat average
             addToCombat(transPing);
@@ -63,7 +79,8 @@ public final class PingSpoofB extends Check implements PacketCheck {
 
             // Transaction ping vs keepalive ping check (supplement to existing PingSpoofA)
             int keepAlivePing = player.getKeepAlivePing();
-            if (keepAlivePing > 0 && transPing > keepAlivePing + 200) {
+            if (lastKeepAlive != 0 && now - lastKeepAlive <= 3000 && keepAlivePing > 0
+                    && transPing > keepAlivePing + 200 && shortAvg > keepAlivePing + 100) {
                 vlAdded += 0.5;
             }
 
@@ -74,26 +91,28 @@ public final class PingSpoofB extends Check implements PacketCheck {
                                 "ms general=" + generalAvg + "ms short=" + shortAvg + "ms"
                 )) {
                     player.mitigateDamage();
+                    buffer = Math.max(0, buffer - 1);
                 }
             } else {
-                buffer = Math.max(0, buffer * 0.95);
+                buffer = Math.max(0, buffer - 0.25);
             }
 
             return;
         }
 
-        if (isFlyingPacket(event)) {
+        if (isFlyingPacket(event) && receipt != lastGeneralReceipt) {
             int transPing = player.getTransactionPing();
             if (transPing <= 0) return;
+            lastGeneralReceipt = receipt;
 
             // Add to general average
             addToGeneral(transPing);
 
             // Reset short-term average every 4 seconds (Intave pattern)
-            if (System.currentTimeMillis() - lastShortReset > 4000) {
+            if (now - lastShortReset > 4000) {
                 shortSum = 0;
                 shortCount = 0;
-                lastShortReset = System.currentTimeMillis();
+                lastShortReset = now;
             }
             addToShort(transPing);
         }

@@ -19,5 +19,12 @@ public record ModelMetadata(
         String modelId,
         String datasetId,
         int featureDimensions,
-        Thresholds thresholds) {
+        Thresholds thresholds,
+        String featureSchema,
+        long deploymentGeneration) {
+
+    public ModelMetadata(int contractVersion, String modelId, String datasetId, int featureDimensions,
+                         Thresholds thresholds) {
+        this(contractVersion, modelId, datasetId, featureDimensions, thresholds, null, 0);
+    }
 }

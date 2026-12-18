@@ -30,6 +30,13 @@ Punishments:
             - "50:10 [webhook]"
             - "50:10 [proxy]"
             - "500:0 kick %player% cheating"
+    Phase:
+        remove-violations-after: 300
+        checks:
+            - "Phase"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
     Timer:
         remove-violations-after: 300
         checks:
@@ -130,12 +137,22 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "Break"
+            - "!WrongBreak"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
+    WrongBreak:
+        remove-violations-after: 300
+        checks:
+            - "WrongBreak"
+        commands:
+            - "1:1 [log]"
+            - "50:10 [alert]"
+            - "50:10 [webhook]"
+            - "50:10 [proxy]"
     TransactionOrder:
         remove-violations-after: 300
         checks:
@@ -161,7 +178,6 @@ Punishments:
         checks:
             - "Vehicle"
             - "Sprint"
-            - "Baritone"
             - "Elytra"
             - "Chat"
             - "Exploit"
@@ -171,15 +187,43 @@ Punishments:
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
+    AutoTotem:
+        remove-violations-after: 300
+        checks:
+            - "AutoTotem"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
+    ChestStealer:
+        remove-violations-after: 300
+        checks:
+            - "ChestStealer"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
+    Baritone:
+        remove-violations-after: 300
+        checks:
+            - "Baritone"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
+    XRay:
+        remove-violations-after: 300
+        checks:
+            - "XRay"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
     Interact:
         remove-violations-after: 300
         checks:
             - "Interact"
         commands:
             - "1:1 [log]"
-            - "50:10 [alert]"
-            - "50:10 [webhook]"
-            - "50:10 [proxy]"
+            - "10:5 [alert]"
+            - "10:5 [webhook]"
+            - "10:5 [proxy]"
     Aim:
         remove-violations-after: 300
         checks:
@@ -208,19 +252,9 @@ Punishments:
             - "AnalysisN"
         commands:
             - "1:1 [log]"
-            - "5:5 [alert]"
-            - "5:5 [webhook]"
-            - "5:5 [proxy]"
-    Invalid:
-        remove-violations-after: 300
-        checks:
-            - "BadPacketsZ"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-            - "1:1 [webhook]"
-            - "1:1 [proxy]"
-            - "1:0 kick %player% cheating"
+            - "10:5 [alert]"
+            - "10:5 [webhook]"
+            - "10:5 [proxy]"
     Autoclicker:
         remove-violations-after: 300
         checks:

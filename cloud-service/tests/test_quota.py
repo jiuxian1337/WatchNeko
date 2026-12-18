@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.quota import QuotaLimiter
+from app.quota import QuotaDenial, QuotaLimiter
 
 
 def test_a_tenant_under_the_limit_spends_freely() -> None:
@@ -28,6 +28,26 @@ def test_a_refused_batch_spends_nothing() -> None:
     quota.try_consume("t1", 20, now=1.0)
 
     assert quota.used("t1", now=1.0) == 90, "a rejected batch must not partially spend quota"
+
+
+def test_denial_advises_an_immediately_available_smaller_batch() -> None:
+    quota = QuotaLimiter(samples_per_minute=5)
+    assert quota.consume("tenant", 8, now=0) == QuotaDenial(0, 5)
+    assert quota.consume("tenant", 3, now=0) is None
+    assert quota.consume("tenant", 4, now=1) == QuotaDenial(0, 2)
+    assert quota.used("tenant", now=1) == 3
+
+
+def test_denial_after_a_lowered_limit_waits_until_enough_samples_expire() -> None:
+    limit = {"tenant": 10}
+    quota = QuotaLimiter(samples_per_minute=10, limit_resolver=limit.get)
+    assert quota.try_consume("tenant", 5, now=0)
+    assert quota.try_consume("tenant", 5, now=1)
+    limit["tenant"] = 4
+    assert quota.available_capacity("tenant", now=2.25) == (0, 61.0)
+    assert quota.consume("tenant", 2, now=2.25) == QuotaDenial(59, 4)
+    assert quota.available_capacity("tenant", now=61) == (4, None)
+    assert quota.consume("tenant", 4, now=61) is None
 
 
 def test_capacity_returns_as_the_window_slides() -> None:

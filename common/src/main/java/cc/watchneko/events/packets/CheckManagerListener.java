@@ -1,7 +1,16 @@
 package cc.watchneko.events.packets;
 
 import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.checks.impl.analysis.AnalysisA;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
+import cc.watchneko.checks.impl.breaking.FastBreak;
+import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
+import cc.watchneko.checks.impl.packetorder.PacketOrderP;
+import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
+import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.predictionengine.MovementCollisionSolver;
+import cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact;
 import cc.watchneko.utils.anticheat.update.*;
 import cc.watchneko.utils.blockplace.BlockPlaceResult;
 import cc.watchneko.utils.blockplace.ConsumesBlockPlace;
@@ -478,21 +487,36 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.lastClaimedPosition = new Vector3d(x, y, z);
         }
 
+        boolean unified = player.movementSimulation.isUnified();
+        if (unified && !hasPosition && onGround && !player.inVehicle()) {
+            player.packetStateData.groundContactBeforeTick = player.getSetbackTeleportUtil().insideUnloadedChunk()
+                    ? GroundContact.UNKNOWN : MovementCollisionSolver.groundNearPosition(player, player.x, player.y, player.z);
+        }
+
         // This stupid mechanic has been measured with 0.03403409022229198 y velocity... DAMN IT MOJANG, use 0.06 to be safe...
         if (!hasPosition && onGround != player.packetStateData.packetPlayerOnGround && !player.inVehicle()) {
             // Check for blocks within 0.03 of the player's position before allowing ground to be true - if 0.03
             // Cannot use collisions like normal because stepping messes it up :(
             //
             // This may need to be secured better, but limiting the new setback positions seems good enough for now...
-            boolean canFeasiblyPointThree = Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z);
-            if (!canFeasiblyPointThree && !player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4))
-                    || player.clientVelocity.getY() > 0.06 && !player.uncertaintyHandler.wasAffectedByStuckSpeed()) {
+            GroundContact support;
+            if (unified) {
+                support = onGround ? player.packetStateData.groundContactBeforeTick : GroundContact.SUPPORTED;
+            } else {
+                boolean nearSupport = Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z)
+                        || player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4));
+                support = nearSupport ? GroundContact.SUPPORTED : GroundContact.UNSUPPORTED;
+            }
+            boolean rising = player.clientVelocity.getY() > 0.06 && !player.uncertaintyHandler.wasAffectedByStuckSpeed();
+            if (support == GroundContact.UNSUPPORTED || (!unified || onGround) && rising && support != GroundContact.UNKNOWN) {
                 // Ghost block/0.03 abuse
                 player.getSetbackTeleportUtil().executeForceResync();
             } else {
                 // Accept the new ground status
-                player.lastOnGround = onGround;
-                player.clientClaimsLastOnGround = onGround;
+                if (support == GroundContact.SUPPORTED) {
+                    player.lastOnGround = onGround;
+                    player.clientClaimsLastOnGround = onGround;
+                }
                 player.uncertaintyHandler.onGroundUncertain = true;
             }
         }
@@ -550,6 +574,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.didSendMovementBeforeTickEnd = true;
         }
 
+        if (!event.isCancelled()) {
+            player.checkManager.getBaritone().onMovement(hasPosition, hasLook);
+        }
         player.packetStateData.horseInteractCausedForcedRotation = false;
     }
 
@@ -568,6 +595,35 @@ public class CheckManagerListener extends PacketListenerAbstract {
         final BlockBreak blockBreak = new BlockBreak(player, packet.getBlockPosition(), packet.getBlockFace(), packet.getBlockFaceId(), action, packet.getSequence(), player.compensatedWorld.getBlock(packet.getBlockPosition()));
 
         player.checkManager.onBlockBreak(blockBreak);
+
+        var baritone = player.checkManager.getBaritone();
+        AutoclickerD miningCadence = player.checkManager.getCheck(AutoclickerD.class);
+        LegacyFastBreak legacyFastBreak = player.checkManager.getCheck(LegacyFastBreak.class);
+        boolean recordBaritone = baritone.isConfiguredEnabled();
+        boolean recordCadence = miningCadence.isConfiguredEnabled();
+        boolean recordLegacyTiming = legacyFastBreak.isConfiguredEnabled();
+        if (recordBaritone || recordCadence || recordLegacyTiming) {
+            boolean breakable = action != DiggingAction.START_DIGGING || BREAKABLE.apply(blockBreak.block.getType());
+            boolean nonInstant = (recordCadence || recordLegacyTiming)
+                    && player.checkManager.getCheck(FastBreak.class).tracksNonInstantBreak(blockBreak);
+            long receivedAt = System.nanoTime();
+            event.getPostTasks().add(() -> {
+                boolean accepted = breakable && !event.isCancelled() && !blockBreak.isCancelled();
+                if (recordBaritone) baritone.onDig(blockBreak, accepted, receivedAt);
+                if (recordCadence) miningCadence.onDig(blockBreak, accepted, nonInstant, receivedAt);
+                if (recordLegacyTiming) legacyFastBreak.onDig(blockBreak, accepted, nonInstant);
+            });
+        }
+
+        var xRaySettings = WatchNekoAPI.INSTANCE.getConfigManager().getXRaySettings();
+        if (xRaySettings != null && xRaySettings.enabled()) {
+            long receivedAt = System.nanoTime();
+            var xRay = player.checkManager.getXRay();
+            boolean enclosed = action == DiggingAction.START_DIGGING && !event.isCancelled() && !blockBreak.isCancelled()
+                    && xRay.isEnclosedTarget(xRaySettings, blockBreak.position, blockBreak.block);
+            event.getPostTasks().add(() -> xRay.onDig(xRaySettings, blockBreak.position, action,
+                    !event.isCancelled() && !blockBreak.isCancelled(), receivedAt, enclosed));
+        }
 
         if (blockBreak.isCancelled()) {
             event.setCancelled(true);
@@ -617,6 +673,10 @@ public class CheckManagerListener extends PacketListenerAbstract {
     public void onPacketReceive(PacketReceiveEvent event) {
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
+        if (player.checkManager.wasRejectedByExperimentalCrash(event)) {
+            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) player.checkManager.onUncertainAimTick();
+            return;
+        }
 
         if (event.getConnectionState() != ConnectionState.PLAY) {
             // Allow checks to listen to configuration packets
@@ -625,9 +685,37 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
+        handlePlayPacket(player, event);
+    }
+
+    private static void recordRawMovement(PlayerData player, PacketReceiveEvent event, WrapperPlayClientPlayerFlying flying) {
+        final var session = RecordingSessions.active(player.uuid).orElse(null);
+        if (session == null || !session.localReplay() || session.isClosed() || session.isPaused()) {
+            return;
+        }
+        final AnalysisA analysis = player.checkManager.getRotationCheck(AnalysisA.class);
+        if (analysis == null) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final Location pose = flying.getLocation();
+        final boolean hasPosition = flying.hasPositionChanged();
+        final boolean hasLook = flying.hasRotationChanged();
+        final Double x = hasPosition && Double.isFinite(pose.getX()) ? pose.getX() : null;
+        final Double y = hasPosition && Double.isFinite(pose.getY()) ? pose.getY() : null;
+        final Double z = hasPosition && Double.isFinite(pose.getZ()) ? pose.getZ() : null;
+        final Float yaw = hasLook && Float.isFinite(pose.getYaw()) ? pose.getYaw() : null;
+        final Float pitch = hasLook && Float.isFinite(pose.getPitch()) ? pose.getPitch() : null;
+        analysis.recordMovement(now, event.getPacketType().getName(), flying.isOnGround(),
+                x, y, z, yaw, pitch, hasPosition, hasLook);
+    }
+
+    static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
         // 被撤销的c03不应该再进入模拟
         if (event.isCancelled()
                 && WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
+            player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
+            player.checkManager.onUncertainAimTick();
             return;
         }
 
@@ -644,6 +732,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.serverOpenedInventoryThisTick = false;
 
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
+            recordRawMovement(player, event, flying);
 
             Vector3d position = VectorUtils.clampVector(flying.getLocation().getPosition());
             // Teleports must be POS LOOK
@@ -695,6 +784,10 @@ public class CheckManagerListener extends PacketListenerAbstract {
         // The player flagged crasher or timer checks, therefore we must protect predictions against these attacks
         if (event.isCancelled() && (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
             player.packetStateData.cancelDuplicatePacket = false;
+            player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
+            player.checkManager.onUncertainAimTick();
+            player.packetStateData.lastPacketWasOnePointSeventeenDuplicate = false;
+            player.packetStateData.lastPacketWasTeleport = false;
             return;
         }
 
@@ -792,6 +885,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                     }
 
                 } else { // Legit place
+                    player.checkManager.getBaritone().onPlaceRequest(blockPlace);
+                    player.checkManager.getBlockPlaceCheck(ScaffoldProcessor.class).onPlaceRequest(blockPlace);
                     player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
                 }
             }
@@ -805,6 +900,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         // Call the packet checks last as they can modify the contents of the packet
         // Such as the NoFallA check setting the player to not be on the ground
+        if (player.movementSimulation.isUnified() && !event.isCancelled()
+                && !player.packetStateData.lastPacketWasTeleport && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
+            if (player.movementSimulation.endsTick(event.getPacketType(), player.supportsEndTick(), player.inVehicle())) {
+                player.movementCheckRunner.finishClientTick();
+            }
+        }
         player.checkManager.onPacketReceive(event);
 
         if (player.packetStateData.cancelDuplicatePacket) {
@@ -813,18 +914,23 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {
-            player.serverOpenedInventoryThisTick = false;
-            if (!player.packetStateData.didSendMovementBeforeTickEnd) {
-                // The player didn't send a movement packet, so we can predict this like we had idle tick on 1.8
-                player.packetStateData.didLastLastMovementIncludePosition = player.packetStateData.didLastMovementIncludePosition;
-                player.packetStateData.didLastMovementIncludePosition = false;
-            }
-            player.packetStateData.didSendMovementBeforeTickEnd = false;
+            resetAfterTickEnd(player);
         }
 
         // Finally, remove the packet state variables on this packet
+        player.packetStateData.groundContactBeforeTick = null;
         player.packetStateData.lastPacketWasOnePointSeventeenDuplicate = false;
         player.packetStateData.lastPacketWasTeleport = false;
+    }
+
+    private static void resetAfterTickEnd(PlayerData player) {
+        player.checkManager.getCheck(PacketOrderP.class).onClientTickEnd();
+        player.serverOpenedInventoryThisTick = false;
+        if (!player.packetStateData.didSendMovementBeforeTickEnd) {
+            player.packetStateData.didLastLastMovementIncludePosition = player.packetStateData.didLastMovementIncludePosition;
+            player.packetStateData.didLastMovementIncludePosition = false;
+        }
+        player.packetStateData.didSendMovementBeforeTickEnd = false;
     }
 
     @Override
@@ -832,6 +938,10 @@ public class CheckManagerListener extends PacketListenerAbstract {
         if (event.getConnectionState() != ConnectionState.PLAY) return;
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
+
+        if (player.movementSimulation.isUnified() && event.getPacketType() == PacketType.Play.Server.BUNDLE) {
+            player.movementReceipts.bundleDelimiter(event);
+        }
 
         if (event.getPacketType() == PacketType.Play.Server.OPEN_WINDOW) {
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> player.serverOpenedInventoryThisTick = true);

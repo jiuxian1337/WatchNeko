@@ -1,7 +1,7 @@
 package cc.watchneko.utils.anticheat.update;
 
 import cc.watchneko.player.PlayerData;
-import cc.watchneko.utils.collisions.HitboxData;
+import cc.watchneko.predictionengine.MovementBlockShapes;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
@@ -9,6 +9,7 @@ import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.util.Vector3i;
 import lombok.Getter;
+import lombok.Setter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,8 @@ public final class BlockBreak {
     private final PlayerData player;
     @Getter
     private boolean cancelled;
+    @Getter @Setter
+    private boolean rotationViolationReported;
 
     public BlockBreak(PlayerData player, Vector3i position, BlockFace face, int faceId, DiggingAction action, int sequence, WrappedBlockState block) {
         this.player = player;
@@ -39,7 +42,10 @@ public final class BlockBreak {
     }
 
     public SimpleCollisionBox getCombinedBox() {
-        CollisionBox placedOn = HitboxData.getBlockHitbox(player, player.inventory.getHeldItem().getType().getPlacedType(), player.getClientVersion(), block, true, position.x, position.y, position.z);
+        CollisionBox placedOn = player.compensatedWorld.withSelectionSnapshot(() ->
+                MovementBlockShapes.interaction(player, player.inventory.getHeldItem().getType().getPlacedType(),
+                        player.movementSimulation.isUnified() ? player.compensatedWorld.getBlock(position) : block,
+                        position.x, position.y, position.z));
 
         List<SimpleCollisionBox> boxes = new ArrayList<>();
         placedOn.downCast(boxes);

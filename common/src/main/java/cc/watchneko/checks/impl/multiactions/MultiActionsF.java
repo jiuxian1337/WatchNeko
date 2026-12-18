@@ -24,6 +24,7 @@ public class MultiActionsF extends BlockPlaceCheck {
 
     @Override
     public void onBlockPlace(BlockPlace place) {
+        if (place.isCancelled()) return;
         block = true;
         if (entity) {
             if (!player.canSkipTicks()) {
@@ -38,7 +39,8 @@ public class MultiActionsF extends BlockPlaceCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
+        if (!event.isCancelled() && (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
+                || event.getPacketType() == PacketType.Play.Client.ATTACK)) {
             entity = true;
             if (block) {
                 if (!player.canSkipTicks()) {
@@ -59,7 +61,8 @@ public class MultiActionsF extends BlockPlaceCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
-        if (blockBreak.action == DiggingAction.START_DIGGING || blockBreak.action == DiggingAction.FINISHED_DIGGING) {
+        if (!blockBreak.isCancelled() && (blockBreak.action == DiggingAction.START_DIGGING
+                || blockBreak.action == DiggingAction.FINISHED_DIGGING)) {
             block = true;
             if (entity) {
                 if (!player.canSkipTicks()) {

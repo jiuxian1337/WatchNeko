@@ -8,12 +8,13 @@ import cc.watchneko.checks.impl.aim.processor.AimProcessor;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.Statistics;
-import cc.watchneko.utils.math.Vec2;
 import cc.watchneko.utils.math.Vec2f;
 import cc.watchneko.utils.math.Vec2i;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -39,11 +40,15 @@ public final class AnalysisM extends Check implements RotationCheck {
 
     private final List<Vec2f> rawRotations = new ArrayList<>();
     private final List<Vec2i> rotations2 = new ArrayList<>();
-    private final List<Vec2> kireikoGeneric = new ArrayList<>();
+    private final List<Double> spikes = new ArrayList<>();
     private final float[] localBuffer = new float[BUFFER_SLOTS];
 
     private double oldShannonYaw;
     private double oldShannonPitch;
+    private List<Float> oldYaw = List.of();
+    private List<Float> oldPitch = List.of();
+    private List<Double> oldSpikes = List.of();
+    private PacketEntity combatTarget;
 
     private float entropyVlLimit = 30;
     private float distinctVlLimit = 4.0f;
@@ -62,10 +67,17 @@ public final class AnalysisM extends Check implements RotationCheck {
 
     @Override
     public void process(final RotationUpdate update) {
-        if (AimHeuristicGate.dropRotation(player, update)) {
-            return;
-        }
-        if (!player.actionManager.hasAttackedSince(3500L)) {
+        var target = player.getTarget();
+        if (target != combatTarget || AimHeuristicGate.dropRotation(player, update)
+                || update.isCinematic() || update.isCinematic2() || !player.actionManager.hasAttackedSince(3500L)) {
+            combatTarget = target;
+            rawRotations.clear();
+            rotations2.clear();
+            spikes.clear();
+            oldYaw = List.of();
+            oldPitch = List.of();
+            oldSpikes = List.of();
+            Arrays.fill(localBuffer, 0);
             return;
         }
 
@@ -102,7 +114,8 @@ public final class AnalysisM extends Check implements RotationCheck {
 
         // Perfect entropy: owned by AnalysisN.
         if (valid && getDifference(shannonYaw, oldShannonYaw) < 1e-5
-                && getDifference(shannonPitch, oldShannonPitch) < 1e-5) {
+                && getDifference(shannonPitch, oldShannonPitch) < 1e-5
+                && repeatsMotion(x, y, oldYaw, oldPitch)) {
             increaseBuffer(11, 1.0f);
             if (localBuffer[11] > entropyVlLimit) {
                 final AnalysisN perfect = player.checkManager.getCheck(AnalysisN.class);
@@ -117,7 +130,7 @@ public final class AnalysisM extends Check implements RotationCheck {
         }
 
         // Similar entropy: also owned by AnalysisN, same budget upstream.
-        if (valid && getDifference(shannonYaw, shannonPitch) < 1e-5) {
+        if (valid && getDifference(shannonYaw, shannonPitch) < 1e-5 && repeatsInOrder(x, y)) {
             increaseBuffer(12, 1.0f);
             if (localBuffer[12] > entropyVlLimit) {
                 final AnalysisN perfect = player.checkManager.getCheck(AnalysisN.class);
@@ -148,6 +161,8 @@ public final class AnalysisM extends Check implements RotationCheck {
 
         oldShannonYaw = shannonYaw;
         oldShannonPitch = shannonPitch;
+        oldYaw = x;
+        oldPitch = y;
         rawRotations.clear();
     }
 
@@ -161,32 +176,23 @@ public final class AnalysisM extends Check implements RotationCheck {
         rotations2.clear();
         if (gcdYaw.isEmpty()) return;
 
-        final Vec2 kireikoGenericVec = new Vec2(
-                (float) Statistics.getKireikoGeneric(gcdYaw),
-                (float) Statistics.getKireikoGeneric(gcdPitch));
+        spikes.add(Statistics.getKireikoGeneric(gcdYaw));
+        if (spikes.size() >= SPIKE_WINDOW) {
+            final double xDev = Statistics.getStandardDeviation(spikes);
+            final double xSpikeMax = Statistics.getMax(spikes);
 
-        // Spike model: upstream adds no VL for it, so it only fills a buffer that feeds nothing else.
-        kireikoGeneric.add(kireikoGenericVec);
-        if (kireikoGeneric.size() >= SPIKE_WINDOW) {
-            final List<Double> kx = new ArrayList<>();
-            final List<Double> ky = new ArrayList<>();
-            for (Vec2 vec : kireikoGeneric) {
-                kx.add((double) vec.x());
-                ky.add((double) vec.y());
-            }
-
-            final double xDev = Statistics.getStandardDeviation(kx);
-            final double xSpikeMax = Statistics.getMax(kx);
-
-            if (xDev > 5 && xDev < 22 && xSpikeMax < 50) {
-                increaseBuffer(5, (Statistics.getAverage(kx) < 6.0) ? 0 : (xDev < 10) ? 1.5f : 1.0f);
+            if (xDev > 5 && xDev < 22 && xSpikeMax < 50 && Statistics.getAverage(spikes) >= 6
+                    && repeatsInOrder(spikes, oldSpikes)) {
+                increaseBuffer(5, xDev < 10 ? 1.5f : 1.0f);
                 if (localBuffer[5] >= 7.0f) {
-                    localBuffer[5] = 6.0f;
+                    flagAndAlert("repeated rotation spikes dev=" + xDev + " peak=" + xSpikeMax);
+                    localBuffer[5] = 3.0f;
                 }
             } else {
                 increaseBuffer(5, (xDev < 40 || xSpikeMax < 70) ? -0.4f : -0.8f);
             }
-            kireikoGeneric.clear();
+            oldSpikes = List.copyOf(spikes);
+            spikes.clear();
         }
 
         // Randomizer flaw: upstream adds VL for this one, so it stays on this check.
@@ -206,6 +212,38 @@ public final class AnalysisM extends Check implements RotationCheck {
                 increaseBuffer(4, -0.4f);
             }
         }
+    }
+
+    static boolean repeatsMotion(List<Float> yaw, List<Float> pitch, List<Float> oldYaw, List<Float> oldPitch) {
+        boolean yawRepeats = repeatsInOrder(yaw, oldYaw);
+        boolean pitchRepeats = repeatsInOrder(pitch, oldPitch);
+        return yawRepeats && (pitchRepeats || remainsStationary(pitch, oldPitch))
+                || pitchRepeats && remainsStationary(yaw, oldYaw);
+    }
+
+    private static boolean remainsStationary(List<Float> first, List<Float> second) {
+        return first.size() == second.size() && first.stream().allMatch(value -> value == 0)
+                && second.stream().allMatch(value -> value == 0);
+    }
+
+    static boolean repeatsInOrder(List<? extends Number> first, List<? extends Number> second) {
+        int size = first.size();
+        if (size < 3 || second.size() != size) return false;
+        double firstScale = 0;
+        double secondScale = 0;
+        for (int index = 0; index < size; index++) {
+            firstScale += Math.abs(first.get(index).doubleValue());
+            secondScale += Math.abs(second.get(index).doubleValue());
+        }
+        firstScale /= size;
+        secondScale /= size;
+        if (!(firstScale >= 0.1 && secondScale >= 0.1)) return false;
+        int matches = 0;
+        for (int index = 0; index < size; index++) {
+            double difference = first.get(index).doubleValue() / firstScale - second.get(index).doubleValue() / secondScale;
+            if (Math.abs(difference) <= 0.15) matches++;
+        }
+        return matches >= size - 1;
     }
 
     private void increaseBuffer(final int index, final float value) {

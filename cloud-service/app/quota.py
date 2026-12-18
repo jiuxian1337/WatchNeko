@@ -13,7 +13,19 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from dataclasses import dataclass
+from math import ceil
+from threading import Lock
 from typing import Callable
+
+
+DEFAULT_QUOTA_WINDOW_SECONDS = 60.0
+
+
+@dataclass(frozen=True)
+class QuotaDenial:
+    retry_after_seconds: int
+    next_batch_limit: int
 
 
 class QuotaLimiter:
@@ -22,7 +34,7 @@ class QuotaLimiter:
     def __init__(
         self,
         samples_per_minute: int,
-        window_seconds: float = 60.0,
+        window_seconds: float = DEFAULT_QUOTA_WINDOW_SECONDS,
         limit_resolver: Callable[[str], int | None] | None = None,
     ) -> None:
         if samples_per_minute < 0:
@@ -33,6 +45,8 @@ class QuotaLimiter:
         self._window = window_seconds
         self._limit_resolver = limit_resolver
         self._usage: dict[str, deque[tuple[float, int]]] = {}
+        self._totals: dict[str, int] = {}
+        self._lock = Lock()
 
     def limit_for(self, tenant_id: str) -> int | None:
         """This tenant's ceiling, or ``None`` when it has none.
@@ -55,28 +69,56 @@ class QuotaLimiter:
 
     def used(self, tenant_id: str, now: float | None = None) -> int:
         """Samples this tenant has spent inside the current window."""
-        self._evict(tenant_id, now if now is not None else time.monotonic())
-        return sum(count for _, count in self._usage.get(tenant_id, ()))
+        with self._lock:
+            self._evict(tenant_id, now if now is not None else time.monotonic())
+            return self._totals.get(tenant_id, 0)
+
+    def available_capacity(self, tenant_id: str, now: float) -> tuple[int | None, float | None]:
+        """Current sample capacity and the next release time when capacity is exhausted."""
+        with self._lock:
+            self._evict(tenant_id, now)
+            limit = self.limit_for(tenant_id)
+            if limit is None:
+                return None, None
+            remaining = limit - self._totals.get(tenant_id, 0)
+            if remaining > 0:
+                return remaining, None
+            expires_at, _ = self._first_release(tenant_id, remaining)
+            return 0, expires_at
 
     def try_consume(self, tenant_id: str, count: int, now: float | None = None) -> bool:
-        """Spend ``count`` samples of quota. Returns False and spends nothing when it would overflow.
+        return self.consume(tenant_id, count, now) is None
 
-        All-or-nothing on purpose: partially accepting a batch would make the plugin's accounting
-        disagree with ours about what it has left.
-        """
+    def consume(self, tenant_id: str, count: int, now: float | None = None) -> QuotaDenial | None:
+        """Charge a complete batch, or give the time and capacity for a smaller submission."""
         if count < 0:
             raise ValueError("count must not be negative")
 
-        stamp = now if now is not None else time.monotonic()
-        self._evict(tenant_id, stamp)
+        with self._lock:
+            stamp = now if now is not None else time.monotonic()
+            self._evict(tenant_id, stamp)
+            total = self._totals.get(tenant_id, 0)
+            limit = self.limit_for(tenant_id)
+            if limit is not None and total + count > limit:
+                return self._next_capacity(tenant_id, limit - total, stamp)
 
-        limit = self.limit_for(tenant_id)
-        if limit is not None and self.used(tenant_id, stamp) + count > limit:
-            return False
+            if count:
+                self._usage.setdefault(tenant_id, deque()).append((stamp, count))
+                self._totals[tenant_id] = total + count
+            return None
 
-        if count:
-            self._usage.setdefault(tenant_id, deque()).append((stamp, count))
-        return True
+    def _next_capacity(self, tenant_id: str, remaining: int, stamp: float) -> QuotaDenial:
+        if remaining > 0:
+            return QuotaDenial(0, remaining)
+        expires_at, capacity = self._first_release(tenant_id, remaining)
+        return QuotaDenial(max(1, ceil(expires_at - stamp)), capacity)
+
+    def _first_release(self, tenant_id: str, remaining: int) -> tuple[float, int]:
+        for accepted_at, count in self._usage[tenant_id]:
+            remaining += count
+            if remaining > 0:
+                return accepted_at + self._window, remaining
+        raise RuntimeError("finite quota has no expiring samples")
 
     def _evict(self, tenant_id: str, now: float) -> None:
         usage = self._usage.get(tenant_id)
@@ -84,6 +126,8 @@ class QuotaLimiter:
             return
         cutoff = now - self._window
         while usage and usage[0][0] <= cutoff:
-            usage.popleft()
+            _, count = usage.popleft()
+            self._totals[tenant_id] -= count
         if not usage:
-            self._usage.pop(tenant_id, None)
+            del self._usage[tenant_id]
+            del self._totals[tenant_id]

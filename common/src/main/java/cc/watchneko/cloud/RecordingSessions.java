@@ -28,7 +28,24 @@ public final class RecordingSessions {
      */
     public static Optional<RecordingSession> start(
             final UUID player, final String playerName, final Label label, final String sessionId) {
-        final RecordingSession session = new RecordingSession(sessionId, player, playerName, label);
+        return start(player, playerName, label, sessionId, 1, false);
+    }
+
+    public static Optional<RecordingSession> start(final UUID player, final String playerName, final Label label,
+            final String sessionId, final int version, final boolean localReplay) {
+        return start(player, playerName, label, sessionId, version, localReplay, null);
+    }
+
+    public static Optional<RecordingSession> start(final UUID player, final String playerName, final Label label,
+            final String sessionId, final int version, final boolean localReplay, final RecordingSession.Metadata metadata) {
+        return start(player, playerName, label, sessionId, version, localReplay, metadata, 0);
+    }
+
+    public static Optional<RecordingSession> start(final UUID player, final String playerName, final Label label,
+            final String sessionId, final int version, final boolean localReplay, final RecordingSession.Metadata metadata,
+            final long targetCombatNanos) {
+        final RecordingSession session = new RecordingSession(sessionId, player, playerName, label, version, localReplay,
+                metadata, targetCombatNanos);
         return ACTIVE.putIfAbsent(player, session) == null
                 ? Optional.of(session)
                 : Optional.empty();
@@ -102,5 +119,6 @@ public final class RecordingSessions {
     /** Forgets every session, e.g. when the plugin disables. Samples are not uploaded. */
     public static void clear() {
         ACTIVE.clear();
+        ReplayMatches.clear();
     }
 }

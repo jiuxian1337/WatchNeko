@@ -6,6 +6,10 @@ import cc.watchneko.checks.impl.aim.*;
 import cc.watchneko.checks.impl.aim.processor.AimProcessor;
 import cc.watchneko.checks.impl.aim.processor.Cinematic;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerA;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerB;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerC;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
+import cc.watchneko.checks.impl.autoclicker.AutoclickerE;
 import cc.watchneko.checks.impl.analysis.AnalysisA;
 import cc.watchneko.checks.impl.analysis.AnalysisB;
 import cc.watchneko.checks.impl.analysis.AnalysisC;
@@ -22,11 +26,18 @@ import cc.watchneko.checks.impl.analysis.AnalysisM;
 import cc.watchneko.checks.impl.analysis.AnalysisN;
 import cc.watchneko.checks.impl.analysis.AnalysisO;
 import cc.watchneko.checks.impl.badpackets.*;
+import cc.watchneko.checks.impl.baritone.Baritone;
+import cc.watchneko.checks.impl.xray.XRayA;
+import cc.watchneko.checks.impl.xray.XRayB;
+import cc.watchneko.checks.impl.xray.XRayC;
+import cc.watchneko.checks.impl.xray.XRayProcessor;
 import cc.watchneko.checks.impl.breaking.*;
 import cc.watchneko.checks.impl.chat.ChatA;
 import cc.watchneko.checks.impl.chat.ChatB;
 import cc.watchneko.checks.impl.chat.ChatC;
 import cc.watchneko.checks.impl.chat.ChatD;
+import cc.watchneko.checks.impl.combat.CpsLimit;
+import cc.watchneko.checks.impl.combat.FairReach;
 import cc.watchneko.checks.impl.combat.Hitboxes;
 import cc.watchneko.checks.impl.combat.MultiInteractA;
 import cc.watchneko.checks.impl.combat.MultiInteractB;
@@ -40,6 +51,7 @@ import cc.watchneko.checks.impl.groundspoof.NoFallA;
 import cc.watchneko.checks.impl.groundspoof.NoFallB;
 import cc.watchneko.checks.impl.interact.InteractA;
 import cc.watchneko.checks.impl.interact.InteractB;
+import cc.watchneko.checks.impl.interact.InteractC;
 import cc.watchneko.checks.impl.inventory.*;
 import cc.watchneko.checks.impl.misc.ClientBrand;
 import cc.watchneko.checks.impl.misc.GhostBlockMitigation;
@@ -75,6 +87,7 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.GhostBlockDetector;
 import cc.watchneko.predictionengine.SneakingEstimator;
 import cc.watchneko.utils.anticheat.update.*;
+import cc.watchneko.utils.latency.CompensatedCameraEntity;
 import cc.watchneko.utils.latency.CompensatedCooldown;
 import cc.watchneko.utils.latency.CompensatedFireworks;
 import cc.watchneko.utils.latency.CompensatedInventory;
@@ -95,20 +108,28 @@ public class CheckManager {
     private final ClassToInstanceMap<RotationCheck> rotationChecks;
     private final ClassToInstanceMap<VehicleCheck> vehicleChecks;
     private final ClassToInstanceMap<PacketCheck> prePredictionChecks;
+    private final ClassToInstanceMap<PacketCheck> experimentalCrashChecks;
     private final ClassToInstanceMap<BlockBreakCheck> blockBreakChecks;
     private final ClassToInstanceMap<BlockPlaceCheck> blockPlaceChecks;
     private final ClassToInstanceMap<PostPredictionCheck> postPredictionChecks;
     private final PlayerData player;
     private PacketEntityReplication packetEntityReplication = null;
+    private PacketReceiveEvent rejectedByExperimentalCrash;
+
+    private final XRayProcessor xRay;
+    private final AimTrajectorySampler aimTrajectory;
 
     public CheckManager(PlayerData player) {
         this.player = player;
         packetChecks = new ImmutableClassToInstanceMap.Builder<PacketCheck>()
                 .put(PacketOrderProcessor.class, player.packetOrderProcessor)
+                .put(AutoTotem.class, new AutoTotem(player))
                 .put(Reach.class, new Reach(player))
-                .put(ExploitC.class, new ExploitC(player)) // 必须前置这个检查
                 .put(InteractB.class, new InteractB(player))
+                .put(FairReach.class, new FairReach(player))
+                .put(InteractC.class, new InteractC(player))
                 .put(AutoclickerA.class, new AutoclickerA(player))
+                .put(AutoclickerB.class, new AutoclickerB(player))
                 .put(PingSpoofA.class, new PingSpoofA(player))
                 .put(PingSpoofB.class, new PingSpoofB(player))
                 .put(PingSpoofC.class, new PingSpoofC(player))
@@ -121,9 +142,11 @@ public class CheckManager {
                 .put(InventoryE.class, new InventoryE(player))
                 .put(InventoryF.class, new InventoryF(player))
                 .put(InventoryG.class, new InventoryG(player))
+                .put(PacketOrderP.class, new PacketOrderP(player))
                 .put(PacketEntityReplication.class, new PacketEntityReplication(player))
                 .put(PacketChangeGameState.class, new PacketChangeGameState(player))
                 .put(CompensatedInventory.class, player.inventory)
+                .put(CompensatedCameraEntity.class, player.cameraEntity)
                 .put(PacketPlayerAbilities.class, new PacketPlayerAbilities(player))
                 .put(PacketWorldBorder.class, new PacketWorldBorder(player))
                 .put(ActionManager.class, player.actionManager)
@@ -140,7 +163,6 @@ public class CheckManager {
                 .put(BadPacketsA.class, new BadPacketsA(player))
                 .put(BadPacketsB.class, new BadPacketsB(player))
                 .put(BadPacketsC.class, new BadPacketsC(player))
-                .put(BadPacketsD.class, new BadPacketsD(player))
                 .put(BadPacketsE.class, new BadPacketsE(player))
                 .put(BadPacketsF.class, new BadPacketsF(player))
                 .put(BadPacketsG.class, new BadPacketsG(player))
@@ -178,6 +200,13 @@ public class CheckManager {
                 .put(CrashF.class, new CrashF(player))
                 .put(CrashH.class, new CrashH(player))
                 .put(CrashI.class, new CrashI(player))
+                .put(AutoclickerC.class, new AutoclickerC(player))
+                .put(AutoclickerD.class, new AutoclickerD(player))
+                .put(AutoclickerE.class, new AutoclickerE(player))
+                .put(CpsLimit.class, new CpsLimit(player))
+                .put(LegacyItemRelease.class, new LegacyItemRelease(player))
+                .put(LegacyEntityActions.class, new LegacyEntityActions(player))
+                .put(LegacyFastBreak.class, new LegacyFastBreak(player))
                 .put(SetbackBlocker.class, new SetbackBlocker(player)) // Must be last class otherwise we can't check while blocking packets
                 .build();
 
@@ -204,6 +233,7 @@ public class CheckManager {
                 .put(AimJ.class, new AimJ(player))
                 .put(AimD.class, new AimD(player))
                 .put(AimE.class, new AimE(player))
+                .put(AimX.class, new AimX(player))
                 .put(AnalysisA.class, new AnalysisA(player))
                 .put(AnalysisB.class, new AnalysisB(player))
                 .put(AnalysisE.class, new AnalysisE(player))
@@ -221,14 +251,12 @@ public class CheckManager {
 
         postPredictionChecks = new ImmutableClassToInstanceMap.Builder<PostPredictionCheck>()
                 .put(NoFallB.class, new NoFallB(player))
-                .put(NegativeTimer.class, new NegativeTimer(player))
                 .put(VelocityB.class, new VelocityB(player))
                 .put(VelocityA.class, new VelocityA(player))
                 .put(VelocityC.class, new VelocityC(player))
                 .put(GhostBlockDetector.class, new GhostBlockDetector(player))
                 .put(Phase.class, new Phase(player))
                 .put(Post.class, new Post(player))
-                .put(PacketOrderA.class, new PacketOrderA(player))
                 .put(PacketOrderE.class, new PacketOrderE(player))
                 .put(PacketOrderF.class, new PacketOrderF(player))
                 .put(PacketOrderG.class, new PacketOrderG(player))
@@ -287,9 +315,9 @@ public class CheckManager {
                 .put(ScaffoldB.class, new ScaffoldB(player))
                 .put(ScaffoldC.class, new ScaffoldC(player))
                 .put(ScaffoldD.class, new ScaffoldD(player))
+                .put(ScaffoldG.class, new ScaffoldG(player))
                 .put(ScaffoldProcessor.class, new ScaffoldProcessor(player))
                 .put(PacketOrderN.class, new PacketOrderN(player))
-                .put(DuplicateRotPlace.class, new DuplicateRotPlace(player))
                 .put(GhostBlockMitigation.class, new GhostBlockMitigation(player))
                 .build();
 
@@ -299,7 +327,22 @@ public class CheckManager {
                 .put(TimerLimit.class, new TimerLimit(player))
                 .put(CrashA.class, new CrashA(player))
                 .put(CrashC.class, new CrashC(player))
+                .put(BadPacketsD.class, new BadPacketsD(player))
+                .put(ExploitC.class, new ExploitC(player))
                 .put(VehicleTimer.class, new VehicleTimer(player))
+                .build();
+
+        experimentalCrashChecks = new ImmutableClassToInstanceMap.Builder<PacketCheck>()
+                .put(CrashN.class, new CrashN(player))
+                .put(CrashL.class, new CrashL(player))
+                .put(CrashJ.class, new CrashJ(player))
+                .put(CrashK.class, new CrashK(player))
+                .put(CrashO.class, new CrashO(player))
+                .put(CrashP.class, new CrashP(player))
+                .put(CrashQ.class, new CrashQ(player))
+                .put(CrashR.class, new CrashR(player))
+                .put(CrashS.class, new CrashS(player))
+                .put(CrashM.class, new CrashM(player))
                 .build();
 
         blockBreakChecks = new ImmutableClassToInstanceMap.Builder<BlockBreakCheck>()
@@ -325,6 +368,15 @@ public class CheckManager {
                 .put(TransactionOrder.class, new TransactionOrder(player))
                 .put(VehicleC.class, new VehicleC(player))
                 .put(Hitboxes.class, new Hitboxes(player)) // Hitboxes is invoked by Reach
+                .put(Baritone.class, new Baritone(player))
+                .put(ChestStealer.class, new ChestStealer(player))
+                .put(ScaffoldE.class, new ScaffoldE(player))
+                .put(ScaffoldF.class, new ScaffoldF(player))
+                .put(AimY.class, new AimY(player))
+                .put(AimZ.class, new AimZ(player))
+                .put(XRayA.class, new XRayA(player))
+                .put(XRayB.class, new XRayB(player))
+                .put(XRayC.class, new XRayC(player))
                 // The two basic-heuristic scores are flagged by AnalysisB, which owns the sample window.
                 .put(AnalysisC.class, new AnalysisC(player))
                 .put(AnalysisD.class, new AnalysisD(player))
@@ -343,16 +395,27 @@ public class CheckManager {
                 .putAll(postPredictionChecks)
                 .putAll(blockPlaceChecks)
                 .putAll(prePredictionChecks)
+                .putAll(experimentalCrashChecks)
                 .putAll(blockBreakChecks)
                 .putAll(noneModules)
                 .build();
 
+        xRay = new XRayProcessor(player, getCheck(XRayA.class), getCheck(XRayB.class), getCheck(XRayC.class));
+        aimTrajectory = new AimTrajectorySampler(player, getCheck(AimY.class), getCheck(AimZ.class));
         init();
     }
 
     @SuppressWarnings("unchecked")
     public <T extends AbstractCheck> T getCheck(Class<T> check) {
         return (T) allChecks.get(check);
+    }
+
+    public Baritone getBaritone() {
+        return getCheck(Baritone.class);
+    }
+
+    public XRayProcessor getXRay() {
+        return xRay;
     }
 
     @SuppressWarnings("unchecked")
@@ -376,6 +439,33 @@ public class CheckManager {
         }
     }
 
+    public void onExperimentalCrashReceive(PacketReceiveEvent packet) {
+        for (PacketCheck check : experimentalCrashChecks.values()) {
+            check.onPacketReceive(packet);
+            if (packet.isCancelled()) {
+                markExperimentalCrashRejection(packet);
+                return;
+            }
+        }
+    }
+
+    public void onUnmatchedTransaction(PacketReceiveEvent packet) {
+        if (packet.isCancelled()) return;
+        getCheck(CrashL.class).onUnmatchedTransaction(packet);
+        if (packet.isCancelled()) markExperimentalCrashRejection(packet);
+    }
+
+    private void markExperimentalCrashRejection(PacketReceiveEvent packet) {
+        rejectedByExperimentalCrash = packet;
+        packet.getPostTasks().add(() -> {
+            if (rejectedByExperimentalCrash == packet) rejectedByExperimentalCrash = null;
+        });
+    }
+
+    public boolean wasRejectedByExperimentalCrash(PacketReceiveEvent packet) {
+        return rejectedByExperimentalCrash == packet;
+    }
+
     public void onPacketReceive(final PacketReceiveEvent packet) {
         for (PacketCheck check : packetChecks.values()) {
             check.onPacketReceive(packet);
@@ -392,9 +482,17 @@ public class CheckManager {
         for (RotationCheck check : rotationChecks.values()) {
             check.onPacketReceive(packet);
         }
+        aimTrajectory.onPacketReceive(packet);
+    }
+
+    public void onUncertainAimTick() {
+        aimTrajectory.onUncertainTick();
     }
 
     public void onPacketSend(final PacketSendEvent packet) {
+        for (PacketCheck check : experimentalCrashChecks.values()) {
+            check.onPacketSend(packet);
+        }
         for (PacketCheck check : prePredictionChecks.values()) {
             check.onPacketSend(packet);
         }
@@ -422,6 +520,8 @@ public class CheckManager {
     }
 
     public void onRotationUpdate(final RotationUpdate rotation) {
+        final boolean ignoreRotation = player.ignoreNextRotation;
+        final long lastTeleport = player.lastServerTeleport;
         player.rotationSequence.onRotationUpdate(rotation);
         for (RotationCheck check : rotationChecks.values()) {
             check.process(rotation);
@@ -429,6 +529,7 @@ public class CheckManager {
         for (BlockPlaceCheck check : blockPlaceChecks.values()) {
             check.process(rotation);
         }
+        if (ignoreRotation && lastTeleport == player.lastServerTeleport) player.ignoreNextRotation = false;
     }
 
     /**

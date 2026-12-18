@@ -7,10 +7,11 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.Simplification;
 import cc.watchneko.utils.math.Statistics;
 import cc.watchneko.utils.math.Vec2;
-import cc.watchneko.utils.math.Vec2f;
+import cc.watchneko.utils.math.MathUtil;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,6 +39,9 @@ public final class AnalysisB extends Check implements RotationCheck {
 
     private final List<Vec2> rawRotations = new ArrayList<>();
     private final Set<Double> yaws = new HashSet<>();
+    private final PitchSnaps snaps = new PitchSnaps();
+    private PacketEntity combatTarget;
+    private long lastSampleTick;
 
     private int streak;
     private float componentVl;
@@ -65,9 +69,17 @@ public final class AnalysisB extends Check implements RotationCheck {
 
     @Override
     public void process(final RotationUpdate update) {
-        if (AimHeuristicGate.blocks(player)) {
+        var target = player.getTarget();
+        long tick = update.getTick();
+        if (target == null || !target.canHit() || !player.actionManager.hasAttackedSince(1500L)
+                || AimHeuristicGate.dropRotation(player, update) || update.isCinematic() || update.isCinematic2()) {
+            clearWindow();
+            combatTarget = null;
             return;
         }
+        if (target != combatTarget || tick - lastSampleTick > 20) clearWindow();
+        combatTarget = target;
+        lastSampleTick = tick;
         if (AimHeuristicGate.noPitchChange(update)) {
             return;
         }
@@ -75,16 +87,57 @@ public final class AnalysisB extends Check implements RotationCheck {
         rawRotations.add(new Vec2(update.getTo().getYaw(), update.getTo().getPitch()));
 
         if (randomizerFlawAddVl > 0) {
-            final Vec2f delta = AimHeuristicGate.referenceDelta(update);
+            final float turn = MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw());
             final float pitch = update.getTo().getPitch();
-            if ((delta.y() > 1.5f || delta.x() > 3.0f) && (pitch == 0 || pitch % 0.01f == 0)) {
-                // Adds VL but does not block attacks upstream, so there is no mitigation here either.
-                flagAndAlert("randomizer flaw");
+            if (snaps.add(update.getFrom().getPitch(), pitch, turn, tick)) {
+                flagAndAlert("repeated fixed pitch=" + pitch);
             }
         }
 
         if (rawRotations.size() >= 10) {
             checkDefaultAim();
+        }
+    }
+
+    private void clearWindow() {
+        rawRotations.clear();
+        snaps.reset();
+        streak = 0;
+        componentVl = 0;
+        interpolationVl = 0;
+    }
+
+    static final class PitchSnaps {
+        private float destination;
+        private float initialPitch;
+        private long lastTick;
+        private int matches;
+        private boolean differentStart;
+
+        boolean add(float from, float to, float yawTurn, long tick) {
+            final float pitchTurn = Math.abs(to - from);
+            final double hundredths = to * 100.0;
+            if (Math.abs(to) >= 90 || !(pitchTurn > 1.5 || pitchTurn >= 0.15 && Math.abs(yawTurn) > 3)
+                    || Math.abs(hundredths - Math.rint(hundredths)) > 0.0001) return false;
+            if (matches == 0 || tick - lastTick > 20 || Math.abs(to - destination) > 0.00001f) {
+                reset();
+                destination = to;
+                initialPitch = from;
+            } else if (tick == lastTick) {
+                return false;
+            }
+            lastTick = tick;
+            differentStart |= Math.abs(from - initialPitch) >= 0.15f;
+            if (++matches >= 3 && differentStart) {
+                reset();
+                return true;
+            }
+            return false;
+        }
+
+        void reset() {
+            matches = 0;
+            differentStart = false;
         }
     }
 

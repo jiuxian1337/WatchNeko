@@ -14,6 +14,8 @@ public final class CloudContract {
 
     /** Length of a feature vector. A sample's window derives exactly this many normalised values. */
     public static final int FEATURE_DIMENSIONS = 22;
+    public static final int V2_FEATURE_DIMENSIONS = 34;
+    public static final String V2_FEATURE_SCHEMA = "rotation-kinematics-v2";
 
     public static final String INFERENCE_PATH = "/v1/inference";
     public static final String SAMPLES_PATH = "/v1/samples";
@@ -23,6 +25,8 @@ public final class CloudContract {
     public static final String HEADER_AUTHORIZATION = "authorization";
     public static final String HEADER_SERVER_ID = "x-server-id";
     public static final String HEADER_CONTENT_TYPE = "content-type";
+    public static final String HEADER_RETRY_AFTER = "retry-after";
+    public static final String HEADER_BATCH_LIMIT = "x-watchneko-batch-limit";
 
     public static final String CONTENT_TYPE_JSON = "application/json";
 
@@ -33,5 +37,13 @@ public final class CloudContract {
     public static final String ERROR_NO_MODEL = "no_model";
 
     private CloudContract() {
+    }
+
+    public static int featureDimensions(final int version) {
+        return switch (version) {
+            case 1 -> FEATURE_DIMENSIONS;
+            case 2 -> V2_FEATURE_DIMENSIONS;
+            default -> throw new IllegalArgumentException("Unsupported cloud protocol version " + version);
+        };
     }
 }

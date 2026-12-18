@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from threading import RLock
 
 LABELS = ("cheat_like", "legit_like", "uncertain")
 
@@ -34,26 +35,32 @@ class Metrics:
     model_id: str = "none"
     dataset_id: str = "none"
     rollbacks: int = 0
+    _lock: RLock = field(default_factory=RLock, init=False, repr=False)
 
     def record_samples(self, tenant_id: str, count: int) -> None:
-        self.samples_by_tenant[tenant_id] += count
+        with self._lock:
+            self.samples_by_tenant[tenant_id] += count
 
     def record_verdicts(self, labels: list[str]) -> None:
-        for label in labels:
-            self.verdicts[label] += 1
+        with self._lock:
+            self.verdicts.update(labels)
 
     def record_request(self) -> None:
-        self.requests += 1
+        with self._lock:
+            self.requests += 1
 
     def record_error(self) -> None:
-        self.errors += 1
+        with self._lock:
+            self.errors += 1
 
     def record_publish(self, model_id: str, dataset_id: str) -> None:
-        self.model_id = model_id
-        self.dataset_id = dataset_id
+        with self._lock:
+            self.model_id = model_id
+            self.dataset_id = dataset_id
 
     def record_rollback(self) -> None:
-        self.rollbacks += 1
+        with self._lock:
+            self.rollbacks += 1
 
     @property
     def error_rate(self) -> float:
@@ -70,6 +77,10 @@ class Metrics:
 
     def snapshot(self) -> dict:
         """The same numbers as :meth:`render`, as data — what the console's dashboard reads."""
+        with self._lock:
+            return self._snapshot()
+
+    def _snapshot(self) -> dict:
         return {
             "samples_by_tenant": dict(sorted(self.samples_by_tenant.items())),
             "verdicts": {label: self.verdicts.get(label, 0) for label in LABELS},
@@ -85,6 +96,10 @@ class Metrics:
 
     def render(self) -> str:
         """The whole surface as Prometheus text."""
+        with self._lock:
+            return self._render()
+
+    def _render(self) -> str:
         lines: list[str] = []
 
         lines += _family(

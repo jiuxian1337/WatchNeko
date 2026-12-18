@@ -20,9 +20,12 @@ public class VehicleF extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(final PacketReceiveEvent event) {
+        if (event.isCancelled()) return;
         if (event.getPacketType() == PacketType.Play.Client.STEER_BOAT) {
-            // lastVehicleSwitch isn't updated by this time.
-            if (lastTickVehicle != player.getVehicle()) return;
+            PacketEntity vehicle = player.getVehicle();
+            if (vehicle == null || !vehicle.isBoat || vehicle != lastTickVehicle
+                    || player.vehicleData.wasVehicleSwitch || player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(1)
+                    || vehicle.passengers.isEmpty() || vehicle.passengers.get(0) != player.compensatedEntities.self) return;
 
             WrapperPlayClientSteerBoat packet = new WrapperPlayClientSteerBoat(event);
 

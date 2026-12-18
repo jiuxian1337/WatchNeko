@@ -24,7 +24,9 @@ def test_both_sides_see_exactly_the_same_cases() -> None:
         "inference_single",
         "model_metadata",
         "model_metadata_absent",
+        "quota/oversized_batch",
         "sample_upload",
+        "v2/rotation_sample",
     ]
 
 

@@ -1,6 +1,6 @@
 package cc.watchneko.checks.impl.scaffolding;
 
-import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.ScaffoldCheck;
 import cc.watchneko.player.PlayerData;
@@ -19,7 +19,6 @@ public final class ScaffoldA extends ScaffoldCheck {
 
     private long lastPlacementPacketAt;
     private double dragClick;
-    private int lastYLevel;
 
     public ScaffoldA(PlayerData player) {
         super(player);
@@ -31,20 +30,22 @@ public final class ScaffoldA extends ScaffoldCheck {
 
     @Override
     public void onBlockPlace(final BlockPlace place) {
-        if (!place.isBlock || place.position.y >= player.y) {
+        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || place.replaceClicked || place.position.y >= player.y) {
             return;
         }
 
         final BlockFace face = place.getFace();
         if (face == BlockFace.OTHER) return;
 
-        if ((now() - lastPlacementPacketAt > 500 && player.onGround) || now() - lastPlacementPacketAt > 2000 || place.position.y != lastYLevel) {
+        if (!continuesBridge(place, WatchNekoAPI.INSTANCE.getTickManager().currentTick)
+                || now() - lastPlacementPacketAt > (player.onGround ? 500 : 2000)) {
             buffer = 0;
         }
 
         boolean keepY = face != BlockFace.UP && face != BlockFace.DOWN;
         if (keepY) {
-            if ((!player.isSneaking && dragClick < 2 || !player.onGround) && getInferredInput(player).getZ() < 0) {
+            var input = getInferredInput(player);
+            if (input != null && input.getZ() < 0 && (!player.isSneaking && dragClick < 2 || !player.onGround)) {
                 buffer++;
             } else {
                 buffer = Math.max(0, buffer - 1);
@@ -63,7 +64,6 @@ public final class ScaffoldA extends ScaffoldCheck {
                 buffer = 1;
             }
         }
-        lastYLevel = place.position.y;
     }
 
     @Override
@@ -79,8 +79,4 @@ public final class ScaffoldA extends ScaffoldCheck {
         }
     }
 
-    @Override
-    public void onReload(ConfigManager config) {
-        super.onReload(config);
-    }
 }

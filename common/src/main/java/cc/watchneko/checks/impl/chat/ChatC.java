@@ -1,15 +1,11 @@
 package cc.watchneko.checks.impl.chat;
 
 import ac.grim.grimac.api.config.ConfigManager;
-import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.impl.multiactions.MultiActionsC;
-import cc.watchneko.checks.type.PacketCheck;
+import cc.watchneko.checks.type.GuiMovementCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatCommand;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatCommandUnsigned;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatMessage;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,7 +13,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 @CheckData(name = "ChatC", description = "Moving while chatting", experimental = true)
-public class ChatC extends Check implements PacketCheck {
+public class ChatC extends GuiMovementCheck {
     // optionally allow cheats like autogg
     private @Nullable Predicate<String> exemptRegex;
 
@@ -27,30 +23,12 @@ public class ChatC extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.CHAT_MESSAGE) {
-            // TODO make previa after making wrapper parse by client version instead of server version
-            check(new WrapperPlayClientChatMessage(event).getMessage(), event);
-        }
-
-        if (event.getPacketType() == PacketType.Play.Client.CHAT_COMMAND_UNSIGNED) {
-            check("/" + new WrapperPlayClientChatCommandUnsigned(event).getCommand(), event);
-        }
-
-        if (event.getPacketType() == PacketType.Play.Client.CHAT_COMMAND) {
-            // TODO make previa after making wrapper parse by client version instead of server version
-            check("/" + new WrapperPlayClientChatCommand(event).getCommand(), event);
-        }
-    }
-
-    private void check(String message, PacketReceiveEvent event) {
-        if (exemptRegex != null && exemptRegex.test(message)) {
-            return;
-        }
-
-        String verbose = MultiActionsC.getVerbose(player);
-        if (!verbose.isEmpty() && flagAndAlert(verbose) && shouldModifyPackets()) {
-            event.setCancelled(true);
-            player.onPacketCancel();
+        super.onPacketReceive(event);
+        if (event.isCancelled() || event.getPacketType() != PacketType.Play.Client.CHAT_MESSAGE) return;
+        String message = new WrapperPlayClientChatMessage(event).getMessage();
+        // Book and command-key actions do not require a focused chat screen.
+        if (!message.startsWith("/") && (exemptRegex == null || !exemptRegex.test(message))) {
+            observeGuiAction(event);
         }
     }
 

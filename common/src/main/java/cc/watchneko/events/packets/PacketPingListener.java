@@ -36,6 +36,8 @@ public class PacketPingListener extends PacketListenerAbstract {
             if (id <= 0 && player.addTransactionResponse(id)) {
                 player.packetStateData.lastTransactionPacketWasValid = true;
                 event.setCancelled(true);
+            } else {
+                player.checkManager.onUnmatchedTransaction(event);
             }
         }
 
@@ -48,13 +50,12 @@ public class PacketPingListener extends PacketListenerAbstract {
             int id = pong.getId();
             // If it wasn't below 0, it wasn't us
             // If it wasn't in short range, it wasn't us either
-            if (id == (short) id) {
-                short shortID = ((short) id);
-                if (player.addTransactionResponse(shortID)) {
-                    player.packetStateData.lastTransactionPacketWasValid = true;
-                    // Not needed for vanilla as vanilla ignores this packet, needed for packet limiters
-                    event.setCancelled(!WatchNekoAPI.INSTANCE.getConfigManager().isDisablePongCancelling());
-                }
+            if (id == (short) id && player.addTransactionResponse((short) id)) {
+                player.packetStateData.lastTransactionPacketWasValid = true;
+                // Not needed for vanilla as vanilla ignores this packet, needed for packet limiters
+                event.setCancelled(!WatchNekoAPI.INSTANCE.getConfigManager().isDisablePongCancelling());
+            } else {
+                player.checkManager.onUnmatchedTransaction(event);
             }
         }
     }

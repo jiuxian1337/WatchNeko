@@ -53,6 +53,10 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
+movement:
+    # Applies to new connections. Set legacy to use the previous movement engine.
+    engine: unified
+
 # Should the duplicate movement packet be cancelled?
 # Mojang has fixed this issue in 1.21. This was their attempt to fix the "bucket desync". https://bugs.mojang.com/browse/MC-12363
 # This setting only applies to 1.17-1.20.5 clients on 1.8 servers.
@@ -117,15 +121,11 @@ ScaffoldA:
     cancel-for-ms: 500
 
 ScaffoldB:
-    # Checks if the player is placing while not looking toward the support face
-    angle: true
     time:
         # Checks if downward scaffold placements are happening too quickly
         active: false
         # Minimum average interval between placements, in ticks
         average: 2
-    # Checks for sprint-assisted downward placements shortly after sprinting
-    sprint: true
     rotate:
         # Checks for a large yaw change on the tick after placing
         active: true
@@ -145,6 +145,10 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
+# Experimental score for rapid chains of confirmed bridging placements. Requires experimental-checks.
+ScaffoldF:
+    enabled: true
+
 # Prediction-based no slow check
 # Tolerant of the server's own netcode quirks, so it stays quiet while you spam right click and offhand.
 NoSlowA:
@@ -160,6 +164,16 @@ NoSlowA:
     setbackvl: 0
     # Decay's when the player uses an item AND is slowed by it
     decay: 0.25
+
+# Compares movement with and without item slowdown. Requires experimental-checks.
+NoSlowC:
+    enabled: true
+    # Both distances use blocks after prediction uncertainty.
+    fit-distance: 0.003
+    reject-distance: 0.012
+    required-unslowed-ticks: 4
+    # Extra collision queries per movement before leaving the result inconclusive.
+    max-additional-candidates: 64
 
 VelocityA:
     # How much should we multiply total advantage by when the player is legit
@@ -194,10 +208,6 @@ TimerLimit:
     # -1 to disable
     ping-abuse-limit-threshold: 1000
 
-NegativeTimer:
-    # Number of milliseconds lost while moving before we should start flagging
-    drift: 1200
-
 # Same check method as TimerA, but for vehicles
 VehicleTimer:
     # Target 1.005 timer
@@ -221,6 +231,133 @@ Reach:
     # Unless you are a 1.8 PvP focused server, this additional packet is not recommended
     enable-post-packet: false
 
+# Optional PvP policy. Results appear in the server log.
+# Detects repeated automated mining and placement aim patterns.
+Baritone:
+    enabled: true
+
+# Shared ore list for XRayA, XRayB, and XRayC. Empty per-check lists inherit XRay.blocks.
+XRay:
+    blocks:
+        - DIAMOND_ORE
+        - DEEPSLATE_DIAMOND_ORE
+        - ANCIENT_DEBRIS
+
+XRayA:
+    enabled: true
+    blocks: []
+    retention-seconds: 600
+    match-radius: 1
+    suspicious-rate: 0.1
+    penalty-multiplier: 2.0
+    min-samples: 8
+    min-hits: 2
+    buffer: 2.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+
+XRayB:
+    enabled: true
+    blocks: []
+    path-max-blocks: 500
+    cleanup-after-minutes: 15
+    min-path-blocks: 10
+    turning-limit: 10
+    branching-limit: 6
+    y-shift-limit: 4
+    y-shift-min: 3
+    buffer: 2.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+    fake-cave-detection:
+        enabled: true
+        min-blocks: 10
+        radius: 1
+        sample-limit: 20
+        air-ratio: 0.3
+        max-triggers: 5
+        reset-minutes: 20
+
+XRayC:
+    enabled: true
+    blocks: []
+    distance: 5
+    small-size: 4
+    trigger-count: 3
+    max-scan-blocks: 96
+    buffer: 1.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+
+# Limits for the experimental Crash checks. Activation follows experimental-checks.
+# Packets restricted by these limits are dropped with a rate-limited console message.
+CrashJ:
+    max-edit-bytes: 98304
+    max-edits-per-second: 10
+    min-edit-interval-ms: 100
+
+CrashK:
+    max-stack-amount: 99
+    max-enchantment-level: 255
+    max-name-bytes: 4096
+    max-lore-bytes: 16384
+
+CrashL:
+    max-packets-per-second: 750
+    max-packets-per-type-per-second: 120
+    max-commands-per-second: 30
+    max-inventory-bytes-per-second: 524288
+    max-changed-slots-per-second: 1024
+    max-dialog-bytes-per-second: 262144
+
+CrashM:
+    max-items-per-packet: 512
+    max-item-depth: 6
+    max-nbt-elements: 8192
+    max-nbt-depth: 48
+    max-book-page-bytes: 4096
+    max-dialog-bytes: 32768
+
+CrashN:
+    max-packet-bytes: 262144
+
+CrashO:
+    max-payload-bytes: 32767
+    max-registered-channels-per-packet: 128
+    blocked-channels: []
+
+CrashP:
+    max-sign-line-bytes: 1152
+
+CrashR:
+    blocked-prefixes: []
+    blocked-fragments: []
+
+CrashS:
+    max-changed-slots: 128
+    max-hashed-components-per-stack: 128
+
+FairReach:
+    enabled: true
+    # Keep this false to observe which hits would be blocked.
+    block-impossible-hits: false
+    # Maximum compensation for unconfirmed target positions, plus time for client interpolation.
+    max-ping-compensation-ms: 300
+    # Additional distance allowance in blocks.
+    reach-leniency: 0.1
+
 # Backtrack checks
 PingSpoofB:
     cancelvl: 0
@@ -241,6 +378,10 @@ InteractA:
 InteractB:
     cancelvl: 0
 
+# Right-clicking an entity through blocks. Use -1 to log without cancelling.
+InteractC:
+    cancelvl: 0
+
 # Autoclicker
 AutoclickerA:
     # Collect swing delay as ticks=(ms/50), ignore delays >= this
@@ -256,6 +397,58 @@ AutoclickerA:
     # Entropy "jiff delta" thresholds
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
+
+# Compares ordered attack intervals against valid targets. Requires experimental-checks.
+AutoclickerB:
+    enabled: true
+    window-size: 24
+    # Consecutive matching pairs of non-overlapping windows.
+    required-matches: 2
+    max-gap-ms: 350
+    combat-window-ms: 3000
+    min-correlation: 0.95
+    max-relative-error: 0.10
+    min-deviation-ms: 4.0
+
+# These input timing checks require experimental-checks and are enabled individually below.
+AutoclickerC:
+    # Combat click interval differences and repeated upper edges.
+    enabled: true
+AutoclickerD:
+    # Repeated starts and cancellations on the same block.
+    enabled: true
+AutoclickerE:
+    # Repeated rapid right-click intervals.
+    enabled: true
+LegacyItemRelease:
+    # Item releases from a known idle state on native legacy connections.
+    enabled: true
+LegacyEntityActions:
+    # Opposite sprint or sneak transitions within native legacy client ticks.
+    enabled: true
+LegacyFastBreak:
+    # Repeated same-tick completion of non-instant blocks on native legacy connections.
+    enabled: true
+
+# Optional melee PvP rule. Counts main-hand swings during combat.
+CPSLimit:
+    enabled: true
+    max-cps: 20
+    damage-multiplier: 0.25
+    duration-ms: 250
+
+# Experimental totem replenishment patterns. Requires experimental-checks.
+AutoTotem:
+    enabled: true
+    sample-size: 8
+    rapid-pairs: 4
+    rapid-gap-ms: 5
+    max-replenish-ms: 1500
+    max-deviation-ms: 15
+
+# Experimental check for repeated rapid storage transfers followed by quick closes. Requires experimental-checks.
+ChestStealer:
+    enabled: true
 
 AimG:
     # Consecutive descending micro-pitch pattern after meaningful yaw movement.
@@ -273,6 +466,19 @@ AimS:
     max-deltaY: 0.0001
     ratio-threshold: 1000.0
     window-size: 5
+
+# Experimental correlation between observed turns and the compensated target direction. Requires experimental-checks.
+AimX:
+    enabled: true
+
+# Experimental aim checks for native Java 1.8 PvP. Requires experimental-checks.
+AimY:
+    enabled: true
+    debug-log: false
+
+AimZ:
+    enabled: true
+    debug-log: false
 
 AnalysisA:
     # Cloud-assisted rotation detection. The plugin only samples and extracts features; the verdict comes
@@ -292,15 +498,27 @@ AnalysisA:
         server-id: ""
         # Per-request timeout in milliseconds.
         timeout-ms: 2000
+        # Protocol 2 adds turn amplitude and intervals between rotation updates.
+        protocol-version: 1
+        # auto shadows protocol 2 and applies protocol 1 verdicts. Also accepts shadow or active.
+        mode: auto
     # How many samples to accumulate before sending. At most one request per player is ever in flight.
     batch-size: 8
+    # Maximum batching wait while an inference lane can send. 0 sends immediately.
+    batch-wait-ms: 100
+    # Optional request cap. Allows up to 1 ms to gather a burst once the send threshold is met.
+    # max-batch-size: 32
     # Voting window: how many sample verdicts to accumulate before judging.
     analysis-window-size: 10
     # How many cheat-like verdicts inside that window are needed to alert.
     min-cheat-votes: 8
-    # While over quota, only windows at least this energetic are sent; still windows carry no aim signal.
+    # Maximum span between attacks in a voting window, in milliseconds. 0 uses only the vote count.
+    max-vote-age-ms: 0
+    # Required distinct rotations for coverage-weighted votes. Calibrate with replays. 0 uses vote counts.
+    min-vote-rotations: 0
+    # Energy threshold for older servers that return 429 without quota advice.
     local-gate-min-energy: 1.25
-    # How long to keep sending only energetic samples after a 429, in milliseconds.
+    # Duration of the energy filter after a 429 without quota advice, in milliseconds.
     quota-cooldown-ms: 30000
     # How long the player deals no damage after a flag, in milliseconds.
     mitigate-damage-ms: 5000
@@ -398,7 +616,7 @@ exploit:
 # Enable logging plugins who have injected into netty on join to debug compatibility issues
 debug-pipeline-on-join: false
 
-# Enables experimental checks
+# Enables checks that depend on the global experimental setting.
 experimental-checks: false
 
 # Per-player prediction toggles. These are the config-level defaults; a plugin API caller can override
@@ -451,4 +669,4 @@ history:
 
 
 # Do not edit this line: the plugin rewrites it with the current version on startup.
-config-version: 11
+config-version: 12

@@ -13,8 +13,11 @@ public final class LatencyHistogram {
         occurrences[(int) (Math.min(latency, MAX_LATENCY - 1) / SCALE)]++;
         size++;
         if (size > 9999) {
-            for (int i = 0; i < BUCKETS; i++) occurrences[i] >>= 1;
-            size >>= 1;
+            size = 0;
+            for (int i = 0; i < BUCKETS; i++) {
+                occurrences[i] >>= 1;
+                size += occurrences[i];
+            }
         }
     }
 
@@ -45,5 +48,13 @@ public final class LatencyHistogram {
 
     public long getSize() {
         return size;
+    }
+
+    public double upperTailProbability(long latency) {
+        long count = 1;
+        for (int bucket = (int) (Math.min(MAX_LATENCY, Math.max(0L, latency)) / SCALE); bucket < BUCKETS; bucket++) {
+            count += occurrences[bucket];
+        }
+        return (double) count / (size + 1);
     }
 }

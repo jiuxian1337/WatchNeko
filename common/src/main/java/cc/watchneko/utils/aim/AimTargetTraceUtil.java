@@ -1,10 +1,13 @@
 package cc.watchneko.utils.aim;
 
+import cc.watchneko.analysis.aim.AimHeuristicGate;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.update.RotationUpdate;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.math.Vec2f;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 
 public final class AimTargetTraceUtil {
     private AimTargetTraceUtil() {
@@ -13,6 +16,12 @@ public final class AimTargetTraceUtil {
     public static PacketEntity getPlayerTarget(PlayerData player) {
         PacketEntity target = player.getTarget();
         return target != null && target.canHit() ? target : null;
+    }
+
+    public static boolean canSample(PlayerData player, RotationUpdate update, PacketEntity target) {
+        return target != null && target.type == EntityTypes.PLAYER && target.riding == null
+                && !update.isCinematic() && !update.isCinematic2()
+                && !AimHeuristicGate.dropRotation(player, update);
     }
 
     public static SimpleCollisionBox getTargetBox(PacketEntity target) {
@@ -66,41 +75,30 @@ public final class AimTargetTraceUtil {
         return new Vec2f(yaw, pitch);
     }
 
-    public static Vec2f commonRotations(double x, double y, double z, SimpleCollisionBox box) {
-        double xDiff = centerX(box) - x;
-        double zDiff = centerZ(box) - z;
-        double yDiff = box.minY - (y + 1.62);
-        double dist = Math.sqrt(xDiff * xDiff + zDiff * zDiff);
-        float yaw = (float) (Math.atan2(zDiff, xDiff) * 180.0 / Math.PI) - 90.0F;
-        float pitch = (float) (-(Math.atan2(yDiff, dist) * 180.0 / Math.PI));
-        return new Vec2f(yaw, pitch);
+    public static Vec2f commonRotations(double x, double eyeY, double z, SimpleCollisionBox box) {
+        return relativeDirection(centerX(box) - x, centerY(box) - eyeY, centerZ(box) - z);
     }
 
-    public static Vec2f predictiveRotations(double x, double y, double z, SimpleCollisionBox current, SimpleCollisionBox previous) {
-        double diffX = centerX(current) + (centerX(current) - centerX(previous)) + x;
-        double diffY = current.minY - 3.5 + 1.62 - y + 1.62;
-        double diffZ = centerZ(current) + (centerZ(current) - centerZ(previous)) + z;
-        double dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
-        float yaw = (float) Math.toDegrees(-Math.atan(diffX / diffZ));
-        float pitch = (float) (-Math.toDegrees(Math.atan(diffY / dist)));
-        if (diffX < 0.0 && diffZ < 0.0) {
-            yaw = (float) (90.0 + Math.toDegrees(Math.atan(diffZ / diffX)));
-        } else if (diffX > 0.0 && diffZ < 0.0) {
-            yaw = (float) (-90.0 + Math.toDegrees(Math.atan(diffZ / diffX)));
-        }
-        return new Vec2f(yaw, pitch);
+    public static Vec2f predictiveRotations(double x, double eyeY, double z, SimpleCollisionBox current,
+                                            SimpleCollisionBox previous, long elapsedTicks) {
+        double dx = centerX(current) - x + (centerX(current) - centerX(previous)) / elapsedTicks;
+        double dy = centerY(current) - eyeY + (centerY(current) - centerY(previous)) / elapsedTicks;
+        double dz = centerZ(current) - z + (centerZ(current) - centerZ(previous)) / elapsedTicks;
+        return relativeDirection(dx, dy, dz);
     }
 
-    public static Vec2f offsetRotations(double x, double y, double z, float currentYaw, float currentPitch, SimpleCollisionBox box) {
-        double diffX = centerX(box) - x;
-        double diffY = box.minY + 1.4580000000000002 - (y + 1.62);
-        double diffZ = centerZ(box) - z;
-        double dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
-        float yaw = (float) (Math.atan2(diffZ, diffX) * 180.0 / Math.PI) - 90.0F;
-        float pitch = (float) (-(Math.atan2(diffY, dist) * 180.0 / Math.PI));
-        return new Vec2f(
-                currentYaw + MathUtil.wrapAngleTo180_float(yaw - currentYaw),
-                currentPitch + MathUtil.wrapAngleTo180_float(pitch - currentPitch) + 4.0F
-        );
+    public static float offsetPitch(double x, double eyeY, double z, SimpleCollisionBox box) {
+        double targetY = box.minY + (box.maxY - box.minY) * 0.81;
+        return (float) -Math.toDegrees(Math.atan2(targetY - eyeY, Math.hypot(centerX(box) - x, centerZ(box) - z))) + 4;
+    }
+
+    public static float feetPitch(double x, double eyeY, double z, SimpleCollisionBox box) {
+        return (float) -Math.toDegrees(Math.atan2(box.minY - eyeY, Math.hypot(centerX(box) - x, centerZ(box) - z)));
+    }
+
+    private static Vec2f relativeDirection(double dx, double dy, double dz) {
+        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90;
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)));
+        return new Vec2f(yaw, pitch);
     }
 }

@@ -12,5 +12,10 @@ import java.util.List;
  * @param modelId         the model version that produced these verdicts
  * @param verdicts        one verdict per requested sample, in request order
  */
-public record InferenceResult(int contractVersion, String modelId, List<Verdict> verdicts) {
+public record InferenceResult(int contractVersion, String modelId, List<Verdict> verdicts,
+                              long deploymentGeneration) {
+
+    public InferenceResult(int contractVersion, String modelId, List<Verdict> verdicts) {
+        this(contractVersion, modelId, verdicts, 0);
+    }
 }

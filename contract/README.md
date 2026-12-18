@@ -103,6 +103,15 @@
 
 **没有已发布模型时**：`POST /v1/inference` 返回 404，错误码 `no_model`，复用下文的错误形状。插件不会走到这条路径（冷启动时检查根本没启用），因此没有为它单独立 fixture。
 
+V1 与 V2 推理配额不足时均返回 `429 quota_exceeded`。该请求整批拒绝，样本额度按成功接收的批次扣减。云端可附带两个响应头。
+
+| 响应头 | 含义 |
+| --- | --- |
+| `Retry-After` | 从响应时刻起建议等待的整数秒数。当前还有部分额度时为 `0` |
+| `X-WatchNeko-Batch-Limit` | 按当前配额状态估算，等待结束后下一批可提交的最多样本数 |
+
+额度仍按租户共享，服务会在每次收到请求时重新检查。插件在同服各玩家之间共享等待时间，下一批按建议上限重新组批，窗口沿用原截止时间。 [配额契约测试](fixtures/quota/oversized_batch.json)
+
 ---
 
 ## 2. 样本上传 — `POST /v1/samples`
@@ -217,9 +226,17 @@
 
 ---
 
+## V2 旋转特征
+
+V2 复用 V1 的认证头和样本 ID 对应关系，通过 `GET /v2/model`、`POST /v2/inference` 和 `POST /v2/samples` 服务。请求体使用 `contract_version = 2` 和 `feature_schema = "rotation-kinematics-v2"`。输入是 34 个有限数值，依次为 22 个 V1 归一化增量、yaw 和 pitch 的最大绝对增量（度）、10 个连续旋转更新之间的间隔（毫秒）。
+
+模型元数据携带 `feature_schema`。V2 模型元数据与推理响应都携带整数 `deployment_generation`，每次正式发布或回滚推进部署版本。V1 与 V2 的模型元数据及推理端点都接受 `?shadow=true` 查询候选模型，样本上传仍按路径确定特征版本。同一录制会话的标签、服务器或协议版本冲突时，整批返回 `422 invalid_request`。
+
+Java 采样与 Python 离线回放共用 [V2 旋转特征样例](fixtures/v2/rotation_sample.json)。
+
 ## fixture 语料
 
-位置：`contract/fixtures/<case>.json`，一个 case 一个文件。
+位置：`contract/fixtures/<case>.json`，一个 case 一个文件。端点之外的样例（配额、V2 特征）可以放在子目录里，用 `子目录/文件名` 引用，例如 `quota/oversized_batch`。`case_names()` 返回的就是这个引用名。
 
 ```json
 {
@@ -241,6 +258,7 @@
 规则：
 
 - `case` 必须等于文件名去后缀。两侧都断言这一点。
+- 子目录里的 case 用相对路径引用（`quota/oversized_batch`）；根目录的 case 直接用文件名去后缀。服务侧测试的 case 列表断言覆盖全部子目录。
 - `request.body` 为 `null` 表示该端点无请求体（GET）。
 - 请求头名一律小写；两侧比较前统一小写化。
 - 数值按数值比较（`0` 与 `0.0` 等价），不按 JSON 文本比较。
@@ -256,6 +274,8 @@
 | `sample_upload` | `POST /v1/samples` | 录制会话批次上传与回执 |
 | `model_metadata` | `GET /v1/model` | 模型版本、数据集版本、分类阈值下发 |
 | `model_metadata_absent` | `GET /v1/model` | 冷启动 404 |
+| `quota/oversized_batch` | `POST /v1/inference` | 配额耗尽时的 429，以及 `Retry-After` / `X-WatchNeko-Batch-Limit` 建议 |
+| `v2/rotation_sample` | — | V2 旋转特征：34 维输入、最大增量和帧间隔 |
 
 ### 契约期的桩实现
 

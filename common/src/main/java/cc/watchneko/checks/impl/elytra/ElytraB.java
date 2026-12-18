@@ -4,15 +4,18 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PostPredictionCheck;
 import cc.watchneko.player.PlayerData;
-import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerInput;
 
-@CheckData(name = "ElytraB", description = "Started gliding without jumping", experimental = true)
+@CheckData(name = "ElytraB", description = "Requested gliding without jump input across a confirmed client tick", experimental = true)
 public class ElytraB extends Check implements PostPredictionCheck {
-    private boolean glide;
-    private boolean setback;
+    private boolean tickObserved;
+    private boolean requestedGlide;
+    private boolean sawJump;
+    private long teleport;
 
     public ElytraB(PlayerData player) {
         super(player);
@@ -20,38 +23,28 @@ public class ElytraB extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION
-                && new WrapperPlayClientEntityAction(event).getAction() == WrapperPlayClientEntityAction.Action.START_FLYING_WITH_ELYTRA
-                && player.supportsEndTick()
-        ) {
-            if (player.packetStateData.knownInput.jump()) {
-                if (flagAndAlert("no release")) {
-                    setback = true;
-                    if (shouldModifyPackets()) {
-                        event.setCancelled(true);
-                        player.onPacketCancel();
-                        player.resyncPose();
-                    }
-                }
-            } else {
-                glide = true;
-            }
+        if (!isDetectionEnabled() || !player.supportsEndTick() || event.isCancelled()
+                || player.getClientVersion() != event.getServerVersion().toClientVersion()
+                || player.gamemode == GameMode.SPECTATOR || player.inVehicle()
+                || teleport != player.lastServerTeleport || player.packetStateData.lastPacketWasTeleport) {
+            tickObserved = requestedGlide = sawJump = false;
+            teleport = player.lastServerTeleport;
+            return;
         }
 
-        if (isUpdate(event.getPacketType())) {
-            if (glide && !player.packetStateData.knownInput.jump() && flagAndAlert("no jump")) {
-                setback = true;
+        if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {
+            boolean jumping = player.packetStateData.knownInput.jump();
+            if (tickObserved && requestedGlide && !sawJump && !jumping) {
+                flagAndAlert("no jump input across client tick");
             }
-
-            glide = false;
-        }
-    }
-
-    @Override
-    public void onPredictionComplete(PredictionComplete predictionComplete) {
-        if (setback) {
-            setback = false;
-            setbackIfAboveSetbackVL();
+            tickObserved = true;
+            requestedGlide = false;
+            sawJump = jumping;
+        } else if (event.getPacketType() == PacketType.Play.Client.PLAYER_INPUT) {
+            sawJump |= new WrapperPlayClientPlayerInput(event).isJump();
+        } else if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION
+                && new WrapperPlayClientEntityAction(event).getAction() == WrapperPlayClientEntityAction.Action.START_FLYING_WITH_ELYTRA) {
+            requestedGlide = true;
         }
     }
 }

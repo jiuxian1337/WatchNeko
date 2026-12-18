@@ -3,9 +3,8 @@ package cc.watchneko.manager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import lombok.Getter;
 
 @Getter
@@ -19,11 +18,9 @@ public class ActionManager extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(final PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            WrapperPlayClientInteractEntity action = new WrapperPlayClientInteractEntity(event);
-            if (action.getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-                onAttackObserved(action.getEntityId());
-            }
+        int target = CombatPackets.attackTarget(event);
+        if (target >= 0) {
+            onAttackObserved(target);
         } else if (isTickPacketIncludingNonMovement(event.getPacketType())) {
             player.totalFlyingPacketsSent++;
             player.incrementRespawnTick();

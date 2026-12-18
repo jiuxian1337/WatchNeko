@@ -37,13 +37,7 @@ public final class AimHeuristicGate {
      * rotations that cannot be trusted no matter when they arrive.
      */
     public static boolean blocks(final PlayerData player) {
-        if (player.ignoreNextRotation) {
-            // The packet the client produced while reconciling the teleport. Consume the flag even when
-            // another exclusion also applies: it is a one-shot, not a window.
-            player.ignoreNextRotation = false;
-            return true;
-        }
-        if (player.packetStateData.lastPacketWasTeleport
+        if (player.ignoreNextRotation || player.packetStateData.lastPacketWasTeleport
                 || player.vehicleData.wasVehicleSwitch
                 || player.packetStateData.horseInteractCausedForcedRotation
                 || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
@@ -83,13 +77,9 @@ public final class AimHeuristicGate {
     /**
      * True when the update carried no pitch change, which the reference treats as "not a rotation".
      *
-     * <p>Upstream compares the pitch delta with itself ({@code getY()} twice), so a purely horizontal
-     * rotation takes the no-rotation path. That is a copy-paste bug there, reproduced on purpose: fixing it
-     * here would feed every heuristic a different set of samples than the reference build.
      */
     public static boolean noPitchChange(final RotationUpdate update) {
-        final float absDeltaY = Math.abs(Math.abs(update.getTo().getPitch()) - Math.abs(update.getFrom().getPitch()));
-        return absDeltaY == 0 && absDeltaY == 0;
+        return update.getTo().getPitch() == update.getFrom().getPitch();
     }
 
     /**

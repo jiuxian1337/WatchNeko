@@ -18,7 +18,9 @@ public class MultiActionsG extends BlockPlaceCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY && isCheckActive()
+        if (event.isCancelled()) return;
+        if ((event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY || event.getPacketType() == PacketType.Play.Client.ATTACK)
+                && isCheckActive()
                 && flagAndAlert("interact") && shouldModifyPackets()) {
             event.setCancelled(true);
             player.onPacketCancel();
@@ -39,8 +41,12 @@ public class MultiActionsG extends BlockPlaceCheck {
     }
 
     public boolean isCheckActive() {
-        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) && !player.vehicleData.wasVehicleSwitch // one tick off?
-                && player.inVehicle() && player.compensatedEntities.self.getRiding().type.isInstanceOf(EntityTypes.BOAT)
-                && (player.vehicleData.nextVehicleForward != 0 || player.vehicleData.nextVehicleHorizontal != 0);
+        var boat = player.getVehicle();
+        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
+                && !player.vehicleData.wasVehicleSwitch && !player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(1)
+                && boat != null && boat.type.isInstanceOf(EntityTypes.BOAT)
+                && !boat.passengers.isEmpty() && boat.passengers.get(0) == player.compensatedEntities.self
+                && (player.supportsEndTick() ? player.packetStateData.knownInput.hasHorizontalInput()
+                    : player.vehicleData.nextVehicleForward != 0 || player.vehicleData.nextVehicleHorizontal != 0);
     }
 }

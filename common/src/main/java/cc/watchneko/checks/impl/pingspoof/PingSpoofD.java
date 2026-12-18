@@ -3,15 +3,16 @@ package cc.watchneko.checks.impl.pingspoof;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
+import cc.watchneko.checks.impl.combat.FairReach;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.data.TrackerData;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
+import cc.watchneko.utils.math.GrimMath;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
-import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 
 @CheckData(name = "PingSpoofD", description = "entity position staleness on attack (pending transaction gap)", decay = 0.05)
 public final class PingSpoofD extends Check implements PacketCheck {
@@ -19,6 +20,8 @@ public final class PingSpoofD extends Check implements PacketCheck {
 
     private int basePendingAllowance;
     private int maxPingTicks;
+    private int lastEvidenceReceipt;
+    private long lastEvidenceAt;
 
     public PingSpoofD(PlayerData player) {
         super(player);
@@ -27,49 +30,61 @@ public final class PingSpoofD extends Check implements PacketCheck {
     @Override
     public void onReload(ConfigManager config) {
         super.onReload(config);
-        this.basePendingAllowance = config.getIntElse(getConfigName() + ".base-pending-allowance", 2);
-        this.maxPingTicks = config.getIntElse(getConfigName() + ".max-ping-ticks", 20);
+        this.basePendingAllowance = Math.max(0, config.getIntElse(getConfigName() + ".base-pending-allowance", 8));
+        this.maxPingTicks = GrimMath.clamp(config.getIntElse(getConfigName() + ".max-ping-ticks", 20), 1, 38);
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) {
-            return;
-        }
+        if (!isDetectionEnabled() || event.isCancelled()) return;
         if (player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR || player.inVehicle()) {
             return;
         }
 
-        WrapperPlayClientInteractEntity interact = new WrapperPlayClientInteractEntity(event);
-        if (interact.getAction() != WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-            return;
-        }
+        int targetId = CombatPackets.attackTarget(event);
+        if (targetId < 0) return;
 
-        PacketEntity entity = player.compensatedEntities.getEntity(interact.getEntityId());
+        PacketEntity entity = player.compensatedEntities.getEntity(targetId);
         if (entity == null || entity.isDead || entity.riding != null || entity.type != EntityTypes.PLAYER) {
             return;
         }
 
-        TrackerData trackerData = player.compensatedEntities.getTrackedEntity(interact.getEntityId());
+        TrackerData trackerData = player.compensatedEntities.getTrackedEntity(targetId);
         if (trackerData == null) {
             return;
         }
 
-        int pendingTransactions = Math.max(0, trackerData.getLastTransactionHung() - player.lastTransactionReceived.get());
-        int pingTicks = Math.max(1, Math.min(maxPingTicks, (int) Math.ceil(Math.max(1, player.getTransactionPing()) / 50.0D)));
+        int sent = trackerData.getLastTransactionHung();
+        int pendingTransactions = Math.max(0, sent - player.getLastTransactionReceived());
+        int ping = player.getTransactionPing();
+        if (ping <= 0) return;
+        int pingTicks = Math.max(1, Math.min(maxPingTicks, (int) Math.ceil(ping / 50.0D)));
         int allowedPending = basePendingAllowance + pingTicks + 2;
 
-        if (pendingTransactions >= allowedPending + 2) {
-            buffer += VL_PER_FLAG;
-            if (buffer >= 1.0D
-                    && flagAndAlert("pending=" + pendingTransactions + " allowed=" + allowedPending
-                    + " transPing=" + player.getTransactionPing() + "ms")) {
-                player.mitigateDamage();
-            }
+        int allowanceMillis = Math.max(250, pingTicks * 50 + 100);
+        long now = System.nanoTime();
+        if (pendingTransactions < allowedPending + 2) {
+            rewardBufferAndVL();
             return;
         }
 
-        rewardBufferAndVL();
+        if (sent == lastEvidenceReceipt) return;
+        var range = player.checkManager.getCheck(FairReach.class).lagReach(targetId, now, allowanceMillis);
+        if (range == null) {
+            rewardBufferAndVL();
+            return;
+        }
+        lastEvidenceReceipt = sent;
+        if (now - lastEvidenceAt > 3_000_000_000L) buffer = 0;
+        lastEvidenceAt = now;
+        buffer += VL_PER_FLAG;
+        if (buffer >= 1.0D) {
+            if (flagAndAlert("pending=" + pendingTransactions + " ping=" + ping + "ms position cap="
+                    + allowanceMillis + "ms distance=" + range.distance() + " reach=" + range.limit())) {
+                player.mitigateDamage();
+            }
+            buffer = 0;
+        }
     }
 
 }

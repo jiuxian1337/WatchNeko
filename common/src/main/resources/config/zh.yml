@@ -56,6 +56,10 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
+movement:
+    # 玩家连接时选择移动引擎。设为 unified 使用统一模拟。
+    engine: unified
+
 # 是否对重复的移动数据包进行撤销?
 # 这可以修复 "bucket desync". https://bugs.mojang.com/browse/MC-12363,不过Mojang已经在1.21修复了这个问题
 # 这仅仅适用于1.8服务器中使用1.17-1.20.5版本的玩家
@@ -123,15 +127,11 @@ ScaffoldA:
     cancel-for-ms: 500
 
 ScaffoldB:
-    # 检查放置时是否明显没有朝向支撑方块面
-    angle: true
     time:
         # 检查低头连续搭路时放块间隔是否过快
         active: false
         # 低于该平均放置间隔(单位: tick)时开始判定
         average: 2
-    # 检查玩家在冲刺后短时间内向下放块
-    sprint: true
     rotate:
         # 检查放置后的下一 tick 是否出现过大的水平转向变化
         active: true
@@ -151,6 +151,10 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
+# 实验性检查，按服务端确认的连续搭桥放置评分。需要开启 experimental-checks。
+ScaffoldF:
+    enabled: true
+
 # 使用模拟移动进行的NoSlow(使用物品时不会减速)检查
 # 对服务端自身的网络抖动做了容错，反复右键和副手也不会误判。
 NoSlowA:
@@ -165,6 +169,16 @@ NoSlowA:
     setbackvl: 0
     # 当玩家使用一个物品并被它减慢时衰减多少VL
     decay: 0.25
+
+# 对比使用物品时减速与未减速的移动。需要开启 experimental-checks。
+NoSlowC:
+    enabled: true
+    # 两个阈值均为扣除预测不确定性后以方块计的距离。
+    fit-distance: 0.003
+    reject-distance: 0.012
+    required-unslowed-ticks: 4
+    # 单次移动最多补算的碰撞候选数，预算耗尽时暂不计证据。
+    max-additional-candidates: 64
 
 VelocityA:
     # 当玩家合法时，我们应该将总优势乘以多少
@@ -199,10 +213,6 @@ TimerLimit:
     # 填写-1则关闭
     ping-abuse-limit-threshold: 1000
 
-NegativeTimer:
-    # 在开始检查玩家时，玩家的移动丢失了多少毫秒数
-    drift: 1200
-
 # 与 TimerA 相同的检查方法，但适用于坐骑
 VehicleTimer:
     # 实体1.0005 检查
@@ -226,6 +236,133 @@ Reach:
     # 除非你是专注于 1.8 PvP 的服务器，否则不建议使用这个额外的数据包
     enable-post-packet: false
 
+# 可选 PvP 规则，结果写入服务端日志。
+# 检测挖掘和放置中的自动瞄准模式。
+Baritone:
+    enabled: true
+
+# XRayA、XRayB 和 XRayC 共用的矿物列表。每项的 blocks 留空时继承 XRay.blocks。
+XRay:
+    blocks:
+        - DIAMOND_ORE
+        - DEEPSLATE_DIAMOND_ORE
+        - ANCIENT_DEBRIS
+
+XRayA:
+    enabled: true
+    blocks: []
+    retention-seconds: 600
+    match-radius: 1
+    suspicious-rate: 0.1
+    penalty-multiplier: 2.0
+    min-samples: 8
+    min-hits: 2
+    buffer: 2.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+
+XRayB:
+    enabled: true
+    blocks: []
+    path-max-blocks: 500
+    cleanup-after-minutes: 15
+    min-path-blocks: 10
+    turning-limit: 10
+    branching-limit: 6
+    y-shift-limit: 4
+    y-shift-min: 3
+    buffer: 2.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+    fake-cave-detection:
+        enabled: true
+        min-blocks: 10
+        radius: 1
+        sample-limit: 20
+        air-ratio: 0.3
+        max-triggers: 5
+        reset-minutes: 20
+
+XRayC:
+    enabled: true
+    blocks: []
+    distance: 5
+    small-size: 4
+    trigger-count: 3
+    max-scan-blocks: 96
+    buffer: 1.0
+    environment:
+        radius: 3
+        air-count: 14
+        cave-air-multiplier: 5
+        water-count: 14
+        lava-count: 14
+
+# 实验性 Crash 检查的限额。启用状态由 experimental-checks 控制。
+# 达到限额时丢弃对应数据包，并限频记录到控制台。
+CrashJ:
+    max-edit-bytes: 98304
+    max-edits-per-second: 10
+    min-edit-interval-ms: 100
+
+CrashK:
+    max-stack-amount: 99
+    max-enchantment-level: 255
+    max-name-bytes: 4096
+    max-lore-bytes: 16384
+
+CrashL:
+    max-packets-per-second: 750
+    max-packets-per-type-per-second: 120
+    max-commands-per-second: 30
+    max-inventory-bytes-per-second: 524288
+    max-changed-slots-per-second: 1024
+    max-dialog-bytes-per-second: 262144
+
+CrashM:
+    max-items-per-packet: 512
+    max-item-depth: 6
+    max-nbt-elements: 8192
+    max-nbt-depth: 48
+    max-book-page-bytes: 4096
+    max-dialog-bytes: 32768
+
+CrashN:
+    max-packet-bytes: 262144
+
+CrashO:
+    max-payload-bytes: 32767
+    max-registered-channels-per-packet: 128
+    blocked-channels: []
+
+CrashP:
+    max-sign-line-bytes: 1152
+
+CrashR:
+    blocked-prefixes: []
+    blocked-fragments: []
+
+CrashS:
+    max-changed-slots: 128
+    max-hashed-components-per-stack: 128
+
+FairReach:
+    enabled: true
+    # 保持 false 可观察哪些命中会被拦截。
+    block-impossible-hits: false
+    # 未确认的目标位置允许补偿的毫秒数，另计客户端插值时间。
+    max-ping-compensation-ms: 300
+    # 攻击距离额外容差，单位为方块。
+    reach-leniency: 0.1
+
 # Backtrack检测
 PingSpoofB:
     cancelvl: 0
@@ -246,11 +383,15 @@ InteractA:
 InteractB:
     cancelvl: 0
 
+# 穿墙右键实体。设为 -1 时只记录违规。
+InteractC:
+    cancelvl: 0
+
 # 连点器
 AutoclickerA:
-    # 收集挥手延迟 ticks=(ms/50)，大于等于该值不计入
+    # 挥手间隔上限，单位为 50ms。规律性和顺序比较使用原始收包间隔。
     max-delay-ticks: 25
-    # 收集多少个样本后开始分析
+    # 对重复间隔顺序使用的样本数
     stack-size: 100
     # 每个窗口的样本数（用于峰度/熵分析）
     window-size: 20
@@ -261,6 +402,58 @@ AutoclickerA:
     # 熵 jiff delta 阈值
     entropy-jiff-min: 0.04
     entropy-jiff-max: 0.06
+
+# 比较对有效目标的攻击间隔顺序。需要开启 experimental-checks。
+AutoclickerB:
+    enabled: true
+    window-size: 24
+    # 连续匹配的独立窗口对数量。
+    required-matches: 2
+    max-gap-ms: 350
+    combat-window-ms: 3000
+    min-correlation: 0.95
+    max-relative-error: 0.10
+    min-deviation-ms: 4.0
+
+# 以下输入时序检测需要开启 experimental-checks，再由各自的 enabled 开关控制。
+AutoclickerC:
+    # 战斗点击的相邻间隔差分与反复出现的间隔上界。
+    enabled: true
+AutoclickerD:
+    # 反复开始并取消挖掘同一方块。
+    enabled: true
+AutoclickerE:
+    # 持续而稳定的快速右键间隔。
+    enabled: true
+LegacyItemRelease:
+    # 原生旧版连接中，空闲状态下反复释放物品。
+    enabled: true
+LegacyEntityActions:
+    # 原生旧版客户端在同一 tick 反复上报相反的冲刺或潜行状态。
+    enabled: true
+LegacyFastBreak:
+    # 旧版客户端非瞬挖方块的开始、完成与重开时序。
+    enabled: true
+
+# 可选近战 PvP 规则，统计战斗期间主手挥手。
+CPSLimit:
+    enabled: true
+    max-cps: 20
+    damage-multiplier: 0.25
+    duration-ms: 250
+
+# 实验性图腾补充检测，需开启 experimental-checks。
+AutoTotem:
+    enabled: true
+    sample-size: 8
+    rapid-pairs: 4
+    rapid-gap-ms: 5
+    max-replenish-ms: 1500
+    max-deviation-ms: 15
+
+# 实验性检查，检测反复快速取物并随即关闭容器。需要开启 experimental-checks。
+ChestStealer:
+    enabled: true
 
 AimG:
     # 在存在有效水平转动时，检测连续下压式的极小 pitch 平滑。
@@ -279,6 +472,19 @@ AimS:
     ratio-threshold: 1000.0
     window-size: 5
 
+# 实验性检查，分析实际转向与补偿后目标所需转向的相关性。需要开启 experimental-checks。
+AimX:
+    enabled: true
+
+# 针对原生 Java 1.8 PvP 的实验性瞄准检查。需要开启 experimental-checks。
+AimY:
+    enabled: true
+    debug-log: false
+
+AimZ:
+    enabled: true
+    debug-log: false
+
 AnalysisA:
     # 云端旋转检测。插件只负责采样与特征提取，判定由云端给出。
     # 云端裁决只累加 VL——是否真的惩罚仍由本文件的 analysis-window-size 与 min-cheat-votes、
@@ -295,15 +501,27 @@ AnalysisA:
         server-id: ""
         # 单次请求超时（毫秒）。
         timeout-ms: 2000
-    # 攒够多少个样本发一次请求。同一玩家同时最多只有一个请求在途。
+        # 协议 1 使用 22 维特征，协议 2 加入转动幅度和帧间隔。
+        protocol-version: 1
+        # auto 对协议 2 使用旁路，对协议 1 使用正式裁决。也可设为 shadow 或 active。
+        mode: auto
+    # 同服样本达到此数量或等待 100 毫秒后发送。
     batch-size: 8
+    # 有空闲推理通道时的最长凑批等待（毫秒）。0 表示立即发送。
+    batch-wait-ms: 100
+    # 可选的单请求样本上限。达到发批门槛后至多多等 1 毫秒收集突发样本。
+    # max-batch-size: 32
     # 投票窗口大小：累计多少个样本裁决后开始判断。
     analysis-window-size: 10
     # 窗口内至少多少个 cheat-like 裁决才告警。
     min-cheat-votes: 8
-    # 超出配额时只发送能量不低于此值的窗口；静止窗口不携带任何瞄准信号。
+    # 投票窗口内攻击之间的最大跨度（毫秒）。0 表示仅按票数计算。
+    max-vote-age-ms: 0
+    # 启用旋转覆盖加权投票时所需的不同旋转数。先用回放校准，0 仅按票数。
+    min-vote-rotations: 0
+    # 旧云端的 429 缺少退避提示时，只发送能量达到此值的窗口。
     local-gate-min-energy: 1.25
-    # 收到 429 后只发高能量样本的持续时间（毫秒）。
+    # 收到无退避提示的 429 后，应用能量过滤的持续时间（毫秒）。
     quota-cooldown-ms: 30000
     # 命中后玩家多少毫秒内打不出伤害。
     mitigate-damage-ms: 5000
@@ -398,7 +616,7 @@ exploit:
 # 启用在加入时注入 netty 的日志插件以调试兼容性问题
 debug-pipeline-on-join: false
 
-# 启用实验性检查
+# 启用由全局实验开关控制的检查。
 experimental-checks: false
 
 # 移动预测的全局开关。插件 API 调用方可以在运行时按玩家覆盖。
@@ -450,4 +668,4 @@ history:
 
 
 # 不要修改这一行：插件启动时会把这里写成当前版本的编号。
-config-version: 11
+config-version: 12

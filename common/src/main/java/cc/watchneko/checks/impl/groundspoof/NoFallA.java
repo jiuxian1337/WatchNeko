@@ -5,6 +5,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.GhostBlockDetector;
+import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
@@ -39,8 +40,7 @@ public class NoFallA extends Check implements PacketCheck {
             // If the player claims to be on the ground
             // Run this code IFF the player doesn't send the position, as that won't get processed by predictions
             if (wrapper.isOnGround() && !wrapper.hasPositionChanged()) {
-                if (!isNearGround(wrapper.isOnGround())) { // If player isn't near ground
-                    // 1.8 boats have a mind on their own... only flag if they're not near a boat or are on 1.9+
+                if (!isNearGround()) {
                     if (!GhostBlockDetector.isGhostBlock(player)) flagAndAlertWithSetback();
                     if (shouldModifyPackets()) {
                         wrapper.setOnGround(false);
@@ -75,14 +75,16 @@ public class NoFallA extends Check implements PacketCheck {
         }
     }
 
-    private boolean isNearGround(boolean onGround) {
-        if (onGround) {
-            SimpleCollisionBox feetBB = GetBoundingBox.getBoundingBoxFromPosAndSize(player, player.x, player.y, player.z, 0.6f, 0.001f);
-            feetBB.expand(player.getMovementThreshold()); // Movement threshold can be in any direction
-
-            return checkForBoxes(feetBB);
+    private boolean isNearGround() {
+        if (player.movementSimulation.isUnified()) {
+            if (player.inVehicle()) return true;
+            var contact = player.packetStateData.groundContactBeforeTick;
+            if (contact == null) contact = MovementCollisionSolver.groundNearPosition(player, player.x, player.y, player.z);
+            return contact != MovementCollisionSolver.GroundContact.UNSUPPORTED;
         }
-        return true;
+        SimpleCollisionBox feetBB = GetBoundingBox.getBoundingBoxFromPosAndSize(player, player.x, player.y, player.z, 0.6f, 0.001f);
+        feetBB.expand(player.getMovementThreshold());
+        return checkForBoxes(feetBB);
     }
 
     private boolean checkForBoxes(SimpleCollisionBox playerBB) {

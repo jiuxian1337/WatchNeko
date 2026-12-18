@@ -1,49 +1,22 @@
 package cc.watchneko.checks.impl.multiactions;
 
-import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.type.PacketCheck;
+import cc.watchneko.checks.type.GuiMovementCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.protocol.player.ClientVersion;
-import org.jetbrains.annotations.Contract;
-import org.jetbrains.annotations.NotNull;
-
-import java.util.StringJoiner;
 
 @CheckData(name = "MultiActionsC", description = "Clicked in inventory while moving", experimental = true)
-public class MultiActionsC extends Check implements PacketCheck {
+public class MultiActionsC extends GuiMovementCheck {
     public MultiActionsC(PlayerData player) {
         super(player);
     }
 
-    @Contract(pure = true)
-    public static String getVerbose(@NotNull PlayerData player) {
-        StringJoiner verbose = new StringJoiner(", ");
-        if (player.isSprinting && (!player.isSwimming || !player.clientClaimsLastOnGround)) {
-            verbose.add("sprinting");
-        }
-
-        if (player.isSneaking && player.getClientVersion().isOlderThan(ClientVersion.V_1_15)) {
-            verbose.add("sneaking");
-        }
-
-        if (player.supportsEndTick() && player.packetStateData.knownInput.moving()) {
-            verbose.add("input");
-        }
-
-        return verbose.toString();
-    }
-
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.CLICK_WINDOW && !player.serverOpenedInventoryThisTick) {
-            String verbose = getVerbose(player);
-            if (!verbose.isEmpty() && flagAndAlert(verbose) && shouldModifyPackets()) {
-                event.setCancelled(true);
-                player.onPacketCancel();
-            }
+        super.onPacketReceive(event);
+        if (event.getPacketType() == PacketType.Play.Client.CLICK_WINDOW) {
+            observeGuiAction(event);
         }
     }
 }

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.auth import Tenant
 from app.main import create_app
 from app.quota import QuotaLimiter
+from tests.contract_fixtures import document
 
 SURVIVAL = Tenant(tenant_id="t-survival", api_key="key-survival", servers=frozenset({"survival-1"}))
 HEADERS = {"authorization": "Bearer key-survival", "x-server-id": "survival-1"}
@@ -32,13 +33,14 @@ def test_a_request_within_quota_gets_verdicts() -> None:
 
 
 def test_a_request_over_quota_is_refused_with_the_error_envelope() -> None:
-    client = TestClient(create_app(tenants=[SURVIVAL], quota=QuotaLimiter(samples_per_minute=10)))
-
-    response = client.post("/v1/inference", json=inference_body(11), headers=HEADERS)
-
-    assert response.status_code == 429
-    assert response.json()["error"] == "quota_exceeded"
-    assert "verdicts" not in response.json(), "a refused request must not carry verdicts"
+    case = document("quota/oversized_batch")
+    client = TestClient(create_app(tenants=[SURVIVAL], quota=QuotaLimiter(case["samples_per_minute"])))
+    request, expected = case["request"], case["response"]
+    response = client.request(request["method"], request["path"], json=request["body"], headers=request["headers"])
+    assert response.status_code == expected["status"]
+    assert response.json() == expected["body"]
+    for header, value in expected["headers"].items():
+        assert response.headers[header] == value
 
 
 def test_a_refused_request_does_not_spend_quota() -> None:

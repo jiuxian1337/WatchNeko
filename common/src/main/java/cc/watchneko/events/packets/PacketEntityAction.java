@@ -17,17 +17,12 @@ public class PacketEntityAction extends PacketListenerAbstract {
     }
 
     @Override
-    public boolean isPreVia() {
-        return true;
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION) {
             WrapperPlayClientEntityAction action = new WrapperPlayClientEntityAction(event);
             PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
 
-            if (player == null) return;
+            if (player == null || player.packetStateData.preViaMovementInput) return;
 
             switch (action.getAction()) {
                 case START_SPRINTING:
@@ -43,36 +38,14 @@ public class PacketEntityAction extends PacketListenerAbstract {
                     player.isSneaking = false;
                     break;
                 case START_FLYING_WITH_ELYTRA:
-                    if (player.onGround || player.lastOnGround) {
-//                        player.getSetbackTeleportUtil().executeForceResync();
-//
-//                        if (player.platformPlayer != null) {
-//                            // Client ignores sneaking, use it to resync
-//                            player.platformPlayer.setSneaking(!player.platformPlayer.isSneaking());
-//                        }
-
-                        event.setCancelled(true);
-                        player.onPacketCancel();
-                        break;
-                    }
                     // Starting fall flying is server sided on 1.14 and below
                     if (player.getClientVersion().isOlderThan(ClientVersion.V_1_15)) return;
                     player.checkManager.getPostPredictionCheck(ElytraA.class).onStartGliding(event);
 
-                    // This shouldn't be needed with latency compensated inventories
-                    // TODO: Remove this?
-                    if (player.canGlide()) {
+                    // A metadata update can confirm a request made during a ground or equipment transition.
+                    if (!event.isCancelled() && !player.onGround && player.canGlide()) {
                         player.isGliding = true;
                         player.pointThreeEstimator.updatePlayerGliding();
-                    } else {
-//                        // A client is flying with a ghost elytra, resync
-//                        player.getSetbackTeleportUtil().executeForceResync();
-//                        if (player.platformPlayer != null) {
-//                            // Client ignores sneaking, use it to resync
-//                            player.platformPlayer.setSneaking(!player.platformPlayer.isSneaking());
-//                        }
-                        event.setCancelled(true);
-                        player.onPacketCancel();
                     }
                     break;
                 case START_JUMPING_WITH_HORSE:

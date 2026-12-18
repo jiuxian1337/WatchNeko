@@ -5,6 +5,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -26,22 +27,17 @@ public class BadPacketsU extends Check implements PacketCheck {
             final WrapperPlayClientPlayerBlockPlacement packet = new WrapperPlayClientPlayerBlockPlacement(event);
             // BlockFace.OTHER is USE_ITEM for pre 1.9
             if (packet.getFace() == BlockFace.OTHER) {
-
-                // This packet is always sent at (-1, -1, -1) at (0, 0, 0) on the block
-                // except y gets wrapped?
-                final int expectedY = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_8) ? 4095 : 255;
-
-                final boolean failedItemCheck = packet.getItemStack().isPresent() && isEmpty(packet.getItemStack().get())
-                        // ViaVersion can sometimes cause this part of the check to false
-                        && player.getClientVersion().isOlderThan(ClientVersion.V_1_9);
+                final ClientVersion clientVersion = player.getClientVersion();
+                final boolean failedItemCheck = clientVersion.isOlderThan(ClientVersion.V_1_9)
+                        && packet.getItemStack().filter(this::isEmpty).isPresent()
+                        // Legacy air use acts on the held slot even when the packet's copy is empty.
+                        && player.inventory.getItemInHand(packet.getHand()).isEmpty();
 
                 final Vector3i pos = packet.getBlockPosition();
                 final Vector3f cursor = packet.getCursorPosition();
 
                 if (failedItemCheck
-                        || pos.x != -1
-                        || pos.y != expectedY
-                        || pos.z != -1
+                        || !isValidUsePosition(pos, packet.getServerVersion(), clientVersion)
                         || cursor.x != 0
                         || cursor.y != 0
                         || cursor.z != 0
@@ -58,6 +54,17 @@ public class BadPacketsU extends Check implements PacketCheck {
                 }
             }
         }
+    }
+
+    static boolean isValidUsePosition(Vector3i position, ServerVersion packetVersion, ClientVersion clientVersion) {
+        if (position.x != -1 || position.z != -1) return false;
+
+        // PacketEvents reads the 1.7 Y sentinel as an unsigned byte.
+        if (packetVersion.isOlderThanOrEquals(ServerVersion.V_1_7_10)) return position.y == 255;
+
+        // PacketEvents has decoded the packed -1 as both signed -1 and unsigned 4095.
+        return position.y == -1 || position.y == 4095
+                || (position.y == 255 && clientVersion.isOlderThan(ClientVersion.V_1_8));
     }
 
     private boolean isEmpty(ItemStack itemStack) {

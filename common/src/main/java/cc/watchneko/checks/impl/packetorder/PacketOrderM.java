@@ -8,14 +8,19 @@ import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
+
+import java.util.EnumSet;
 
 @CheckData(name = "PacketOrderM", experimental = true)
 public class PacketOrderM extends Check implements PostPredictionCheck {
     private int invalid;
-    private boolean usingWithoutInteract, interacting;
+    private final EnumSet<InteractionHand> usingWithoutInteract = EnumSet.noneOf(InteractionHand.class);
+    private final EnumSet<InteractionHand> interacting = EnumSet.noneOf(InteractionHand.class);
 
     public PacketOrderM(final PlayerData player) {
         super(player);
@@ -23,10 +28,19 @@ public class PacketOrderM extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
+        if (player.gamemode == GameMode.SPECTATOR || player.packetStateData.lastPacketWasTeleport
+                || isTickPacket(event.getPacketType())) {
+            usingWithoutInteract.clear();
+            interacting.clear();
+            return;
+        }
+        if (event.isCancelled()) return;
         if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            if (new WrapperPlayClientInteractEntity(event).getAction() != WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-                interacting = true;
-                if (usingWithoutInteract) {
+            var packet = new WrapperPlayClientInteractEntity(event);
+            if (packet.getAction() != WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
+                InteractionHand hand = packet.getHand();
+                interacting.add(hand);
+                if (usingWithoutInteract.contains(hand)) {
                     if (!player.canSkipTicks()) {
                         if (flagAndAlert() && shouldModifyPackets()) {
                             event.setCancelled(true);
@@ -39,19 +53,16 @@ public class PacketOrderM extends Check implements PostPredictionCheck {
             }
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
-                && new WrapperPlayClientPlayerBlockPlacement(event).getFace() == BlockFace.OTHER) {
-            if (!interacting) {
-                usingWithoutInteract = true;
-            }
-
-            interacting = false;
+        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
+            recordUse(new WrapperPlayClientUseItem(event).getHand());
+        } else if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
+            var packet = new WrapperPlayClientPlayerBlockPlacement(event);
+            if (packet.getFace() == BlockFace.OTHER) recordUse(packet.getHand());
         }
+    }
 
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
-            usingWithoutInteract = interacting = false;
-        }
+    private void recordUse(InteractionHand hand) {
+        if (!interacting.remove(hand)) usingWithoutInteract.add(hand);
     }
 
     @Override

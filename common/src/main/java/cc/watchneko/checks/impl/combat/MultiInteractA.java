@@ -4,6 +4,7 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PostPredictionCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -25,10 +26,15 @@ public class MultiInteractA extends Check implements PostPredictionCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
-            int entity = packet.getEntityId();
-            boolean sneaking = packet.isSneaking().orElse(false);
+        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
+            hasInteracted = false;
+            return;
+        }
+        boolean dedicatedAttack = event.getPacketType() == PacketType.Play.Client.ATTACK;
+        if (!event.isCancelled() && (dedicatedAttack || event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY)) {
+            WrapperPlayClientInteractEntity packet = dedicatedAttack ? null : new WrapperPlayClientInteractEntity(event);
+            int entity = packet == null ? CombatPackets.attackTarget(event) : packet.getEntityId();
+            boolean sneaking = packet == null ? player.isSneaking : packet.isSneaking().orElse(false);
 
             if (hasInteracted && entity != lastEntity) {
                 String verbose = "lastEntity=" + lastEntity + ", entity=" + entity
@@ -48,9 +54,6 @@ public class MultiInteractA extends Check implements PostPredictionCheck {
             hasInteracted = true;
         }
 
-        if (player.gamemode == GameMode.SPECTATOR || isTickPacket(event.getPacketType())) {
-            hasInteracted = false;
-        }
     }
 
     @Override

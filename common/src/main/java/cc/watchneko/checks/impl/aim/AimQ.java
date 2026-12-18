@@ -1,27 +1,20 @@
 package cc.watchneko.checks.impl.aim;
 
-import cc.watchneko.utils.aim.AimTargetTraceUtil;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.aim.AimTargetTraceUtil;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
-import cc.watchneko.utils.lists.EvictingList;
 import cc.watchneko.utils.math.MathUtil;
-import cc.watchneko.utils.math.Vec2f;
-import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 
-import java.util.List;
-import java.util.stream.Collectors;
-
-@CheckData(
-        name = "AimQ",
-        description = "offset target rotation matching"
-)
+@CheckData(name = "AimQ", description = "offset target rotation matching")
 public final class AimQ extends Check implements RotationCheck {
-    private final List<Float> pitchMatches = new EvictingList<>(150);
-    private final List<Float> yawMatches = new EvictingList<>(150);
+    private final AimAlignment pitch = new AimAlignment(150, 110, 2);
+    private final AimAlignment fallbackYaw = new AimAlignment(150, 110, 1.5f);
+    private PacketEntity lastTarget;
+    private long lastTeleport;
 
     public AimQ(PlayerData player) {
         super(player);
@@ -30,44 +23,32 @@ public final class AimQ extends Check implements RotationCheck {
     @Override
     public void process(RotationUpdate update) {
         PacketEntity target = AimTargetTraceUtil.getPlayerTarget(player);
-        if (target == null || target.type != EntityTypes.PLAYER) {
-            return;
+        if (target != lastTarget || lastTeleport != player.lastServerTeleport || !player.actionManager.hasAttackedSince(2000L)) {
+            lastTarget = target;
+            lastTeleport = player.lastServerTeleport;
+            pitch.clear();
+            fallbackYaw.clear();
         }
+        if (!isDetectionEnabled() || !player.actionManager.hasAttackedSince(50L) || player.getDeltaXZ() <= 0.1
+                || !AimTargetTraceUtil.canSample(player, update, target)) return;
 
-        if (!player.actionManager.hasAttackedSince(50L) || player.getDeltaXZ() <= 0.1) {
-            return;
+        var box = AimTargetTraceUtil.getTargetBox(target);
+        var common = player.checkManager.getRotationCheck(AimA.class);
+        if (common.isEnabled() && !common.isExemptPermission()) {
+            fallbackYaw.clear();
+        } else if (update.getDeltaXRotABS() > 0) {
+            float centerYaw = (float) AimTargetTraceUtil.directionToCenter(player, box);
+            report("yaw", fallbackYaw.add(Math.abs(MathUtil.getAngleDifference(centerYaw, update.getTo().getYaw()))));
         }
-
-        Vec2f rotation = AimTargetTraceUtil.offsetRotations(
-                player.lastX,
-                player.lastY,
-                player.lastZ,
-                update.getFrom().getYaw(),
-                update.getFrom().getPitch(),
-                AimTargetTraceUtil.getTargetBox(target)
-        );
-
-        if (update.getDeltaYRotABS() > 0.0F) {
-            yawMatches.add(Math.abs(MathUtil.getAngleDifference(rotation.x(), update.getTo().getYaw())));
+        if (update.getDeltaYRotABS() > 0) {
+            float offset = AimTargetTraceUtil.offsetPitch(player.x, player.y + player.getEyeHeight(), player.z, box);
+            report("pitch", pitch.add(Math.abs(offset - update.getTo().getPitch())));
         }
-        if (update.getDeltaXRotABS() > 0.0F) {
-            pitchMatches.add(Math.abs(MathUtil.getAngleDifference(rotation.y(), update.getTo().getPitch())));
-        }
+    }
 
-        if (yawMatches.size() == 150) {
-            List<Float> close = yawMatches.stream().filter(delta -> delta <= 1.5F).collect(Collectors.toList());
-            if (close.size() >= 110 && flagAndAlert("* Rotation offset (common, yaw)\navg= " + MathUtil.getAverage(close) + "\nrate= " + close.size())) {
-                player.mitigateDamage();
-            }
-            yawMatches.clear();
-        }
-
-        if (pitchMatches.size() == 150) {
-            List<Float> close = pitchMatches.stream().filter(delta -> delta <= 2.0F).collect(Collectors.toList());
-            if (close.size() >= 110 && flagAndAlert("* Rotation offset (common, pitch)\navg= " + MathUtil.getAverage(close) + "\nrate= " + close.size())) {
-                player.mitigateDamage();
-            }
-            pitchMatches.clear();
+    private void report(String axis, AimAlignment.Match match) {
+        if (match != null && flagAndAlert("offset " + axis + " alignment avg=" + match.average() + " samples=" + match.close())) {
+            player.mitigateDamage();
         }
     }
 }
