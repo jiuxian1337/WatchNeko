@@ -92,6 +92,13 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
         blockMovementsUntilResync(true, true);
     }
 
+    public void executeNonSimulatingForceResync() {
+        if (player.gamemode == GameMode.SPECTATOR || player.disableGrim)
+            return; // We don't care about spectators, they don't flag
+        if (lastKnownGoodPosition == null) return; // Player hasn't spawned yet
+        blockMovementsUntilResync(false, true);
+    }
+
     public void executeNonSimulatingSetback() {
         if (player.gamemode == GameMode.SPECTATOR || player.disableGrim)
             return; // We don't care about spectators, they don't flag
@@ -190,6 +197,8 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             } finally {
                 player.boundingBox = oldBB;
             }
+        } else {
+            clientVel = null;
         }
 
         if (!hasAcceptedSpawnTeleport || player.isFlying)
@@ -285,9 +294,10 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             double trueTeleportZ = (teleportPos.isRelativeZ() ? player.z : 0) + teleportPos.getLocation().getZ();
 
             // There seems to be a version difference in teleports past 30 million... just clamp the vector
-            Vector3d clamped = VectorUtils.clampVector(new Vector3d(trueTeleportX, trueTeleportY, trueTeleportZ));
+            Vector3d clamped = VectorUtils.clampVector(trueTeleportX, trueTeleportY, trueTeleportZ);
             double threshold = teleportPos.isRelativePos() ? player.getMovementThreshold() : 0;
-            boolean closeEnoughY = Math.abs(clamped.getY() - y) <= 1e-7 + threshold; // 1.7 rounding
+            double yRoundingTolerance = player.getClientVersion().isOlderThan(ClientVersion.V_1_8) ? 1e-7 : 0; // 1.7 rounding
+            boolean closeEnoughY = Math.abs(clamped.getY() - y) <= yRoundingTolerance + threshold;
 
             if (player.lastTransactionReceived.get() == teleportPos.getTransaction() && Math.abs(clamped.getX() - x) <= threshold && closeEnoughY && Math.abs(clamped.getZ() - z) <= threshold) {
                 pendingTeleports.poll();
@@ -306,7 +316,7 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                 break;
             } else if (player.lastTransactionReceived.get() > teleportPos.getTransaction()) {
                 // The player ignored the teleport (and this teleport matters), resynchronize
-                player.checkManager.getCheck(BadPacketsN.class).flagAndAlert();
+                player.checkManager.getCheck(BadPacketsN.class).flag();
                 pendingTeleports.poll();
                 requiredSetBack.setPlugin(false);
                 if (pendingTeleports.isEmpty()) {
@@ -388,6 +398,17 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                 ? column.transaction() > received : column.transaction() >= received) ||
                 // The player hasn't loaded past the DOWNLOADING TERRAIN screen
                 !player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport);
+    }
+
+    /**
+     * @return Whether a teleport with this id is still waiting to be accepted; the queue drops entries as they expire,
+     * so this cannot go stale the way a separate id set would.
+     */
+    public boolean isPendingTeleport(int teleportId) {
+        for (TeleportData teleport : pendingTeleports) {
+            if (teleport.getTeleportId() == teleportId) return true;
+        }
+        return false;
     }
 
     public void addSentTeleport(Location position, Vector3d velocity, int transaction, RelativeFlag flags, boolean plugin, int teleportId) {

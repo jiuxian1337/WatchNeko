@@ -216,7 +216,7 @@ public class VelocityA extends Check implements PostPredictionCheck {
                 threshold = Math.min(threshold + player.likelyKB.offset, ceiling);
                 if (player.likelyKB.isSetback) { // Don't increase violations if this velocity was setback, just teleport and resend them velocity.
                     if (!isNoSetbackPermission()) {
-                        player.getSetbackTeleportUtil().executeViolationSetback();
+                        player.getSetbackTeleportUtil().executeForceResync();
                     }
                 } else if (flagAndAlert(player.likelyKB.offset == Integer.MAX_VALUE ? "ignored knockback"
                         : "o: " + formatOffset(player.likelyKB.offset))) { // This velocity was sent by the server.
