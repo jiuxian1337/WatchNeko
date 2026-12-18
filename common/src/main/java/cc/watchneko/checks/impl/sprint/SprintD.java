@@ -31,19 +31,15 @@ public class SprintD extends Check implements PostPredictionCheck {
 
     @Override
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
-        if (predictionComplete.isChecked()) {
-
-            if (!player.compensatedEntities.self.hasPotionEffect(BLINDNESS)) {
-                return;
-            }
-
-            if (!player.isSprinting) {
-                return;
-            }
-
-            if (!startedSprintingBeforeBlind) {
+        if (predictionComplete.isChecked() && player.compensatedEntities.self.hasPotionEffect(BLINDNESS)
+                && player.isSprinting) {
+            // Only 1.17+ clients are checked; older versions are exempt even though the
+            // pre-blind sprint state is still tracked for every version.
+            if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_17) && !startedSprintingBeforeBlind) {
                 flagAndAlertWithSetback();
-            } else reward();
+            } else {
+                reward();
+            }
         }
     }
 }
