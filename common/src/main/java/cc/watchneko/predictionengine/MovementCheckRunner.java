@@ -62,7 +62,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                             player.getClientVersion().isOlderThan(ClientVersion.V_1_9));
 
             if (!invalidVehicle && !data.isTeleport()) {
-                player.getSetbackTeleportUtil().executeNonSimulatingSetback();
+                player.getSetbackTeleportUtil().executeNonSimulatingForceResync();
             }
         }
 

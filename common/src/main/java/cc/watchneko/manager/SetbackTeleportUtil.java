@@ -36,13 +36,11 @@ import lombok.Setter;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
     // Sync to netty
     public final ConcurrentLinkedQueue<TeleportData> pendingTeleports = new ConcurrentLinkedQueue<>();
-    public final Set<Integer> pendingConfirmIds = Collections.synchronizedSet(Collections.synchronizedSet(new HashSet<>()));
     private final Random random = new Random();
     // Sync to netty, a player MUST accept a teleport to spawn into the world
     // A teleport is used to end the loading screen.  Some cheats pretend to never end the loading screen
@@ -92,6 +90,13 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             return; // We don't care about spectators, they don't flag
         if (lastKnownGoodPosition == null) return; // Player hasn't spawned yet
         blockMovementsUntilResync(true, true);
+    }
+
+    public void executeNonSimulatingForceResync() {
+        if (player.gamemode == GameMode.SPECTATOR || player.disableGrim)
+            return; // We don't care about spectators, they don't flag
+        if (lastKnownGoodPosition == null) return; // Player hasn't spawned yet
+        blockMovementsUntilResync(false, true);
     }
 
     public void executeNonSimulatingSetback() {
@@ -326,7 +331,6 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
         return teleportData;
     }
 
-
     /**
      * @param x - Player X position
      * @param y - Player Y position
@@ -396,10 +400,20 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                 !player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport);
     }
 
+    /**
+     * @return Whether a teleport with this id is still waiting to be accepted; the queue drops entries as they expire,
+     * so this cannot go stale the way a separate id set would.
+     */
+    public boolean isPendingTeleport(int teleportId) {
+        for (TeleportData teleport : pendingTeleports) {
+            if (teleport.getTeleportId() == teleportId) return true;
+        }
+        return false;
+    }
+
     public void addSentTeleport(Location position, Vector3d velocity, int transaction, RelativeFlag flags, boolean plugin, int teleportId) {
         TeleportData data = new TeleportData(new Vector3d(position.getX(), position.getY(), position.getZ()), velocity, flags, transaction, teleportId);
         pendingTeleports.add(data);
-        pendingConfirmIds.add(teleportId);
 
         Vector3d safePosition = new Vector3d(position.getX(), position.getY(), position.getZ());
 
