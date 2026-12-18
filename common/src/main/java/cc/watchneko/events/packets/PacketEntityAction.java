@@ -28,10 +28,12 @@ public class PacketEntityAction extends PacketListenerAbstract {
                 case START_SPRINTING:
                     player.isSprinting = true;
                     player.uncertaintyHandler.lastSprintChange.reset();
+                    player.uncertaintyHandler.sprintStoppedWithoutAction = false;
                     break;
                 case STOP_SPRINTING:
                     player.isSprinting = false;
                     player.uncertaintyHandler.lastSprintChange.reset();
+                    player.uncertaintyHandler.sprintStoppedWithoutAction = false;
                     break;
                 case START_SNEAKING:
                     player.isSneaking = true;
