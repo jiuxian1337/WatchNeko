@@ -149,6 +149,15 @@ public class PacketPlayerSteer extends PacketListenerAbstract {
                 player.compensatedEntities.hasSprintingAttributeEnabled = player.isSprinting;
             }
             player.lastSprinting = player.isSprinting;
+
+            // 1.21.5+ sprint desync
+            if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
+                player.compensatedEntities.hasSprintingAttributeEnabled = false;
+                player.lastSprinting = false;
+                // The client stopped sprinting on the seat without sending a sprint action, so isSprinting can remain
+                // true while it has no sprint speed. Trust the attribute until the next sprint action instead of guessing.
+                player.uncertaintyHandler.sprintStoppedWithoutAction = true;
+            }
         }
 
         player.packetStateData.receivedSteerVehicle = true;

@@ -197,6 +197,11 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                     } else {
                         player.lastSprintingForSpeed = false;
                     }
+                } else if (player.vehicleData.lastDummy) {
+                    // The new client player keeps the sprint it had, and it stopped sprinting on the seat without
+                    // sending a sprint action. Trust the sprint attribute until the client sends one again.
+                    player.isSprinting = player.lastSprinting;
+                    player.uncertaintyHandler.sprintStoppedWithoutAction = true;
                 }
 
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
