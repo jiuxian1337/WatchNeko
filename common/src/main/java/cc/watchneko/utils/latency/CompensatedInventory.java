@@ -317,6 +317,32 @@ public class CompensatedInventory extends Check implements PacketCheck {
         }
     }
 
+    /**
+     * Predicts the offhand swap after the checks have decided whether the packet will be cancelled.
+     * The client does not swap its inventory locally; it waits for the server's set-slot, so a cancelled
+     * swap never reaches the client. Predicting an uncancelled swap here lets use-item packets that
+     * follow see the swapped hands without waiting for the server round trip.
+     */
+    public void handleSwapOffhand(PacketReceiveEvent event) {
+        if (event.isCancelled()
+                || new WrapperPlayClientPlayerDigging(event).getAction() != DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
+            return;
+        }
+        if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)
+                || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
+            return;
+        }
+
+        CorrectingPlayerInventoryStorage storage = inventory.getInventoryStorage();
+        int hotbarSlot = inventory.selected + Inventory.HOTBAR_OFFSET;
+        ItemStack main = storage.getItem(hotbarSlot).copy();
+        ItemStack off = storage.getItem(Inventory.SLOT_OFFHAND).copy();
+        storage.handleClientClaimedSlotSet(hotbarSlot);
+        storage.setItem(hotbarSlot, off);
+        storage.handleClientClaimedSlotSet(Inventory.SLOT_OFFHAND);
+        storage.setItem(Inventory.SLOT_OFFHAND, main);
+    }
+
     public void markSlotAsResyncing(BlockPlace place) {
         // Update held item tracking
         if (place.hand == InteractionHand.MAIN_HAND) {

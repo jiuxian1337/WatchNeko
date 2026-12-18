@@ -934,6 +934,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.cancelDuplicatePacket = false;
         }
 
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
+            // The client only swaps when the server's set-slot arrives, so predict the swap after the
+            // checks have decided not to cancel it.
+            player.inventory.handleSwapOffhand(event);
+        }
+
         if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {
             resetAfterTickEnd(player);
         }
