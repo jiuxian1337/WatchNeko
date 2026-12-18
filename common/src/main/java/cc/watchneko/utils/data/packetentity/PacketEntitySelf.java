@@ -146,8 +146,8 @@ public class PacketEntitySelf extends PacketEntity {
 
     @Override
     public void addPotionEffect(PotionType effect, int amplifier) {
-        // Record the pre-blind sprint state on every version; SprintD applies the version gate when flagging.
-        if (effect == PotionTypes.BLINDNESS && !hasPotionEffect(PotionTypes.BLINDNESS)) {
+        if (effect == PotionTypes.BLINDNESS && !hasPotionEffect(PotionTypes.BLINDNESS)
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_17)) {
             player.checkManager.getPostPredictionCheck(SprintD.class).startedSprintingBeforeBlind = player.isSprinting;
         }
 

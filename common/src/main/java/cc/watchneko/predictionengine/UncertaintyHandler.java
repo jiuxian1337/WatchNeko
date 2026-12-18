@@ -90,11 +90,6 @@ public class UncertaintyHandler {
     public LastInstance lastStuckEast;
     public LastInstance lastSprintChange;
     public LastInstance lastVehicleSwitch;
-    // 1.21.5+ clients stop sprinting on a vehicle they do not steer without sending a sprint action. isSprinting can
-    // stay true while the client legitimately has no sprint speed (sneaking off a seat puts the flags byte back on
-    // without the attribute), so the sprint attribute has to be trusted until the client sends another sprint action.
-    // Guessing sprint from isSprinting during that gap false flags Simulation.
-    public boolean sprintStoppedWithoutAction;
     public double lastHorizontalOffset = 0;
     public double lastVerticalOffset = 0;
 

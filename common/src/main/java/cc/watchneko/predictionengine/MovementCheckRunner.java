@@ -62,7 +62,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                             player.getClientVersion().isOlderThan(ClientVersion.V_1_9));
 
             if (!invalidVehicle && !data.isTeleport()) {
-                player.getSetbackTeleportUtil().executeNonSimulatingForceResync();
+                player.getSetbackTeleportUtil().executeNonSimulatingSetback();
             }
         }
 
@@ -337,9 +337,6 @@ public class MovementCheckRunner extends Check implements PositionCheck {
 
         if (player.isSprinting != player.lastSprinting) {
             player.compensatedEntities.hasSprintingAttributeEnabled = player.isSprinting;
-            // Outside a vehicle this is the client resuming or dropping sprint, so the attribute is synced from the
-            // client again and can be trusted by the sprint guess.
-            if (!player.inVehicle()) player.uncertaintyHandler.sprintStoppedWithoutAction = false;
         }
 
         player.lastJumping = player.isJumping;
@@ -372,10 +369,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         // Sprinting status itself does not desync, only the attribute as mojang forgot that the server
         // can change the attribute
         if (!player.inVehicle()) {
-            // Don't guess while the client has stopped sprinting without telling us (a 1.21.5+ non-steered vehicle):
-            // isSprinting stays true there but the client can legitimately have no sprint speed, e.g. sneaking off a seat.
-            boolean guessSprint = !player.uncertaintyHandler.sprintStoppedWithoutAction
-                            && !player.uncertaintyHandler.lastSprintChange.hasOccurredSince(2)
+            boolean guessSprint = !player.uncertaintyHandler.lastSprintChange.hasOccurredSince(2)
                             && !player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(2)
                             && player.isSprinting;
             // 1.8 has no sprinting *attribute*: the client's sprint state is the only signal, and using the

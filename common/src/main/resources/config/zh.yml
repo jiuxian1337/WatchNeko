@@ -56,7 +56,7 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
-# 撤销 1.20.5+ 客户端对蜘蛛网的异常破坏请求（没有对应的开始挖掘），防止绕过蜘蛛网的减速效果。
+# 修一个1.20.5+的NoWeb漏洞
 break-exploit-fix: true
 
 movement:

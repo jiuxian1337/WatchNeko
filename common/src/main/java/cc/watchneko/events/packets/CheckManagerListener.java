@@ -57,9 +57,6 @@ import java.util.function.Function;
 
 public class CheckManagerListener extends PacketListenerAbstract {
 
-    // 26.3+ puts the position into the teleport confirmation packet instead of sending a separate C03
-    private static final boolean TELEPORT_CONTAINS_POSITION = PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3);
-
     // Manual filter on FINISH_DIGGING to prevent clients setting non-breakable blocks to air
     private static final Function<StateType, Boolean> BREAKABLE = type -> !type.isAir() && type.getHardness() != -1.0f && type != StateTypes.WATER && type != StateTypes.LAVA;
 
@@ -613,7 +610,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
             event.getPostTasks().add(() -> {
                 boolean accepted = breakable && !event.isCancelled() && !blockBreak.isCancelled();
                 if (recordBaritone) baritone.onDig(blockBreak, accepted, receivedAt);
-                if (recordCadence) miningCadence.onDig(blockBreak, accepted, nonInstant, receivedAt);
+                if (recordCadence)
+                    miningCadence.onDig(blockBreak, accepted, nonInstant, receivedAt);
                 if (recordLegacyTiming) legacyFastBreak.onDig(blockBreak, accepted, nonInstant);
             });
         }
@@ -635,26 +633,39 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        // 1.20.5+ only accepts a finish digging packet while the server still tracks the same destroy position.
-        // A forged finish without such a start leaves the real block in place server-side while the client
-        // (and our compensated world) treat it as broken, which is how the cobweb (NoWeb) exploit works.
-        final boolean finishedCobweb = action == DiggingAction.FINISHED_DIGGING
-                && blockBreak.block.getType() == StateTypes.COBWEB
-                && player.isBreakExploitFix()
-                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5);
-        if (finishedCobweb && !blockBreak.position.equals(player.packetStateData.lastDiggingLoc)) {
-            event.setCancelled(true);
-            player.onPacketCancel();
-            player.resyncPosition(blockBreak.position, packet.getSequence());
-            return;
-        }
-
         player.queuedBreaks.add(blockBreak);
 
+        if (action == DiggingAction.CANCELLED_DIGGING && player.isBreakExploitFix()) {
+            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
+            if (type.getType() == StateTypes.COBWEB
+                    && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+                player.packetStateData.lastDigWebLoc = null;
+            }
+        }
+
         if (action == DiggingAction.FINISHED_DIGGING && BREAKABLE.apply(blockBreak.block.getType())) {
+            // TODO: 这个逻辑更适合调整为检查，看见这个TODO的有缘人可以给他改成检查 而不是直接在input处理
+            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
+            // 这个时候肯定有人会问 你为啥要特判WEB 直接全部判了不行吗
+            // 不行! 因为他妈的mojang写的这个协议太弱智了
+            // 比如方块被保护的场景下+高延迟 很容易出现什么start和dig的位置不一致的问题 (写过这个检查导致误判疯了 呜呜)
+            // 而且我的世界原版从1.8开始到现在一直都有一个abort dig的bug 所以说这里做最小处理了 XD
+            if (player.isBreakExploitFix() &&
+                    type.getType() == StateTypes.COBWEB
+                    && player.packetStateData.lastDigWebLoc != null
+                    && !player.packetStateData.lastDigWebLoc.equals(packet.getBlockPosition())
+                    && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+                event.setCancelled(true);
+                // 1.20.6+ 部分聪明的外挂可以通过直接发送finish break不发送start break
+                // 做到让虚拟世界一直刷新方块 然后反复在AIR和WEB之间横跳
+                // 且不会被fastbreak检查所检查到 因为fastbreak是计算 start -> finish的时间 你没了start检查你妈
+                // 这里让他不更新就绕过滚木了
+                return;
+            }
             player.compensatedWorld.startPredicting();
             player.compensatedWorld.updateBlock(blockBreak.position.x, blockBreak.position.y, blockBreak.position.z, 0);
             player.compensatedWorld.stopPredicting(packet);
+            player.packetStateData.lastDigWebLoc = null;
         }
 
         if (action == DiggingAction.START_DIGGING) {
@@ -681,11 +692,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 }
                 player.compensatedWorld.stopPredicting(packet);
             }
-            // Mirror the server's tracked destroy position: a non-instant start sets it, a later start overwrites it,
-            // and it is kept across cancelled digging because a 1.14.4+ client can resume the same block without
-            // another start. Instant starts do not set it on the server either.
-            if (damage < 1 && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
-                player.packetStateData.lastDiggingLoc = packet.getBlockPosition();
+            if (player.compensatedWorld.getBlock(packet.getBlockPosition()).getType() == StateTypes.COBWEB) {
+                player.packetStateData.lastDigWebLoc = packet.getBlockPosition();
             }
         }
 
@@ -735,13 +743,11 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
-        boolean isFlying = WrapperPlayClientPlayerFlying.isFlying(event.getPacketType());
-
         // 被撤销的input不应该再进入模拟
         if (event.isCancelled()
-                && (isFlying
                 || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
-                || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM)) {
+                || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
+                && WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
             player.checkManager.onUncertainAimTick();
             return;
@@ -755,9 +761,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         TeleportAcceptData teleportData = null;
-        WrapperPlayClientTeleportConfirm teleportConfirm = null;
-        if (TELEPORT_CONTAINS_POSITION && event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM) {
-            teleportConfirm = new WrapperPlayClientTeleportConfirm(event);
+        if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
+            WrapperPlayClientTeleportConfirm teleportConfirm = new WrapperPlayClientTeleportConfirm(event);
 
             if (!Double.isFinite(teleportConfirm.getX()) || !Double.isFinite(teleportConfirm.getY()) || !Double.isFinite(teleportConfirm.getZ()) || !Float.isFinite(teleportConfirm.getYaw()) || !Float.isFinite(teleportConfirm.getPitch())) {
                 event.setCancelled(true);
@@ -765,34 +771,39 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 return;
             }
 
-            // 26.3 accepts a teleport with the confirmation packet itself; the server snaps the player there and no
-            // C03 position follows, so this position has to go through the normal movement path.
-            Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
-            teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
-            player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
-        } else if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
-                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
-                && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
-            // Before 26.3 the confirmation only carries the teleport id; its position still arrives in the C03 packet
-            // right after it. Reject an acknowledgement that does not match any teleport we are waiting for.
-            WrapperPlayClientTeleportConfirm confirm = new WrapperPlayClientTeleportConfirm(event);
-            if (!player.getSetbackTeleportUtil().pendingTeleports.isEmpty()
-                    && !player.getSetbackTeleportUtil().isPendingTeleport(confirm.getTeleportId())) {
+            if (player.getSetbackTeleportUtil().pendingTeleports.isEmpty()) {
                 event.setCancelled(true);
                 player.onPacketCancel();
                 return;
             }
+
+            boolean realTp = player.getSetbackTeleportUtil().pendingConfirmIds.remove(teleportConfirm.getTeleportId());
+
+            if (!realTp
+                    // 26.3没在confirm的时候没C03 所以这里不做处理
+                    && !PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3)) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
+
+            // 我其实一直不理解 这个reach 绕过为什么会工作我后面去翻了服务端才发现好像这个东西类似于跟meta data一样
+            // 他服务端就不更新实体位置了 但是实际你客户端还是可以正常发C03 这个其实挺唐的
+            // 这里直接让他进同步逻辑就行了
+            Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
+            teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
+            player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
         }
 
-        if (isFlying) {
+        if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
             player.serverOpenedInventoryThisTick = false;
 
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
             recordRawMovement(player, event, flying);
 
             Vector3d position = VectorUtils.clampVector(flying.getLocation().getPosition());
-            // Teleports must be POS LOOK. On 26.3+ the confirmation packet carries the position instead.
-            teleportData = !TELEPORT_CONTAINS_POSITION && flying.hasPositionChanged() && flying.hasRotationChanged() ? player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ()) : new TeleportAcceptData();
+            // Teleports must be POS LOOK
+            teleportData = flying.hasPositionChanged() && flying.hasRotationChanged() ? player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ()) : new TeleportAcceptData();
             player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
 
             if (flying.hasRotationChanged() && !flying.hasPositionChanged() && !flying.isOnGround() && !flying.isHorizontalCollision()) {
@@ -820,8 +831,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.lastPacketWasOnePointSeventeenDuplicate = isMojangStupid(player, event, flying);
         }
 
-        if ((teleportConfirm != null && teleportData != null && teleportData.isTeleport())
-                || (player.inVehicle() ? event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE : isFlying && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate)) {
+        if (player.inVehicle() ? event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE : WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
             // Update knockback and explosions immediately, before anything can setback
             int kbEntityId = player.inVehicle() ? player.getRidingVehicleId() : player.entityID;
 
@@ -839,7 +849,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         player.checkManager.onPrePredictionReceivePacket(event);
 
         // The player flagged crasher or timer checks, therefore we must protect predictions against these attacks
-        if (event.isCancelled() && (teleportConfirm != null || isFlying || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
+        if (event.isCancelled() && (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
             player.packetStateData.cancelDuplicatePacket = false;
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
             player.checkManager.onUncertainAimTick();
@@ -848,12 +858,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        if (teleportConfirm != null && teleportData != null && teleportData.isTeleport()) {
-            player.serverOpenedInventoryThisTick = false;
-            handleFlying(player, teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ(), teleportConfirm.getYaw(), teleportConfirm.getPitch(), true, true, false, teleportData, event);
-        }
-
-        if (isFlying) {
+        if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
             Location pos = flying.getLocation();
             boolean ignoreRotation = player.packetStateData.lastPacketWasOnePointSeventeenDuplicate && player.isIgnoreDuplicatePacketRotation();
@@ -973,12 +978,6 @@ public class CheckManagerListener extends PacketListenerAbstract {
         if (player.packetStateData.cancelDuplicatePacket) {
             event.setCancelled(true);
             player.packetStateData.cancelDuplicatePacket = false;
-        }
-
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
-            // The client only swaps when the server's set-slot arrives, so predict the swap after the
-            // checks have decided not to cancel it.
-            player.inventory.handleSwapOffhand(event);
         }
 
         if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {

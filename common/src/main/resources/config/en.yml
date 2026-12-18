@@ -53,7 +53,7 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
-# Cancel 1.20.5+ cobweb break requests that have no matching start, so clients cannot skip cobweb slowdown.
+# fix 1.20.5+ noweb exploit
 break-exploit-fix: true
 
 movement:
