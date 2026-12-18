@@ -632,6 +632,20 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
+        // 1.20.5+ only accepts a finish digging packet while the server still tracks the same destroy position.
+        // A forged finish without such a start leaves the real block in place server-side while the client
+        // (and our compensated world) treat it as broken, which is how the cobweb (NoWeb) exploit works.
+        final boolean finishedCobweb = action == DiggingAction.FINISHED_DIGGING
+                && blockBreak.block.getType() == StateTypes.COBWEB
+                && player.isBreakExploitFix()
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5);
+        if (finishedCobweb && !blockBreak.position.equals(player.packetStateData.lastDiggingLoc)) {
+            event.setCancelled(true);
+            player.onPacketCancel();
+            player.resyncPosition(blockBreak.position, packet.getSequence());
+            return;
+        }
+
         player.queuedBreaks.add(blockBreak);
 
         if (action == DiggingAction.FINISHED_DIGGING && BREAKABLE.apply(blockBreak.block.getType())) {
@@ -664,6 +678,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 }
                 player.compensatedWorld.stopPredicting(packet);
             }
+            // Mirror the server's tracked destroy position: a non-instant start sets it, a later start overwrites it,
+            // and it is kept across cancelled digging because a 1.14.4+ client can resume the same block without
+            // another start. Instant starts do not set it on the server either.
+            if (damage < 1 && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+                player.packetStateData.lastDiggingLoc = packet.getBlockPosition();
+            }
         }
 
         player.compensatedWorld.handleBlockBreakPrediction(packet);
@@ -674,7 +694,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
         if (player.checkManager.wasRejectedByExperimentalCrash(event)) {
-            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) player.checkManager.onUncertainAimTick();
+            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()))
+                player.checkManager.onUncertainAimTick();
             return;
         }
 

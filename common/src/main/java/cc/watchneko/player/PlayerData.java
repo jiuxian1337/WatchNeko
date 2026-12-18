@@ -292,6 +292,8 @@ public class PlayerData implements GrimUser {
     private ResyncHandler resyncHandler = new DefaultResyncHandler(this);
     // start config
     private boolean debugPacketCancel = false;
+    @Getter
+    private boolean breakExploitFix = false;
     private int spamThreshold = 100;
     private int tranSkipThreshold = 50;
     private int maxTransactionTime = 60;
@@ -1034,6 +1036,7 @@ public class PlayerData implements GrimUser {
     public final void reload(ConfigManager config) {
         updatePermissions();
         featureManager.onReload(config);
+        breakExploitFix = config.getBooleanElse("break-exploit-fix", true);
         debugPacketCancel = config.getBooleanElse("debug-packet-cancel", false);
         spamThreshold = config.getIntElse("packet-spam-threshold", 100);
         tranSkipThreshold = config.getIntElse("transaction-skip-limit", 50);

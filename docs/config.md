@@ -277,6 +277,7 @@ max-transaction-time: 60
 disable-pong-cancelling: false
 cancel-duplicate-packet: true
 ignore-duplicate-packet-rotation: false
+break-exploit-fix: true
 ```
 
 | 设置 | 默认 | 说明 |
@@ -284,6 +285,7 @@ ignore-duplicate-packet-rotation: false
 | `disable-pong-cancelling` | `false` | 阻止插件取消玩家发来的 pong 响应。**除非你明确知道自己在干什么，否则别动** |
 | `cancel-duplicate-packet` | `true` | 撤销重复的移动数据包。修复 1.8 服务器上 1.17–1.20.5 玩家的「桶不同步」问题（[MC-12363](https://bugs.mojang.com/browse/MC-12363)）。Mojang 已在 1.21 修复，所以这项只对旧版本生效 |
 | `ignore-duplicate-packet-rotation` | `false` | 处理重复数据包时，是否**忽略里面的转头数据** |
+| `break-exploit-fix` | `true` | 撤销 1.20.5+ 客户端对蜘蛛网的异常破坏请求（只有结束挖掘、没有对应的开始挖掘），防止作弊客户端绕过蜘蛛网的减速。正常玩家不受影响，除非排障否则不要关闭 |
 
 `disable-pong-cancelling` 的说明：**开启它可以改善和其他反作弊的兼容性，但可能导致数据包限制器出问题。不确定的话不要开。**
 

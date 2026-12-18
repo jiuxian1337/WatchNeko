@@ -56,6 +56,9 @@ max-transaction-time: 60
 # Do not enable this if you are not sure what you are doing.
 disable-pong-cancelling: false
 
+# 撤销 1.20.5+ 客户端对蜘蛛网的异常破坏请求（没有对应的开始挖掘），防止绕过蜘蛛网的减速效果。
+break-exploit-fix: true
+
 movement:
     # 玩家连接时选择移动引擎。设为 unified 使用统一模拟。
     engine: unified
