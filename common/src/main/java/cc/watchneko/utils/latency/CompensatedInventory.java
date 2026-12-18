@@ -240,37 +240,21 @@ public class CompensatedInventory extends Check implements PacketCheck {
             // 1.8 clients don't predict dropping items
             if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)) return;
 
-            switch (dig.getAction()) {
-                // 这玩意为什么不直接听客户端的?
-                case SWAP_ITEM_WITH_OFFHAND -> {
-                    if (!event.isCancelled() && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
-                        CorrectingPlayerInventoryStorage storage = inventory.getInventoryStorage();
-                        int hotbarSlot = inventory.selected + Inventory.HOTBAR_OFFSET;
-                        ItemStack main = storage.getItem(hotbarSlot).copy();
-                        ItemStack off = storage.getItem(Inventory.SLOT_OFFHAND).copy();
-                        storage.handleClientClaimedSlotSet(hotbarSlot);
-                        storage.setItem(hotbarSlot, off);
-                        storage.handleClientClaimedSlotSet(Inventory.SLOT_OFFHAND);
-                        storage.setItem(Inventory.SLOT_OFFHAND, main);
+            if (dig.getAction() == DiggingAction.DROP_ITEM) {
+                ItemStack heldItem = getHeldItem();
+                if (heldItem != null) {
+                    heldItem.setAmount(heldItem.getAmount() - 1);
+                    if (heldItem.getAmount() <= 0) {
+                        heldItem = null;
                     }
                 }
-                case DROP_ITEM -> {
-                    ItemStack heldItem = getItemInMainHand();
-                    if (heldItem != null) {
-                        heldItem.setAmount(heldItem.getAmount() - 1);
-                        if (heldItem.getAmount() <= 0) {
-                            heldItem = null;
-                        }
-                    }
-                    inventory.setHeldItem(heldItem);
-                    inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.HOTBAR_OFFSET + player.packetStateData.lastSlotSelected);
-                }
-                case DROP_ITEM_STACK -> {
-                    inventory.setHeldItem(null);
-                    inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.HOTBAR_OFFSET + player.packetStateData.lastSlotSelected);
-                }
-                default -> {
-                }
+                inventory.setHeldItem(heldItem);
+                inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.HOTBAR_OFFSET + player.packetStateData.lastSlotSelected);
+            }
+
+            if (dig.getAction() == DiggingAction.DROP_ITEM_STACK) {
+                inventory.setHeldItem(null);
+                inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.HOTBAR_OFFSET + player.packetStateData.lastSlotSelected);
             }
         }
 
@@ -331,6 +315,32 @@ public class CompensatedInventory extends Check implements PacketCheck {
         if (event.getPacketType() == PacketType.Play.Client.CLOSE_WINDOW) {
             this.closeActiveInventory();
         }
+    }
+
+    /**
+     * Predicts the offhand swap after the checks have decided whether the packet will be cancelled.
+     * The client does not swap its inventory locally; it waits for the server's set-slot, so a cancelled
+     * swap never reaches the client. Predicting an uncancelled swap here lets use-item packets that
+     * follow see the swapped hands without waiting for the server round trip.
+     */
+    public void handleSwapOffhand(PacketReceiveEvent event) {
+        if (event.isCancelled()
+                || new WrapperPlayClientPlayerDigging(event).getAction() != DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
+            return;
+        }
+        if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)
+                || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
+            return;
+        }
+
+        CorrectingPlayerInventoryStorage storage = inventory.getInventoryStorage();
+        int hotbarSlot = inventory.selected + Inventory.HOTBAR_OFFSET;
+        ItemStack main = storage.getItem(hotbarSlot).copy();
+        ItemStack off = storage.getItem(Inventory.SLOT_OFFHAND).copy();
+        storage.handleClientClaimedSlotSet(hotbarSlot);
+        storage.setItem(hotbarSlot, off);
+        storage.handleClientClaimedSlotSet(Inventory.SLOT_OFFHAND);
+        storage.setItem(Inventory.SLOT_OFFHAND, main);
     }
 
     public void markSlotAsResyncing(BlockPlace place) {
