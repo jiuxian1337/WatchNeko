@@ -488,6 +488,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         boolean unified = player.movementSimulation.isUnified();
+        player.movementSimulation.setSupportedLanding(false);
         if (unified && !hasPosition && onGround && !player.inVehicle()) {
             player.packetStateData.groundContactBeforeTick = player.getSetbackTeleportUtil().insideUnloadedChunk()
                     ? GroundContact.UNKNOWN : MovementCollisionSolver.groundNearPosition(player, player.x, player.y, player.z);
@@ -516,6 +517,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 if (support == GroundContact.SUPPORTED) {
                     player.lastOnGround = onGround;
                     player.clientClaimsLastOnGround = onGround;
+                    if (unified && onGround) player.movementSimulation.setSupportedLanding(true);
                 }
                 player.uncertaintyHandler.onGroundUncertain = true;
             }

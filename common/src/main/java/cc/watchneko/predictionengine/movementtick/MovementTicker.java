@@ -170,6 +170,11 @@ public class MovementTicker {
         // If the player is on the ground with a y velocity of 0, let the player decide (too close to call)
         if (inputVel.getY() == -SimpleCollisionBox.COLLISION_EPSILON && collide.getY() > -SimpleCollisionBox.COLLISION_EPSILON && collide.getY() <= 0 && !player.inVehicle())
             calculatedOnGround = player.onGround;
+        // An idle frame reuses the last reported Y, which can still be slightly above the
+        // surface. Preserve the landing validated by the packet handler for this tick only.
+        if (player.onGround && player.lastOnGround && player.movementSimulation.hasSupportedIdleLanding()) {
+            calculatedOnGround = true;
+        }
         player.clientClaimsLastOnGround = player.onGround;
 
         // Fix step movement inside of water

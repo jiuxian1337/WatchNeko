@@ -19,6 +19,7 @@ public final class MovementSimulation {
     private final boolean unified;
     private long tick;
     private boolean positionReported;
+    private boolean supportedLanding;
     private boolean vehicleRotationPending;
     private boolean readsTranslatedTickEnd;
     private boolean unresolvedCollision;
@@ -115,6 +116,14 @@ public final class MovementSimulation {
         return positionReported;
     }
 
+    public void setSupportedLanding(boolean supportedLanding) {
+        this.supportedLanding = supportedLanding;
+    }
+
+    public boolean hasSupportedIdleLanding() {
+        return supportedLanding && frame != null && !frame.reportedPosition();
+    }
+
     public boolean endsTick(PacketTypeCommon packet, boolean explicitTickEnd, boolean mounted) {
         if (explicitTickEnd || !mounted) {
             vehicleRotationPending = false;
@@ -136,6 +145,7 @@ public final class MovementSimulation {
     public void finishTick() {
         tick++;
         positionReported = false;
+        supportedLanding = false;
     }
 
     void unresolvedCollision() {
