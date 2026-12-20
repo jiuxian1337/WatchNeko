@@ -44,6 +44,7 @@ public final class XRayProcessor {
     public boolean isEnclosedTarget(XRaySettings generation, Vector3i position, WrappedBlockState target) {
         String material = XRaySettings.materialName(target.getType().getName());
         if (!(enabled(blast, generation.blast().targets()) && generation.blast().targets().includes(material))
+                && !(enabled(path, generation.path().targets()) && generation.path().targets().includes(material))
                 && !(enabled(smallVeins, generation.smallVeins().targets()) && generation.smallVeins().targets().includes(material))) {
             return false;
         }

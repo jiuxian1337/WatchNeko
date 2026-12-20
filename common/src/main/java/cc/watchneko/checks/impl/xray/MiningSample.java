@@ -35,5 +35,6 @@ public record MiningSample(String material, @Nullable Ore ore, @Nullable SmallVe
         }
     }
 
-    public record AirSample(int artificial, int total) {}
+    /** The alert reports density among all cells; only air cells count towards cave evidence. */
+    public record AirSample(int artificial, int sampledCells, boolean naturalOpening) {}
 }

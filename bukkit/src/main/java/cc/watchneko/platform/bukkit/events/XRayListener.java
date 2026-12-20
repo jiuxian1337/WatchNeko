@@ -82,8 +82,8 @@ public final class XRayListener implements Listener {
         var smallTargets = settings.smallVeins().targets();
         XRayBlockView smallBefore = smallTargets.enabled() ? view(world, context, now) : null;
         OreSnapshot ore = settings.tracksFamily(source.family()) ? captureOre(before, smallBefore, settings, position, source, now) : null;
-        MiningSample.AirSample nearbyAir = data != null && settings.path().targets().enabled() && settings.path().fakeCave().enabled()
-                ? before.artificialAir(position, settings.path().fakeCave().radius()) : null;
+        MiningSample.AirSample nearbyAir = data != null && settings.path().targets().enabled()
+                ? pathAir(world, context, before, position, settings.path().fakeCave()) : null;
         Map<Vector3i, XRayBlockView.EnclosedOre> enclosed = source.occluding() && settings.path().targets().enabled()
                 ? before.enclosedNeighbors(Set.of(position), settings.path().targets()::includes) : Map.of();
         Map<Vector3i, XRayBlockView.EnclosedOre> enclosedSmall = source.occluding() && smallBefore != null
@@ -142,8 +142,18 @@ public final class XRayListener implements Listener {
             }
             if (sameMiningChunks) recordExposures(before, after, enclosed, Set.of(position), 0, miner, now);
             if (sameSmallChunks && smallBefore != null) recordExposures(smallBefore, after, enclosedSmall, Set.of(position), 0, miner, now);
-            deliver(data, ticket, new MiningSample(source.material(), discovery, smallVein, nearbyAir), false);
+            deliver(data, ticket, new MiningSample(source.material(), discovery, smallVein, sameMiningChunks ? nearbyAir : null), false);
         });
+    }
+
+    private @Nullable MiningSample.AirSample pathAir(World world, Context context, XRayBlockView before,
+                                                    Vector3i position, XRaySettings.FakeCave alert) {
+        // Keep scoring local and independent of the optional alert's scan radius and chunk set.
+        var local = before.artificialAir(position, 1);
+        if (local == null || !alert.enabled() || alert.radius() == 1) return local;
+        var extra = view(world, context, before.nanos()).artificialAir(position, alert.radius());
+        return extra == null ? new MiningSample.AirSample(0, 0, local.naturalOpening())
+                : new MiningSample.AirSample(extra.artificial(), extra.sampledCells(), local.naturalOpening());
     }
 
     static OreSnapshot captureOre(XRayBlockView before, @Nullable XRayBlockView smallBefore, XRaySettings settings,

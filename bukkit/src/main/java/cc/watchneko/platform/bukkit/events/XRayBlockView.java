@@ -131,7 +131,8 @@ final class XRayBlockView {
 
     @Nullable MiningSample.AirSample artificialAir(Vector3i center, int radius) {
         int artificial = 0;
-        int total = 0;
+        int sampledCells = 0;
+        int air = 0;
         for (int x = -radius; x <= radius; x++) {
             for (int y = -radius; y <= radius; y++) {
                 for (int z = -radius; z <= radius; z++) {
@@ -139,12 +140,14 @@ final class XRayBlockView {
                     if (!inWorld(position)) continue;
                     Cell cell = cell(position);
                     if (cell == null || !cell.evidence.known()) return null;
-                    if (cell.air() && cell.evidence.artificialAir()) artificial++;
-                    total++;
+                    sampledCells++;
+                    if (!cell.air()) continue;
+                    air++;
+                    if (cell.evidence.artificialAir()) artificial++;
                 }
             }
         }
-        return new MiningSample.AirSample(artificial, total);
+        return new MiningSample.AirSample(artificial, sampledCells, air >= 6 && 3 * artificial < air);
     }
 
     Map<Vector3i, EnclosedOre> enclosedNeighbors(Set<Vector3i> removed, Predicate<String> tracksOre) {

@@ -109,7 +109,7 @@ public final class XRayB extends Check {
             int natural = 0;
             for (Vector3i position : metrics.connected()) {
                 MiningSample.AirSample air = excavated.get(position);
-                if (air != null && air.total() >= 6 && 3 * air.artificial() < air.total()) natural++;
+                if (air != null && air.naturalOpening()) natural++;
             }
             return natural >= 3 && natural * 2 >= metrics.blocks();
         }
@@ -123,9 +123,9 @@ public final class XRayB extends Check {
             int total = 0;
             for (var entry : excavated.entrySet()) {
                 MiningSample.AirSample sample = entry.getValue();
-                if (sample == null || !metrics.connected().contains(entry.getKey())) continue;
+                if (sample == null || sample.sampledCells() == 0 || !metrics.connected().contains(entry.getKey())) continue;
                 artificial += sample.artificial();
-                total += sample.total();
+                total += sample.sampledCells();
                 if (++sampled >= settings.sampleLimit()) break;
             }
             if (total == 0) return -1;
