@@ -747,6 +747,19 @@ AimS:
 | `AimS` | `ratio-threshold` | yaw 与 pitch 的比值阈值 |
 | `AimS` | `window-size` | 检测窗口大小 |
 
+### `AimY` 和 `AimZ`
+
+这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。两项默认开启，分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制，不受 `experimental-checks` 影响。
+
+| 检查 | 判定依据 |
+|---|---|
+| `AimY` | 检查 yaw 与 pitch 之间约每 20 个客户端刻重复的扰动。多个周期窗口还需由独立的制动片段佐证。 |
+| `AimZ` | 比较多个幅度的转向制动和收尾形状，使用平滑曲线拟合筛除常见的平滑转向。 |
+
+对应检查的 `debug-log` 默认关闭。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
+
+随包的 `punishments.yml` 通过 `Aim` 组匹配这两项检查，无需单独列出检查全名。
+
 ---
 
 ## `exploit` — 漏洞缓解
@@ -949,7 +962,7 @@ experimental-checks: false
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
 
-`AimY`、`AimZ`、`NoSlowC` 和 `AutoclickerB` 除各自的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
+`NoSlowC` 和 `AutoclickerB` 除各自的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
 
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 
@@ -966,19 +979,6 @@ experimental-checks: false
 | `ChestStealer` | 在多个储物容器会话里，玩家通过 Shift 点击或数字键快速、稳定地取出不同槽位的物品，并随即关窗。每次取物需匹配补偿后的窗口、服务端点击事件和物品转移。 |
 | `ScaffoldF` | 目标下方和侧边的地形存在空隙，后续方块依附近期已确认放置的方块。结合放置间隔、方向变化、脚下状态与转向量评分。 |
 | `AimX` | 持续攻击同一名玩家时，对齐补偿后的目标位置，比较实际水平转向与对准目标所需转向。要求多个采样窗口内的关系稳定。 |
-
-### `AimY` 和 `AimZ`
-
-这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。需要把 `experimental-checks` 设为 `true`，并分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
-
-| 检查 | 判定依据 |
-|---|---|
-| `AimY` | 检查 yaw 与 pitch 之间约每 20 个客户端刻重复的扰动。多个周期窗口还需由独立的制动片段佐证。 |
-| `AimZ` | 比较多个幅度的转向制动和收尾形状，使用平滑曲线拟合筛除常见的平滑转向。 |
-
-对应检查的 `debug-log` 默认关闭。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
-
-处罚组按检查全名匹配。随包配置为两项分别提供使用 `[log]` 和 `[alert]` 的规则，可复制到已有的 `punishments.yml`。
 
 ### 连点和旧版输入时序
 

@@ -479,7 +479,7 @@ AimS:
 AimX:
     enabled: true
 
-# 针对原生 Java 1.8 PvP 的实验性瞄准检查。需要开启 experimental-checks。
+# 原生 Java 1.8 PvP 瞄准检查。AimY 和 AimZ 各自独立启用，不受 experimental-checks 影响。
 AimY:
     enabled: true
     debug-log: false

@@ -152,10 +152,9 @@ public final class AimTrajectorySampler {
         return !teleport;
     }
 
-    private String checkBlock(Settings settings, Check check) {
+    private static String checkBlock(Settings settings, Check check) {
         if (!settings.enabled()) return "disabled-in-config";
         if (!check.isEnabled()) return "missing-punishment-group";
-        if (check.isExperimental() && !player.isExperimentalChecks()) return "experimental-checks-disabled";
         return check.isExemptPermission() ? "exempt-permission" : null;
     }
 

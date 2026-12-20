@@ -474,7 +474,7 @@ AimS:
 AimX:
     enabled: true
 
-# Experimental aim checks for native Java 1.8 PvP. Requires experimental-checks.
+# Native Java 1.8 PvP aim checks. AimY and AimZ are controlled individually, independent of experimental-checks.
 AimY:
     enabled: true
     debug-log: false
