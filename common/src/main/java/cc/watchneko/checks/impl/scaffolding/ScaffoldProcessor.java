@@ -57,7 +57,8 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
 
     private boolean tracksConfirmedPlacements() {
         return player.checkManager.getCheck(ScaffoldE.class).isTracking()
-                || player.checkManager.getCheck(ScaffoldF.class).isTracking();
+                || player.checkManager.getCheck(ScaffoldF.class).isTracking()
+                || player.checkManager.getCheck(ScaffoldG.class).isTracking();
     }
 
     @Override
@@ -66,10 +67,15 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
             return;
         }
         ScaffoldE sneak = player.checkManager.getCheck(ScaffoldE.class);
-        if (!sneak.isTracking()) {
-            sneak.reset();
-        } else if (updatePlacementContext()) {
-            sneak.onClientTick(System.nanoTime());
+        ScaffoldG jitter = player.checkManager.getCheck(ScaffoldG.class);
+        boolean trackSneak = sneak.isTracking();
+        boolean trackJitter = jitter.isTracking();
+        if (!trackSneak) sneak.reset();
+        if (!trackJitter) jitter.reset();
+        if ((trackSneak || trackJitter) && updatePlacementContext()) {
+            long now = System.nanoTime();
+            if (trackSneak) sneak.onClientTick(now);
+            jitter.expire(now);
         }
     }
 
@@ -79,10 +85,14 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         }
         long now = System.nanoTime();
         Vector3i placed = place.getPlacedBlockPos();
-        if (!player.checkManager.getBlockPlaceCheck(ScaffoldB.class).isBridgePlacement(place)
-                || !Placement.isOverGap(place.position, placed, this::isKnownAir)) {
+        ScaffoldG jitter = player.checkManager.getCheck(ScaffoldG.class);
+        boolean bridge = player.checkManager.getBlockPlaceCheck(ScaffoldB.class).isBridgePlacement(place);
+        boolean candidate = jitter.isBridgePlacement(place, placed);
+        boolean overGap = (bridge || candidate) && Placement.isOverGap(place.position, placed, this::isKnownAir);
+        ScaffoldG.Snapshot snapshot = jitter.onRequest(placed, now, candidate && overGap);
+        if (!bridge || !overGap) {
             // Keep the coordinates so a retry can invalidate an older request for the same block.
-            placements.add(new Placement(place.position, placed, now, false, false, 0, null));
+            placements.add(new Placement(place.position, placed, now, false, false, 0, null, snapshot));
             return;
         }
 
@@ -95,7 +105,7 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         }
         lastPlacementRotation = rotation;
         ScaffoldE.Sneak sneak = player.checkManager.getCheck(ScaffoldE.class).sneakAtPlacement(now);
-        placements.add(new Placement(place.position, placed, now, true, grounded, turn, sneak));
+        placements.add(new Placement(place.position, placed, now, true, grounded, turn, sneak, snapshot));
     }
 
     public void onPlaceConfirmed(UUID world, Vector3i support, Vector3i placed, long now) {
@@ -105,7 +115,8 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         Placement confirmed = placements.confirm(support, placed, now);
         ScaffoldE sneak = player.checkManager.getCheck(ScaffoldE.class);
         ScaffoldF chain = player.checkManager.getCheck(ScaffoldF.class);
-        if (confirmed == null) {
+        player.checkManager.getCheck(ScaffoldG.class).onPlaceConfirmed(confirmed);
+        if (confirmed == null || !confirmed.standardBridge()) {
             sneak.breakChain();
             chain.reset();
             return;
@@ -148,10 +159,11 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         lastPlacementRotation = player.rotationSequence.position();
         player.checkManager.getCheck(ScaffoldE.class).reset();
         player.checkManager.getCheck(ScaffoldF.class).reset();
+        player.checkManager.getCheck(ScaffoldG.class).reset();
     }
 
-    record Placement(Vector3i support, Vector3i placed, long nanos, boolean overGap,
-                     boolean grounded, float turn, ScaffoldE.Sneak sneak) {
+    record Placement(Vector3i support, Vector3i placed, long nanos, boolean standardBridge,
+                     boolean grounded, float turn, ScaffoldE.Sneak sneak, ScaffoldG.Snapshot rotation) {
         static boolean isOverGap(Vector3i support, Vector3i placed, Predicate<Vector3i> isAir) {
             Vector3i below = placed.add(0, -1, 0);
             if (!isAir.test(below) || !isAir.test(below.add(0, -1, 0))) {
@@ -193,7 +205,7 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
                     confirmed = request;
                 }
             }
-            return ambiguous || confirmed == null || !confirmed.overGap() ? null : confirmed;
+            return ambiguous ? null : confirmed;
         }
 
         private void discardExpired(long now) {
