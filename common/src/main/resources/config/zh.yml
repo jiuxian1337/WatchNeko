@@ -158,6 +158,10 @@ ScaffoldD:
 ScaffoldF:
     enabled: true
 
+ScaffoldG:
+    cancelvl: 5
+    cancel-for-ms: 500
+
 # 使用模拟移动进行的NoSlow(使用物品时不会减速)检查
 # 对服务端自身的网络抖动做了容错，反复右键和副手也不会误判。
 NoSlowA:

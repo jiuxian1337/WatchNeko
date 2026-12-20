@@ -152,6 +152,10 @@ ScaffoldD:
 ScaffoldF:
     enabled: true
 
+ScaffoldG:
+    cancelvl: 5
+    cancel-for-ms: 500
+
 # Prediction-based no slow check
 # Tolerant of the server's own netcode quirks, so it stays quiet while you spam right click and offhand.
 NoSlowA:
