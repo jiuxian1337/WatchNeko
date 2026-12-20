@@ -749,7 +749,7 @@ AimS:
 
 ### `AimY` 和 `AimZ`
 
-这两项适用于客户端和服务端均使用原生 Java 1.8.x 的玩家 PvP。两项默认开启，分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制，不受 `experimental-checks` 影响。
+适用于客户端和服务端均为原生 Java 1.8.x 的 PvP。两项默认开启，分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
 
 | 检查 | 判定依据 |
 |---|---|
@@ -758,7 +758,7 @@ AimS:
 
 对应检查的 `debug-log` 默认关闭。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
 
-随包的 `punishments.yml` 通过 `Aim` 组匹配这两项检查，无需单独列出检查全名。
+默认处罚组为 `Aim`。
 
 ---
 
