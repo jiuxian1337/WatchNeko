@@ -59,7 +59,9 @@ public final class RecordingSessions {
      * samples — in the registry so a failed upload can be retried.
      */
     public static Optional<RecordingSession> stop(final UUID player) {
-        return Optional.ofNullable(ACTIVE.remove(player));
+        RecordingSession removed = ACTIVE.remove(player);
+        if (removed != null && removed.localReplay()) ReplayMatches.releaseFinished(player);
+        return Optional.ofNullable(removed);
     }
 
     /**
@@ -73,7 +75,9 @@ public final class RecordingSessions {
      * @return whether this exact session was still the registered one
      */
     public static boolean stopIfCurrent(final UUID player, final RecordingSession session) {
-        return ACTIVE.remove(player, session);
+        if (!ACTIVE.remove(player, session)) return false;
+        if (session.localReplay()) ReplayMatches.releaseFinished(player);
+        return true;
     }
 
     public static Optional<RecordingSession> active(final UUID player) {

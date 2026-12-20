@@ -3,10 +3,13 @@ package cc.watchneko.cloud;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /** Assigns recording match IDs to observed one-on-one encounters. */
 public final class ReplayMatches {
     private static final Map<String, Participant> PARTICIPANTS = new HashMap<>();
+    private static final long STALE_RETENTION = TimeUnit.MINUTES.toNanos(1);
+    private static long lastSweep;
 
     private ReplayMatches() {
     }
@@ -20,6 +23,11 @@ public final class ReplayMatches {
             return null;
         }
 
+        if (now - lastSweep >= STALE_RETENTION || PARTICIPANTS.isEmpty()) {
+            // Keep timestamps briefly after an opponent change. Live matches have no idle timeout.
+            PARTICIPANTS.values().removeIf(p -> p.match == null && now - p.lastObservation >= STALE_RETENTION);
+            lastSweep = now;
+        }
         final Participant previousAttacker = PARTICIPANTS.get(attackerKey);
         final Participant previousTarget = PARTICIPANTS.get(targetKey);
         if (isStale(previousAttacker, now) || isStale(previousTarget, now)) {
@@ -43,6 +51,24 @@ public final class ReplayMatches {
 
     public static synchronized void clear() {
         PARTICIPANTS.clear();
+    }
+
+    static synchronized void releaseFinished(UUID player) {
+        Participant finished = PARTICIPANTS.get(RecordingSession.playerKey(player));
+        boolean recording = false;
+        for (RecordingSession session : RecordingSessions.all()) {
+            if (!session.localReplay() || session.isClosed()) continue;
+            recording = true;
+            if (finished == null || finished.match == null) return;
+            Participant participant = PARTICIPANTS.get(RecordingSession.playerKey(session.player()));
+            if (participant != null && participant.match == finished.match) return;
+        }
+        if (!recording) {
+            PARTICIPANTS.clear();
+        } else if (finished != null) {
+            // Release the ID but retain the timestamps until the next sweep.
+            endMatch(finished.match, finished.lastObservation);
+        }
     }
 
     private static boolean isStale(final Participant participant, final long now) {
