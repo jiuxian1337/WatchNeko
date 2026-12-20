@@ -1,12 +1,6 @@
-"""Datasets: an immutable snapshot of labelled samples, identified by its own contents.
+"""Build immutable, content-addressed snapshots from labelled samples.
 
-A dataset version is derived from what is *in* it, not from when it was made. Two consequences follow, and
-both are the point: rebuilding from unchanged samples yields the same id, so "did the data change?" is a
-string comparison; and a model can name the exact data that produced it without anyone maintaining a
-separate registry of what happened when.
-
-Only labelled data can enter a dataset. A sample whose session label is unknown is not "probably fine" — it
-is excluded, because a dataset that quietly mixes in unlabelled rows trains a model nobody can reason about.
+Unlabelled samples are excluded. Rebuilding from unchanged rows produces the same dataset ID.
 """
 
 from __future__ import annotations

@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-//This is used for grim's external API. It has its own class just for organization.
+// Implementation of Grim's external API.
 
 public class WatchNekoExternalAPI implements GrimAbstractAPI, ConfigReloadObserver, StartableInitable {
 

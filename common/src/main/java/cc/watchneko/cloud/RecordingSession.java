@@ -18,13 +18,9 @@ import java.util.function.LongSupplier;
 /**
  * One admin's recording of one player, from the moment it starts to the moment it is uploaded or thrown away.
  *
- * <p>The label is fixed when the session starts, not afterwards. That is the whole point of recording this
- * way: the admin knows what they are about to record — a known cheat client, or a known clean player — and
- * saying so up front is what removes the "sort the JSON files into folders later" step that the previous
- * implementation depended on and nobody ever did.
+ * <p>The label is fixed when the session starts, so all samples in the session share one label.
  *
- * <p>A session holds samples in memory and does nothing with them until it is resolved. Nothing leaves the
- * server until an admin explicitly uploads, which is why discarding a bad recording is free.
+ * <p>Samples remain in memory until the administrator uploads or discards the session.
  *
  * <p><b>Stopping is not the same as resolving.</b> {@link #close()} freezes the sample set when the admin
  * asks to stop, but the session stays in the registry until an upload actually succeeds or the admin
@@ -137,10 +133,7 @@ public final class RecordingSession {
     /**
      * Adds a sample, unless the session is paused or closed.
      *
-     * <p>A paused session is one whose player has left the server. Nothing would arrive while they are gone
-     * anyway, so the guard is defensive rather than load-bearing — but it makes the invariant explicit: a
-     * paused recording never grows. A closed session has already been stopped; growing it after that would
-     * upload samples the admin never saw the count of.
+     * <p>The guard prevents the sample set from changing while the session is paused or after it has closed.
      *
      * @return whether the sample was accepted into this session
      */
@@ -400,11 +393,9 @@ public final class RecordingSession {
     }
 
     /**
-     * Freezes the session because the admin stopped recording.
+     * Freezes the session because the admin stopped recording. The samples are left untouched.
      *
-     * <p>Idempotent: a retry after a failed upload closes an already-closed session. The samples are
-     * untouched, which is the whole point — stopping decides what the recording <em>is</em>, not what
-     * happens to it.
+     * <p>Idempotent: a retry after a failed upload closes an already-closed session.
      */
     public synchronized void close() {
         if (!closed) {

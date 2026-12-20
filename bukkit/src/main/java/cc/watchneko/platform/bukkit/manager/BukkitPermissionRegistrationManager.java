@@ -8,18 +8,13 @@ import org.bukkit.permissions.Permission;
 
 public class BukkitPermissionRegistrationManager implements PermissionRegistrationManager {
     /**
-     * Registers a permission with the specified default value on Bukkit.
-     * This method is only called for dynamic permissions (e.g., check-specific permissions
-     * like "watchneko.exempt.checkname") that are generated at runtime. Most other static permissions
-     * (e.g., "watchneko.exempt", "watchneko.alerts.enable-on-join") are registered with their defaults
-     * in the `plugin.yml` file, which is defined in the Bukkit Gradle build script.
+     * Registers a permission, or updates its default if it already exists.
      *
-     * <p>Dynamic permissions are registered here to ensure they are available for autocomplete
-     * and permission checks immediately on startup. If the permission already exists, its default
-     * value is updated to match the specified value.</p>
+     * <p>Used for dynamic permissions such as {@code watchneko.exempt.checkname}, which are generated at
+     * runtime. Static permissions (e.g. {@code watchneko.exempt}) are registered in {@code plugin.yml}.
      *
-     * @param name         The permission node to register (e.g., "watchneko.exempt.checkname").
-     * @param defaultValue The default value for the permission.
+     * @param name         the permission node to register (e.g. {@code watchneko.exempt.checkname})
+     * @param defaultValue the default value for the permission
      */
     @Override
     public void registerPermission(String name, PermissionDefaultValue defaultValue) {

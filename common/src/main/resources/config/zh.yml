@@ -40,7 +40,7 @@ client-brand:
     disconnect-blacklisted-forge-versions: true
 
 spectators:
-    # 将拥有 watchneko.spectator 权限的人进行隐藏,不管他是否在观察玩家
+    # 隐藏拥有 watchneko.spectator 权限的玩家，不管其是否正在旁观
     hide-regardless: false
     # 观察者在这些世界不会隐藏
     allowed-worlds:
@@ -163,7 +163,7 @@ ScaffoldG:
     cancel-for-ms: 500
 
 # 使用模拟移动进行的NoSlow(使用物品时不会减速)检查
-# 对服务端自身的网络抖动做了容错，反复右键和副手也不会误判。
+# 对服务端自身的网络抖动做了容错，减少反复右键和副手造成的误报。
 NoSlowA:
     # 有多少偏移量是作弊
     # 标志 0.03-0.2 与 NoSlow 一致
@@ -213,7 +213,7 @@ TimerA:
     # 如果设置得太高，可能会允许 1.8 快速使用/快速治疗/快速弓箭绕过，120 毫秒似乎是一个很好的平衡
     drift: 120
 
-# 此项是config是用来防止玩家移动与实时差距过大，来限制对 TimerA 平衡机制的滥用。
+# 限制玩家移动与实时时间的差距，防止滥用 TimerA 的平衡机制。
 TimerLimit:
     # 在检查玩家的延迟时对timer balance进行限制, 防止滥用
     # 在合法玩家的延迟超过这个延迟阈值时可能会造成误拉回
@@ -234,13 +234,8 @@ Reach:
     # 我们应该取消我们知道不可能的命中吗？
     # 3.00-3.03 命中可能会通过，但仍会被标记，因为数据包顺序限制
     block-impossible-hits: true
-    # 这将在每个ticks结束时发送一个额外的数据包，以检查作弊的可能性
-    # 这会注入服务器的连接列表以在服务器刷新之前发送最终数据包
-    # 启用这将增加所有玩家的带宽使用
-    # 这不会降低整体服务器性能
-    # 启用此功能将捕获更多作弊者。
-    # 禁用此功能仍会捕获作弊者，不会导致误报
-    # 除非你是专注于 1.8 PvP 的服务器，否则不建议使用这个额外的数据包
+    # 每个 tick 末、服务器刷新前额外发送一个数据包。
+    # 会增加所有玩家的带宽占用，主要适用于 1.8 PvP 服务器。
     enable-post-packet: false
 
 # 可选 PvP 规则，结果写入服务端日志。
@@ -494,9 +489,9 @@ AimZ:
 
 AnalysisA:
     # 云端旋转检测。插件只负责采样与特征提取，判定由云端给出。
-    # 云端裁决只累加 VL——是否真的惩罚仍由本文件的 analysis-window-size 与 min-cheat-votes、
-    # 以及 punishments 里的 Analysis 组决定。云端超时、报错或不可达时不会产生任何 VL。
-    # 首个模型发布之前推理不启用，但 /watchneko record 仍可录制：上传的样本正是训练这个模型用的。
+    # 云端裁决只作为票数；是否告警由本文件的 analysis-window-size 与 min-cheat-votes 决定，
+    # 处罚由 punishments.yml 里的规则决定。云端超时、报错或不可达时不会产生任何 VL。
+    # 首个模型发布之前推理不启用，但 /watchneko record 仍可录制。
     cloud:
         # 总开关。默认关闭：在你启用并配置好之前，不会向任何地方发送数据。
         enabled: false
@@ -615,8 +610,7 @@ AnalysisO:
 exploit:
     #是否允许玩家在使用鞘翅时候进行的疾跑跳跃
     allow-sprint-jumping-when-using-elytra: true
-    # 该选项可在发生鬼块时重新同步玩家，从而减轻玩家在鬼块上的位置。
-    # 这可以在玩家遇到幽灵方块时进行同步，这可以减少玩家所碰到幽灵方块
+    # 遇到幽灵方块时重新同步玩家位置，减少玩家卡在方块上的情况。
     allow-building-on-ghostblocks: true
     distance-to-check-if-ghostblocks: 2
 

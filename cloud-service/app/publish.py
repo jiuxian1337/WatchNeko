@@ -1,14 +1,7 @@
-"""Publishing models, and taking them back.
+"""Publish immutable model versions and roll back when exported health metrics cross their limits.
 
-Two ideas, both deliberate:
-
-**A model is published, never edited.** Publishing appends to a history and moves the pointer; rolling back
-moves the pointer back. Nothing is deleted, so the previous version keeps answering exactly as it did — which
-is the whole reason a rollback is safe.
-
-**Rollback is automatic and evidence-driven.** ADR-0004 chose auto-publish over a human gate, which leaves
-the health check as the only brake. It therefore reads the metrics the service already exports rather than a
-separate notion of health, so what triggers a rollback is exactly what an operator can see.
+Publishing appends to the version history. Rollback retires the current version and restores the previous
+one, keeping the model history available for inspection.
 """
 
 from __future__ import annotations
@@ -23,8 +16,7 @@ from app.train import TrainedModel
 class HealthPolicy:
     """When a published model has to be taken back.
 
-    The two bounds are deliberately generous. A rollback is a blunt instrument — it takes the new model away
-    from everyone — so it should fire on a model that is clearly misbehaving, not on normal variance.
+    The limits are conservative because rollback removes the new model from service for every tenant.
     """
 
     max_error_rate: float = 0.25
@@ -80,8 +72,7 @@ class ModelPublisher:
 def should_rollback(metrics: Metrics, policy: HealthPolicy) -> str | None:
     """The reason this model should be taken back, or ``None`` when it is behaving.
 
-    Returns a human-readable reason so the rollback can be logged with the ``model_id`` that caused it — the
-    audit trail ADR-0004 depends on.
+    Returns a human-readable reason for logging alongside the ``model_id`` that was rolled back.
     """
     if metrics.total_verdicts < policy.min_verdicts_before_judging:
         return None

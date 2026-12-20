@@ -16,7 +16,7 @@
 <body>
 
 <div class="app">
-    {# Real links, not buttons: every view is its own document, so navigation is a page load. #}
+    {# Each view is its own document, so navigation is a link and a page load. #}
     <nav class="rail" aria-label="主导航">
         <div class="rail__brand" aria-hidden="true">WN</div>
         {% for item in nav %}

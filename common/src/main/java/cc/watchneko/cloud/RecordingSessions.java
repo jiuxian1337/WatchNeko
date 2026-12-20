@@ -12,9 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Shared between the command that starts and stops a session and the check that feeds it, so it is a
  * single process-wide registry rather than something owned by either side.
  *
- * <p>Starting a session for a player who is already being recorded is refused rather than silently
- * replacing the earlier one: losing a half-finished recording because someone typed the command twice is
- * exactly the kind of quiet data loss that makes a dataset untrustworthy.
+ * <p>A second session for a player who is already being recorded is refused; the existing session remains
+ * active.
  */
 public final class RecordingSessions {
 
@@ -54,9 +53,9 @@ public final class RecordingSessions {
     /**
      * Ends a player's session and hands it back, or empty when they were not being recorded.
      *
-     * <p>This is the final step, taken only once the samples are safely uploaded or deliberately thrown
-     * away. Stopping the recording is {@link RecordingSession#close()}, which keeps the session — and its
-     * samples — in the registry so a failed upload can be retried.
+     * <p>Called only once the samples are uploaded or discarded. Stopping the recording is
+     * {@link RecordingSession#close()}, which keeps the session in the registry so a failed upload can be
+     * retried.
      */
     public static Optional<RecordingSession> stop(final UUID player) {
         RecordingSession removed = ACTIVE.remove(player);
@@ -67,10 +66,8 @@ public final class RecordingSessions {
     /**
      * Ends a player's session only if it is still the one the caller resolved.
      *
-     * <p>Needed by the upload completion callback, which runs later on another thread: by the time it
-     * fires, the admin may have discarded this session and started a fresh recording for the same player.
-     * Unconditional removal there would silently delete the new recording instead of the one that was just
-     * uploaded.
+     * <p>The upload completion callback runs later on another thread; by then the admin may have discarded
+     * this session and started a new recording for the same player, which must not be removed.
      *
      * @return whether this exact session was still the registered one
      */
@@ -97,9 +94,8 @@ public final class RecordingSessions {
     /**
      * Finds a session by the player's name.
      *
-     * <p>This exists so {@code record stop} works when the player is offline: the usual command argument is a
-     * player selector, which cannot resolve someone who is not connected, and a session whose player never
-     * comes back would otherwise be impossible to end.
+     * <p>Lets {@code record stop} work when the player is offline: a player selector cannot resolve a
+     * disconnected player, so the session could otherwise never be ended.
      */
     public static Optional<RecordingSession> findByName(final String name) {
         if (name == null || name.isBlank()) {

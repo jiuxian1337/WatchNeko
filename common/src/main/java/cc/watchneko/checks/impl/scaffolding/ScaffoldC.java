@@ -44,7 +44,7 @@ public final class ScaffoldC extends ScaffoldCheck {
         dYaw = Math.abs(MathUtil.getAngleDifference(rotationUpdate.getTo().getYaw(), rotationUpdate.getFrom().getYaw()));
         dPitch = rotationUpdate.getDeltaYRotABS();
         lastRotationTick = rotationUpdate.getTick();
-        if (hasPlacement && lastRotationTick - lastPlaceTick <= 3 && (dYaw >= 160 || dPitch >= 160)) {
+        if (hasPlacement && lastRotationTick - lastPlaceTick <= 3 && (dYaw > 127 || dPitch > 127)) {
             turnAfterPlacement = true;
         }
     }
@@ -62,7 +62,7 @@ public final class ScaffoldC extends ScaffoldCheck {
         final boolean continuous = continuesBridge(place, tick);
         if (!continuous) buffer = 0;
         final boolean freshTurn = lastTeleport == player.lastServerTeleport && tick - lastRotationTick <= 2
-                && (dYaw >= 30 || dPitch >= 30);
+                && (dYaw > 36 || dPitch > 36);
         final boolean turnaround = continuous && turnAfterPlacement && tick - lastPlaceTick <= 6;
         if (turnaround) {
             buffer += 2;

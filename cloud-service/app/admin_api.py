@@ -1,11 +1,7 @@
-"""The admin API the console talks to.
+"""Administrator-session API routes used by the console.
 
-Every route here is behind an administrator session, and none of them are reachable with a tenant API key —
-see `admin_auth`. That separation is the point of this module existing at all.
-
-Payloads are deliberately flat dicts rather than deeply nested objects: the console renders them directly,
-and a shape that needs unwrapping on the client is a shape that will be unwrapped slightly differently in
-two places.
+Tenant API keys cannot access these routes. Responses use flat dictionaries so page scripts can render them
+directly.
 """
 
 from __future__ import annotations

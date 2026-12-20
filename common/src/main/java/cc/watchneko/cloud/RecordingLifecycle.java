@@ -10,14 +10,8 @@ import cc.watchneko.utils.anticheat.LogUtil;
 /**
  * Keeps a recording session in step with the player's connection.
  *
- * <p>A recording is meant to survive someone disconnecting mid-session. Without this, the session would sit
- * in the registry looking live while no samples could possibly arrive, and the admin would have no way to
- * tell a paused recording from one that had silently stopped working.
- *
- * <p>Why this needs an event listener at all: the alternative — inferring a disconnect from a gap in the
- * samples — does not work. A player who stands still produces no rotation updates either, so "no samples
- * arrived for a while" is indistinguishable from "the player is not here". Only the join/quit events can
- * tell those apart.
+ * <p>A recording survives a disconnect by pausing until the player returns. This needs a join/quit event
+ * listener: a gap in the samples cannot tell "the player left" from "the player stood still".
  *
  * <p>Installing is idempotent because it runs from the reload path, which fires more than once per process.
  */

@@ -1,7 +1,6 @@
 """The wire shapes, transcribed from ``contract/README.md``.
 
-Every model here forbids unknown fields. That is deliberate: the service is the authority on the request
-shape, so a plugin that renames a field gets a 422 instead of being silently ignored.
+Models forbid unknown fields, so a renaming mistake produces a 422 rather than a silently ignored field.
 """
 
 from __future__ import annotations
@@ -34,9 +33,8 @@ class Sample(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: A Minecraft name is at most 16 characters; the bound is generous rather than exact because the
-    #: field is also what an offline-mode or renamed player ends up as. It exists to stop a caller
-    #: sending an unbounded string that would then become a primary key and a console table cell.
+    #: A Minecraft name is at most 16 characters; the bound is generous to allow renamed or offline-mode
+    #: names. It stops a caller from sending an unbounded string that becomes a primary key and a table cell.
     sample_id: str = Field(min_length=1, max_length=200)
     player_name: str = Field(min_length=1, max_length=64)
     features: list[float] = Field(min_length=FEATURE_DIMENSIONS, max_length=FEATURE_DIMENSIONS)

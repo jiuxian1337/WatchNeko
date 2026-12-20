@@ -1,12 +1,7 @@
-"""Per-tenant quota, counted in samples rather than requests.
+"""Apply a sliding per-tenant quota to accepted samples rather than batched requests.
 
-Counting samples rather than requests is the whole design decision here: the plugin batches, so request
-count is a function of the batch size the caller chose, not of how much data they are actually pushing. A
-tenant who lowers their batch size would otherwise get proportionally more throughput out of the same
-quota, which is exactly backwards.
-
-The window slides, so a tenant who goes quiet regains capacity continuously instead of waiting for a
-calendar minute to tick over.
+This keeps quota usage independent of the request batch size. Capacity returns continuously as older
+samples leave the window.
 """
 
 from __future__ import annotations
@@ -51,10 +46,8 @@ class QuotaLimiter:
     def limit_for(self, tenant_id: str) -> int | None:
         """This tenant's ceiling, or ``None`` when it has none.
 
-        A quota of ``0`` means **unlimited**, at either level: a tenant configured with 0 is uncapped, and a
-        default of 0 makes every tenant without its own quota uncapped. Zero is a meaningful setting rather
-        than a missing one, which is why the resolver's ``None`` (no tenant row) stays distinct from its
-        ``0`` (a tenant that asked for no limit).
+        A quota of ``0`` means unlimited, at either level. The resolver's ``None`` (no tenant row) stays
+        distinct from its ``0`` (a tenant that asked for no limit).
         """
         if self._limit_resolver is not None:
             resolved = self._limit_resolver(tenant_id)

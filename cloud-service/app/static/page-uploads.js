@@ -1,8 +1,7 @@
 import { api, confirmDialog, h, startPage, toast } from './console.js';
 
 // Upload history: one row per recording session, with the plain-text player names it contains and a
-// button that deletes that batch. Undo leaves the row behind (remaining drops to 0) so the history still
-// says the upload happened — deleting the evidence of an undo would make the list lie.
+// button that deletes that batch. An undone upload keeps its row, with remaining at 0.
 
 function formatTime(iso) {
     const date = new Date(iso);
@@ -19,9 +18,7 @@ async function load() {
     }
 
     const rows = uploads.map((upload) => {
-        // `undone_at` is what the server says about the samples that were there; `remaining` is what is
-        // still there. They disagree only while a re-upload is in flight, and the samples win: if there is
-        // data in the store it has to be removable from here.
+        // `remaining` wins over `undone_at`: if samples are still stored they must stay removable.
         const undone = Boolean(upload.undone_at) && upload.remaining === 0;
         const players = upload.players || [];
 
@@ -48,8 +45,7 @@ async function load() {
                 undone
                     ? h('span', { class: 'chip', text: '已撤销' })
                     : upload.remaining === 0
-                      // Nothing left to delete — retention emptied it, or every sample was a duplicate —
-                      // but nobody has recorded the decision yet, so the button stays and says what it does.
+                      // Nothing left to delete (retention or duplicates), but the undo is not recorded yet.
                       ? h('button', {
                             class: 'btn btn--text btn--small',
                             type: 'button',

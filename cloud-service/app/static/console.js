@@ -1,10 +1,9 @@
 // Shared console plumbing: the API client, the DOM helper, overlays, and the shell buttons.
 //
-// Every page imports this and renders only its own content. Nothing here knows what a "tenant" is — the
-// page scripts do — which is what keeps each page's logic in its own file.
+// Every page imports this and renders only its own content; page-specific logic lives in the page scripts.
 //
 // DOM nodes are built rather than assembled as HTML strings: tenant ids and key prefixes come from the
-// server, and string assembly out of them is one server-side change away from an injection.
+// server, and string assembly out of them would be an injection point.
 
 const API = '/admin/api';
 
@@ -47,7 +46,6 @@ async function request(path, options = {}) {
     });
 
     if (response.status === 401) {
-        // The session is gone. Every page does the same thing about it, so it happens here.
         window.location.assign('/admin/login');
         throw new ApiError(401, '会话已过期');
     }
@@ -172,11 +170,8 @@ export async function confirmDialog(title, message, confirmLabel, danger = false
 /**
  * Copies text, with fallbacks.
  *
- * `navigator.clipboard` only exists in a secure context — HTTPS or localhost. A console reached over
- * `http://<ip>:8000` is not secure, so the modern API is simply absent there and the first attempt throws.
- * `execCommand('copy')` still works in that situation, deprecated as it is; and if even that fails, the text
- * gets selected so the operator can press Ctrl+C. A copy button that only works over HTTPS is a copy button
- * that does not work on the deployment it ships with.
+ * `navigator.clipboard` requires HTTPS or localhost. On an HTTP address, try the deprecated
+ * `execCommand('copy')` fallback; if that fails, select the text so the operator can press Ctrl+C.
  */
 async function copyText(text, sourceNode) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -214,7 +209,7 @@ async function copyText(text, sourceNode) {
     return false;
 }
 
-/** Shows a freshly minted API key. It is never retrievable again, so the dialog says so. */
+/** Shows a freshly minted API key. It cannot be retrieved again after this dialog. */
 export async function revealKey(tenantId, apiKey) {
     const secretNode = h('div', { class: 'secret', text: apiKey });
 

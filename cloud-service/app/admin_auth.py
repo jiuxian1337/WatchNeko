@@ -1,17 +1,15 @@
-"""Administrator authentication: a separate identity from the tenant API keys.
+"""Administrator authentication, separate from tenant API keys.
 
 Two credentials exist in this service and they must not be confused:
 
 * a **tenant API key** is what a server uses to send samples and ask for verdicts;
 * an **administrator login** is what a human uses to change anything.
 
-Collapsing them would mean the key a plugin holds could also revoke tenants. So the console has its own
-login, and its own session.
+The console uses its own login and session so a plugin key cannot manage tenants.
 
-Sessions are stateless: an HMAC-signed `username|expiry` pair in a cookie. Nothing to store, nothing to
-expire on the server, and a restart invalidates nothing as long as the signing secret is configured. When it
-is not configured a random secret is generated per process, which logs everyone out on restart — the safer
-failure.
+Sessions are HMAC-signed `username|expiry` values in a cookie. With a configured signing secret, they remain
+valid across restarts until expiry. Without one, a per-process secret is generated and existing sessions
+expire on restart.
 """
 
 from __future__ import annotations
@@ -52,11 +50,7 @@ class AdminAuth:
 
     @property
     def session_ttl_seconds(self) -> int:
-        """How long a session lasts, so the cookie's lifetime can match the token's.
-
-        They used to be written separately — the token from this setting, the cookie from a literal —
-        which meant changing ``admin.session_hours`` left the cookie outliving the token.
-        """
+        """How long a session lasts, so the cookie's lifetime can match the token's."""
         return self._ttl
 
     def login(self, username: str, password: str) -> str | None:
@@ -101,11 +95,9 @@ class AdminAuth:
 
 
 def _hash_password(password: str) -> str:
-    """PBKDF2 with a per-deployment fixed salt.
+    """Hash the single administrator password with PBKDF2 and the service's fixed salt.
 
-    A random per-user salt would be better, but there is exactly one administrator and the hash is
-    supplied through the environment; PBKDF2 still removes the "stored in the clear" property, which is
-    the failure that actually happens.
+    PBKDF2 slows password guessing, but this fixed salt does not provide per-password salts.
     """
     digest = hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), b"watchneko-admin", 200_000

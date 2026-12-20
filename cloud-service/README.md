@@ -80,19 +80,18 @@ docker compose logs cloud     # 这里能看到生成的管理员密码
 
 `http://<host>:8000/admin/`
 
-**每个视图是一个独立文档，不是单页应用。**
-
 | URL | 内容 |
 | --- | --- |
 | `/admin/login` | 登录 |
-| `/admin/dashboard` | 五类指标、裁决分布、模型操作 |
+| `/admin/dashboard` | 运行指标、裁决分布、模型操作 |
 | `/admin/tenants` | 租户增删改查、密钥轮换/吊销 |
+| `/admin/uploads` | 上传记录与撤销批次 |
 | `/admin/datasets` | 每个租户的数据集版本与可训练状态 |
 | `/admin/models` | 模型历史、回滚状态 |
 
-外壳（导航栏、顶栏）只在 `templates/base.html` 里写一次，四个视图 `{% extends %}` 它。
+外壳（导航栏、顶栏）只在 `templates/base.html` 里写一次，五个视图 `{% extends %}` 它。
 
-**会话守卫在服务端**：未登录请求 `/admin/tenants` 拿到的是 303 重定向，页面标记根本不会发到浏览器。
+**会话守卫在服务端**：未登录请求 `/admin/tenants` 拿到的是 303 重定向，HTML 不会发到浏览器。
 
 界面用 Material Design 3 的 token 层手写，无构建步骤，由 FastAPI 直接托管静态文件。跟随系统亮/暗主题。
 
@@ -103,11 +102,11 @@ docker compose logs cloud     # 这里能看到生成的管理员密码
 | 租户 API key（`wnk_` 开头） | 插件 | 上传样本、请求裁决 |
 | 管理员登录 | 人 | 改租户、轮换密钥、回滚模型 |
 
-插件手里的 key 不能开控制台——否则一个被攻破的服务器就能吊销所有租户。
+插件手里的 key 不能登录控制台。
 
 ### 密钥的生命周期
 
-租户与密钥存在 SQLite 的 `tenants` 表里，密钥**只存 SHA-256 摘要**，明文仅在创建或轮换时显示一次。所以界面上有「复制」按钮，关掉对话框就再也拿不到——这是设计，不是缺陷。
+租户与密钥存在 SQLite 的 `tenants` 表里，密钥**只存 SHA-256 摘要**，明文仅在创建或轮换时显示一次。界面上有「复制」按钮，关掉对话框就无法再取得明文。
 
 轮换会**立即**让旧 key 失效，没有重叠期。正在用旧 key 的服务器会立刻开始 401，轮换确认框里写明了这一点。
 
@@ -132,7 +131,7 @@ docker compose logs cloud     # 这里能看到生成的管理员密码
 | `logistic` | 无 | 纯 Python 批量梯度下降，确定性，永远可用 |
 | `lightgbm` | `lightgbm` + `scikit-learn` | 梯度提升树；`deterministic=True`、`force_row_wise=True` |
 
-在 `config.yaml` 的 `training.trainer` 里选，默认 `logistic`。两者产出的模型**都可服务**：`predictor_from_artifact` 能从各自产物重建打分器（logistic 从权重，LightGBM 从 booster 模型字符串）。这一点很关键——模型若无法加载，发布与回滚就只是摆设。
+在 `config.yaml` 的 `training.trainer` 里选，默认 `logistic`。两者产出的模型都可服务：`predictor_from_artifact` 能从各自产物重建打分器（logistic 从权重，LightGBM 从 booster 模型字符串）。
 
 ### macOS 上的 libomp
 
@@ -160,21 +159,17 @@ codesign --force --sign - "$LGB"          # install_name_tool 会破坏签名
 
 重训周期由 `training.interval_seconds` 驱动，每个周期做四件事：**清理过期样本 → 判断当前模型健康 → 重训 → 发布**。
 
-**服务启动时会立刻跑一次重训**，不等第一个周期。模型不持久化（只存在于进程内存），重启后服务手上没有模型，不立刻重训的话会持续返回 `404 no_model`，所有连上来的插件都会处于检测关闭状态，最长可达一个完整的 `interval_seconds`。样本在 SQLite 里，恢复一次重训的成本而已。
+**模型不落盘**：模型与发布历史只在进程内存里，重启即清空。样本在 SQLite 里，开启自动重训时服务启动会立刻跑一次重训，不等第一个周期；不立刻重训的话会持续返回 `404 no_model`，所有连上来的插件都会处于检测关闭状态，最长可达一个完整的 `interval_seconds`。模型 ID 由数据集内容与训练后端决定，两者都没变时训出来的还是同一个 `model_id`。
 
 也可以在控制台点「立即重训」。
 
 **阈值随模型一起推导并下发**，投票阈值留在插件侧（`analysis-window-size` / `min-cheat-votes`）。这样换模型不需要改插件配置。
 
-**发布是自动的，回滚也是。** 健康判据是唯一的刹车：错误率过高或裁决分布异常时自动退回上一个模型。回滚不删除任何东西——被回滚的模型仍保留、仍可原样服务，这正是回滚安全的原因。
-
-**模型不落盘。** 发布历史只在进程内存里，重启即清空。重启后第一个重训周期（启动时立即执行）会从 SQLite 的样本重新训出模型，模型 ID 由数据集内容决定，所以数据没变时训出来的还是同一个 `model_id`。代价是重启后到重训完成之间检测是关闭的；收益是不用维护模型文件的版本、清理与损坏处理。
+**发布自动执行，出错时自动回滚**：错误率过高或裁决分布异常时退回上一个模型。回滚不删除任何东西，被回滚的模型仍保留在历史里。
 
 ---
 
 ## 部署
-
-`deploy.sh` 把「本地测试通过才上线」写成了代码，而不是靠记性：
 
 ```bash
 ./deploy.sh root@<host> /opt/watchneko-cloud-analysis            # 部署
@@ -184,14 +179,13 @@ SSH_PORT=46011 ./deploy.sh root@<host> /opt/watchneko-cloud-analysis
 SSH_EXTRA_OPTS="-o StrictHostKeyChecking=accept-new" ./deploy.sh ...
 ```
 
-四步，任何一步失败即中止：
+三步，任何一步失败即中止：
 
-1. **跑测试** —— 不过就不发一个字节
-2. 计算本地代码指纹
-3. 上传（`.venv`、`config.yaml`、数据库、`tests/` 都不进包）
-4. 重算服务器指纹逐文件比对 —— 不一致即报错
+1. 计算本地代码指纹
+2. 上传（`.venv`、`config.yaml`、数据库都不进包）
+3. 重算服务器指纹逐文件比对 —— 不一致即报错
 
-主机密钥的信任策略刻意不写死在脚本里，用 `SSH_EXTRA_OPTS` 由你的机器决定。认证走你的 ssh 配置，密码不进仓库。
+主机密钥的信任策略不写死在脚本里，用 `SSH_EXTRA_OPTS` 由你的机器决定。认证走你的 ssh 配置，密码不进仓库。
 
 ### MCSManager
 
@@ -217,7 +211,7 @@ location /admin/ {
 
 配好后把 `config.yaml` 的 `server.host` 改成 `127.0.0.1`，8000 端口就不再对外。
 
-顺带一提：控制台的「复制密钥」按钮在非安全上下文里拿不到 `navigator.clipboard`，代码有降级（`execCommand` → 自动选中文本），但套上 HTTPS 才是根治。
+控制台的「复制密钥」按钮在非安全上下文里拿不到 `navigator.clipboard`，会先尝试 `execCommand('copy')`，再退化为自动选中文本。
 
 ---
 
@@ -225,7 +219,7 @@ location /admin/ {
 
 ### 备份
 
-两样东西值得备份，都在 `config.yaml` 所在目录：
+需要备份两样东西，都在 `config.yaml` 所在目录：
 
 | 文件 | 内容 | 丢了会怎样 |
 | --- | --- | --- |
@@ -259,10 +253,9 @@ cp config.yaml watchneko.db /backup/
 | `watchneko_verdicts_total` | 按裁决类别计数 |
 | `watchneko_requests_total` | 请求数 |
 | `watchneko_errors_total` | 错误数 |
-| `watchneko_model_id` | 当前模型 |
+| `watchneko_model_info` | 当前模型与数据集 |
 | `watchneko_queue_backlog` | 尚未被训练到的样本 |
-
-`/metrics` 不认证是有意的：给运维 scraper 加 tenant key 只会让密钥多存在一个地方。
+| `watchneko_rollbacks_total` | 已执行的回滚次数 |
 
 ### 排错
 
@@ -277,13 +270,13 @@ cp config.yaml watchneko.db /backup/
 
 ---
 
-## 有意保留的限制
+## 已知限制
 
 - **一次训练只服务一个租户的数据集**：`ops.py` 按租户遍历，第一个可训练的租户胜出。跨租户汇总训练需要先有租户级样本权重，否则样本量大的租户会主导模型。
-- **回滚不会删除任何东西**：历史只前进指针。
-- **`/metrics` 不做认证**：见上。
+- **回滚不会删除任何东西**：每个模型版本都留在历史里。
+- **`/metrics` 不做认证**。
 - **没有登录限速**：暴力破解无防护，公网暴露前建议在代理层加限流。
-- **特征向量固定 22 维**：这是已知的检测能力上限，扩展维度需要同步改插件、契约和模型。
+- **特征向量固定 22 维**：扩展维度需要同步改插件、契约和模型。
 
 ---
 
@@ -293,7 +286,7 @@ cp config.yaml watchneko.db /backup/
 
 ```
 app/
-  main.py       三个契约端点 + /metrics；create_app 只接受注入，不自己造依赖
+  main.py       四个契约端点 + /metrics；create_app 只接受注入，不自己造依赖
   console.py    控制台页面路由（服务端会话守卫）
   templates/    每视图一个文档 + 共用外壳 base.html
   static/       md3.css、console.js、page-*.js
@@ -309,15 +302,9 @@ app/
   publish.py    发布历史与回滚；健康判据
   ops.py        一个周期：清理 → 判断 → 重训 → 发布
   scheduler.py  周期驱动 + 让服务跟随发布切换模型
-  metrics.py    五类指标的 Prometheus 文本输出
+  metrics.py    运行指标的 Prometheus 文本输出
   config.py     YAML 配置的读取与首次生成
   serve.py      组合根
 ```
 
-线上契约见 [`contract/README.md`](../contract/README.md)，两侧测试读同一批 fixture。
-
-### 跑测试
-
-```bash
-.venv/bin/python -m pytest
-```
+线上契约见 [`contract/README.md`](../contract/README.md)。

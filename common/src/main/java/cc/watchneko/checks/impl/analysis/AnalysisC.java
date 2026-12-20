@@ -6,16 +6,13 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
 
 /**
- * The "component" verdict of {@link AnalysisB}, as a check of its own so that it can be judged differently.
+ * The "component" verdict of {@link AnalysisB}, as a separate check.
  *
- * <p>Upstream punishes this path without adding global VL and with a 3.5 s attack block. Both of those are
- * policy, not arithmetic, and policy belongs to the punishments file: this class flags, the {@code NoPenalty}
- * group decides that a flag costs nothing but an alert, and the mitigation window lives in
- * {@link #mitigateDamageMs}. Keeping it separate from {@link AnalysisB} is what lets an operator tune one of
- * the three basic paths without touching the other two.
+ * <p>Upstream punishes this path without adding global VL and with a 3.5 s attack block, so it lives in the
+ * {@code NoPenalty} group; the block duration is {@link #mitigateDamageMs}. A separate check gives this
+ * path its own punishments entry.
  *
- * <p>It has no listener; {@link AnalysisB} calls it. That is the same shape as {@code Hitboxes}, which
- * {@code Reach} drives.
+ * <p>It has no listener; {@link AnalysisB} calls it, like {@code Reach} calls {@code Hitboxes}.
  */
 @CheckData(
         name = "AnalysisC",

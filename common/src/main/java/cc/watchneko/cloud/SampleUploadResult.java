@@ -3,8 +3,7 @@ package cc.watchneko.cloud;
 /**
  * The cloud's receipt for one uploaded batch.
  *
- * <p>{@code accepted + rejected} equals the number of samples sent. The plugin does not need to know why
- * a sample was rejected — only that the batch has been dealt with.
+ * <p>{@code accepted + rejected} equals the number of samples sent.
  *
  * @param contractVersion    the contract version the service answered with
  * @param recordingSessionId the session the batch belonged to

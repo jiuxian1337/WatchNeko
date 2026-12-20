@@ -55,9 +55,9 @@ webhook: "https://discord.com/api/webhooks/你复制的完整地址"
 
 ### 第四步：测试
 
-**必须真的触发一个检测**才能验证 Discord 是否工作。最直接的办法是开个小号用外挂飞一下，或者故意触发一个容易触发的检测。
+**必须触发一个检测**才能验证 Discord 是否工作。最直接的办法是开个小号用外挂飞一下，或者故意触发一个容易触发的检测。
 
-> ⚠️ **`/watchneko sendalert` 测不出 Discord 是否配好了**——它只发游戏内提醒，**完全不经过 Discord**。别看游戏里收到消息了就当配置成功了。
+> ⚠️ **`/watchneko sendalert` 测不出 Discord 是否配好了**：它只发游戏内提醒，不经过 Discord。
 
 ---
 
@@ -84,7 +84,7 @@ webhook: ""
 
 Discord 的 Webhook 地址。
 
-**格式要求很严**：必须完全符合 `https://discord.com/api/webhooks/数字/字符串` 这个格式。格式不对的话，控制台会打印一条错误：
+必须完全符合 `https://discord.com/api/webhooks/数字/字符串` 这个格式。格式不对的话，控制台会打印一条错误：
 
 ```text
 Discord webhook url does not follow expected format (https://discord.com/api/webhooks/<id>/<token>): 你填的地址
@@ -135,7 +135,7 @@ embed-color: "#00FFFF"
 
 写错了（比如漏了 `#`）控制台会提示 `Discord embed color is invalid`，然后用默认颜色。
 
-**想让不同严重程度显示不同颜色**？这个文件只能设一个颜色。想要多种颜色需要写多个 webhook 或改代码。
+**想让不同严重程度显示不同颜色**：这个文件只能设一个颜色，需要多种颜色就要写多个 webhook 或改代码。
 
 ### `include-timestamp`
 
@@ -161,7 +161,7 @@ violation-content:
     - "**服务器卡顿程度**: %tps%"
 ```
 
-消息正文的**每一行**。这是一个列表，**加一行就多显示一行，删一行就少一行**。
+消息正文由列表定义，**一项一行**。
 
 每行用 Discord 的 Markdown 写，`**文字**` 是粗体。
 
@@ -245,7 +245,7 @@ violation-content:
 | **Verbose 字段** | 检测有额外数据（比如距离、角度）时自动多一个字段。**内容是英文的**，由各检测自己决定 |
 | **发送时间** | `include-timestamp` 为 `true` 时显示 |
 | **底部小图标** | 固定用 `grim.ac/images/grim.png`，改不了 |
-| **一张透明占位图** | 插件会塞一张 1 像素的空白图来撑宽卡片，**不是你的配置写错了** |
+| **一张透明占位图** | 插件会塞一张 1 像素的空白图来撑宽卡片 |
 
 > 上面这些是固定的，配置文件改不了。
 
@@ -290,7 +290,7 @@ Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 
 ### 国家级网络问题
 
-**如果你的服务器在中国大陆**，可能连不上 `discord.com`。这不是插件的问题。
+**如果你的服务器在中国大陆**，可能连不上 `discord.com`。
 
 解决办法：
 
@@ -299,7 +299,7 @@ Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 
 ### 消息内容有奇怪的反斜杠
 
-检测名里如果有下划线（比如 `Bad_Packets`），插件会自动转义成 `Bad\_Packets`——这是 Discord Markdown 的要求，**正常现象**。
+检测名里如果有下划线（比如 `Bad_Packets`），插件会自动转义成 `Bad\_Packets`，这是 Discord Markdown 的要求。
 
 ---
 

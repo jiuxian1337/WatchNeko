@@ -1,16 +1,8 @@
-"""Tenants, persisted, with API keys that are never stored in the clear.
+"""Persist tenant settings and API-key digests.
 
-This replaces the previous arrangement where tenants existed only as a JSON blob in an environment
-variable. Three things become possible that were not before, and they are the reason for the table:
-
-* **Rotation.** A key can be replaced without editing a deployment file and restarting the process.
-* **Revocation.** One tenant can be cut off without deleting its data or touching anyone else's.
-* **Audit.** When a key was created, when it was last used, when it was revoked.
-
-Keys are high-entropy random tokens, so a plain SHA-256 digest is the right storage: there is nothing to
-brute-force, and unlike a password hash it can be recomputed cheaply on every request. The plaintext is
-returned exactly once, at creation or rotation, and never again — which is why the UI has to show it in a
-dialog rather than a table cell.
+Keys can be rotated or revoked without changing deployment configuration. Creation, last use, and revocation
+times are recorded. A plaintext key is returned only when it is created or rotated; later requests use its
+SHA-256 digest.
 """
 
 from __future__ import annotations
@@ -152,7 +144,7 @@ class TenantStore:
             return self.get(tenant_id)
 
     def revoke(self, tenant_id: str) -> TenantRecord:
-        """Cut a tenant off. Its samples stay put: revocation is about access, not about erasure."""
+        """Revoke a tenant's access; its samples are kept."""
         with self._lock:
             with self._connection:
                 self._connection.execute(

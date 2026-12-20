@@ -1,18 +1,13 @@
-# Pinned so both sides of the contract test against the same shapes.
 # Install with: python -m pip install -r requirements.txt
 fastapi==0.162.0
 pydantic==2.14.1
-pytest==9.1.1
 # The service is configured by a YAML file the operator edits, generated on first run.
 pyyaml==6.0.3
 # Server-rendered console pages: one shell template, one document per view.
 jinja2==3.1.6
-# The ASGI server run.py starts; without it the service cannot be launched at all.
+# The ASGI server run.py starts.
 uvicorn==0.42.0
-# Starlette 1.10's TestClient wants httpx2; plain httpx only triggers a deprecation warning.
-httpx2==2.16.0
 
-# Training backend: the gradient-boosted trees the spec asks for. The Linux wheel bundles OpenMP;
-# on macOS the wheel needs libomp at runtime (see README).
+# Training backend. The Linux wheel bundles OpenMP; on macOS it needs libomp at runtime (see README).
 lightgbm==4.7.0
 scikit-learn==1.9.1

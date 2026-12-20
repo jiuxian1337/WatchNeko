@@ -33,10 +33,10 @@ tasks.named<ShadowJar>("shadowJar") {
         relocate("github.scarsz.configuralize", "ac.grim.grimac.shaded.configuralize")
         relocate("com.github.puregero", "ac.grim.grimac.shaded.com.github.puregero")
         // The package is com.google.gson; com.google.code.gson is only the Maven group id, so a rule
-        // written against the group id matches nothing and leaves the classes unrelocated. That is not a
-        // cosmetic problem: the server ships its own, much older, Gson under the same package name, and
-        // whichever copy the class loader reaches first wins. Building against 2.11 and running against an
-        // old server copy is how JsonArray.add(Number) became a NoSuchMethodError at runtime.
+        // written against the group id matches nothing and leaves the classes unrelocated. The server
+        // ships its own, much older Gson under the same package name, and whichever copy the class loader
+        // reaches first wins: building against 2.11 and running against an old server copy made
+        // JsonArray.add(Number) a NoSuchMethodError at runtime.
         relocate("com.google.gson", "ac.grim.grimac.shaded.gson")
         relocate("alexh", "ac.grim.grimac.shaded.maps")
         relocate("it.unimi.dsi.fastutil", "ac.grim.grimac.shaded.fastutil")
@@ -56,12 +56,10 @@ tasks.named<ShadowJar>("shadowJar") {
 /**
  * Fails the build when a relocation rule left classes behind under their original package.
  *
- * <p>A relocate rule whose `from` is not a real package name matches nothing and silently does nothing —
- * which is how `com.google.code.gson` (a Maven group id) sat in this file while the actual classes,
- * `com.google.gson`, stayed unrelocated in the jar. The build stayed green; the failure only appeared at
- * runtime, as a `NoSuchMethodError` from the server's older copy of the same library winning the class
- * lookup. A rule that silently does nothing is worse than no rule, so this check turns it into a build
- * failure at the point where it is cheap to see.
+ * <p>A rule whose `from` is not a real package name matches nothing and silently does nothing. That is how
+ * `com.google.code.gson` (a Maven group id) sat in this file while the actual classes, `com.google.gson`,
+ * stayed unrelocated; the failure only appeared at runtime as a `NoSuchMethodError` from the server's older
+ * copy of the same library. This task turns that into a build failure.
  */
 val verifyRelocations by tasks.registering {
     val jar = tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile }

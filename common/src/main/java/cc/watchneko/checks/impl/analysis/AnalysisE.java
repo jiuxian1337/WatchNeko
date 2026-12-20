@@ -16,8 +16,8 @@ import cc.watchneko.utils.math.Statistics;
  * rotation deltas share a common divisor, which is what a client that feeds the same mouse increment
  * through every frame looks like.
  *
- * <p>Punishes without adding global VL upstream, so it lives in the {@code NoPenalty} group; what it does
- * instead is suppress outgoing damage for four seconds, the same window upstream blocks attacks for.
+ * <p>Upstream adds no global VL for this path, so it lives in the {@code NoPenalty} group and suppresses
+ * outgoing damage for four seconds.
  */
 @CheckData(
         name = "AnalysisE",

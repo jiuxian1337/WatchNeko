@@ -42,24 +42,20 @@ import java.util.concurrent.atomic.AtomicReference;
  *   /watchneko record stop  &lt;player&gt; &lt;upload|discard&gt;
  * </pre>
  *
- * <p>The label is chosen before recording rather than after, because the admin knows what they are about to
- * record. The session is then either uploaded as one labelled batch or thrown away, so a bad recording
- * costs nothing and never reaches the dataset.
+ * <p>The administrator chooses the label before recording. On stop, the session is uploaded as one labelled
+ * batch or discarded.
  *
- * <p>Recording needs an authenticated, reachable cloud — somewhere to upload the samples to. It does
- * <em>not</em> need a published model: the first model is trained from
- * exactly the samples a model-less server records. Requiring one here would make the first model
- * impossible to produce.
+ * <p>Recording requires an authenticated, reachable cloud for sample uploads, but no published model.
  */
 public class GrimRecord implements BuildableCommand {
 
     private static final String PERMISSION = "watchneko.record";
 
-    /** The only two labels a session can carry. */
+    /** The labels a session can carry. */
     private static final SuggestionProvider<Sender> LABEL_SUGGESTIONS =
             CommandUtils.fromStrings("cheat", "legit");
 
-    /** The only two ways to resolve a stopped session. */
+    /** How a stopped session can be resolved. */
     private static final SuggestionProvider<Sender> ACTION_SUGGESTIONS =
             CommandUtils.fromStrings("upload", "save", "discard");
 

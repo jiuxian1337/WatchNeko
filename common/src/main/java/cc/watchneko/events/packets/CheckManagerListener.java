@@ -646,22 +646,18 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         if (action == DiggingAction.FINISHED_DIGGING && BREAKABLE.apply(blockBreak.block.getType())) {
-            // TODO: 这个逻辑更适合调整为检查，看见这个TODO的有缘人可以给他改成检查 而不是直接在input处理
+            // TODO: Move this handling into a dedicated check.
             final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
-            // 这个时候肯定有人会问 你为啥要特判WEB 直接全部判了不行吗
-            // 不行! 因为他妈的mojang写的这个协议太弱智了
-            // 比如方块被保护的场景下+高延迟 很容易出现什么start和dig的位置不一致的问题 (写过这个检查导致误判疯了 呜呜)
-            // 而且我的世界原版从1.8开始到现在一直都有一个abort dig的bug 所以说这里做最小处理了 XD
+            // Restrict the exception to cobwebs: protected blocks and high latency can produce different start
+            // and finish positions, and vanilla clients may send ABORT_DIGGING unexpectedly.
             if (player.isBreakExploitFix() &&
                     type.getType() == StateTypes.COBWEB
                     && player.packetStateData.lastDigWebLoc != null
                     && !player.packetStateData.lastDigWebLoc.equals(packet.getBlockPosition())
                     && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
                 event.setCancelled(true);
-                // 1.20.6+ 部分聪明的外挂可以通过直接发送finish break不发送start break
-                // 做到让虚拟世界一直刷新方块 然后反复在AIR和WEB之间横跳
-                // 且不会被fastbreak检查所检查到 因为fastbreak是计算 start -> finish的时间 你没了start检查你妈
-                // 这里让他不更新就绕过滚木了
+                // Some 1.20.6+ clients send FINISHED_DIGGING without START_DIGGING. FastBreak then has no
+                // start-to-finish interval to check, so return before applying the reported block change.
                 return;
             }
             player.compensatedWorld.startPredicting();
@@ -789,9 +785,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 return;
             }
 
-            // 我其实一直不理解 这个reach 绕过为什么会工作我后面去翻了服务端才发现好像这个东西类似于跟meta data一样
-            // 他服务端就不更新实体位置了 但是实际你客户端还是可以正常发C03 这个其实挺唐的
-            // 这里直接让他进同步逻辑就行了
+            // The server may stop updating the entity position while the client continues sending movement.
+            // Resolve the confirmation through the teleport queue before processing that movement.
             Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
             teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
             player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();

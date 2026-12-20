@@ -240,7 +240,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)) return;
 
             switch (dig.getAction()) {
-                // 这玩意为什么不直接听客户端的?
+                // Apply the server-accepted offhand swap to the compensated inventory.
                 case SWAP_ITEM_WITH_OFFHAND -> {
                     if (!event.isCancelled() && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
                         CorrectingPlayerInventoryStorage storage = inventory.getInventoryStorage();

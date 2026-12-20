@@ -6,11 +6,10 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
 
 /**
- * The IQR verdict of {@link AnalysisJ}, as a check of its own.
+ * The IQR verdict of {@link AnalysisJ}, as a separate check with its own punishments entry.
  *
- * <p>Upstream adds VL for this path but blocks attacks for 0 ms, so the mitigation window here defaults
- * to nothing; the reason it exists as a separate check is the punishments entry, which is what lets an
- * operator silence this one path without touching the other two that share the same sample window.
+ * <p>Upstream adds VL for this path but blocks attacks for 0 ms, so the mitigation window defaults to
+ * nothing.
  */
 @CheckData(
         name = "AnalysisK",

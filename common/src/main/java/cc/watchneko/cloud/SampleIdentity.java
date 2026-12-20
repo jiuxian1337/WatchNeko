@@ -29,14 +29,13 @@ public final class SampleIdentity {
     /**
      * The wire id for the {@code counter}-th sample of one recording session.
      *
-     * <p>Recording samples are stored under their id, and the cloud rejects an id it already has — so this
-     * id has to be unique across every session the tenant ever uploads, not merely within one player's
-     * connection. A plain per-player counter is not enough: it lives on the player's check instance, which
-     * is rebuilt on every login, so a player who reconnects restarts at 1 and re-sends ids that are already
-     * stored. The whole second recording is then rejected as duplicates.
+     * <p>Recording samples are stored under their id, and the cloud rejects an id it already has, so this
+     * id has to be unique across every session the tenant ever uploads. A plain per-player counter is not
+     * enough: it lives on the player's check instance, which is rebuilt on every login, so a player who
+     * reconnects restarts at 1 and re-sends ids that are already stored.
      *
-     * <p>Scoping to the session id fixes that, because the session id is a random UUID minted by
-     * {@code record start} and is therefore unique across reconnects, restarts and servers.
+     * <p>Scoping to the session id fixes that: the session id is a random UUID minted by {@code record
+     * start}, so it is unique across reconnects, restarts and servers.
      *
      * @param playerName the player's name
      * @param sessionId  the recording session the sample belongs to

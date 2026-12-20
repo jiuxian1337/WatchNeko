@@ -17,7 +17,7 @@ import java.util.List;
  *
  * <p>The position is a count of rotation updates, not wall-clock time, so a check can locate an attack
  * in the rotation-update sequence and centre a sample window on it. Nothing here touches PacketEvents,
- * which is what makes it drivable from tests.
+ * so it can be driven without a server.
  */
 public final class RotationSequence {
     private final List<AttackSignalListener> listeners = new ArrayList<>(2);

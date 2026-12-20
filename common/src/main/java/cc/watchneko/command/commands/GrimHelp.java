@@ -18,6 +18,11 @@ public class GrimHelp implements BuildableCommand {
                         .permission("watchneko.help")
                         .handler(this::handleHelp)
         );
+        commandManager.command(
+                commandManager.commandBuilder("watchneko")
+                        .permission("watchneko.help")
+                        .handler(this::handleHelp)
+        );
     }
 
     private void handleHelp(@NonNull CommandContext<Sender> context) {

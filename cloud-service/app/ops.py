@@ -1,17 +1,14 @@
 """The scheduled cycle: purge, judge, retrain, publish.
 
-One pass, in that order, and the order is the design:
+One pass, in that order:
 
-1. **Purge** expired samples first, so training never sees data the retention policy has already promised to
-   forget.
-2. **Judge** the model that is currently answering. If it is misbehaving, take it back and *stop* — a cycle
-   that rolled back and then immediately published something new would have undone its own rollback.
-3. **Retrain** only when the dataset has actually changed. The dataset id is content-derived, so this is a
-   string comparison, not a heuristic: unchanged data means retraining would produce a byte-identical model
-   with the same id, and publishing it again would only churn the history.
+1. **Purge** expired samples first, so training never sees data past retention.
+2. **Judge** the model that is currently answering. If it is misbehaving, take it back and stop; publishing
+   something new in the same pass would undo the rollback.
+3. **Retrain** only when the dataset id changed. Unchanged data would produce the same model, and
+   publishing it again would only add a duplicate history entry.
 
-The cycle is driven by an explicit call rather than an internal timer, so a test can run a hundred cycles
-without waiting a hundred minutes.
+The cycle is driven by an explicit call rather than an internal timer.
 """
 
 from __future__ import annotations
@@ -27,7 +24,7 @@ from app.train import Trainer, TrainedModel, train_model
 
 @dataclass
 class CycleOutcome:
-    """What one pass did, in enough detail to log and to assert on."""
+    """What one pass did."""
 
     purged: int = 0
     published: TrainedModel | None = None
@@ -48,15 +45,11 @@ class OpsCycle:
     trainer: Trainer
     metrics: Metrics
     policy: HealthPolicy = field(default_factory=HealthPolicy)
-    #: Called with the new model whenever the published pointer moves, so serving follows publication.
+    #: Called with the new model whenever the published model or rollback changes.
     on_model_changed: object = None
 
     def rollback_now(self) -> TrainedModel | None:
-        """Roll back on demand, from the console rather than from a health check.
-
-        Shares the same path as the automatic rollback so the two can never disagree about what a rollback
-        means — the operator's button and the health check do exactly the same thing.
-        """
+        """Roll back on demand from the console, using the same path as the automatic health rollback."""
         outcome = self._roll_back(CycleOutcome(), "manual rollback from the console")
         if outcome.rolled_back is None:
             return None
@@ -79,8 +72,7 @@ class OpsCycle:
         restored = self.publisher.rollback()
 
         if restored is None:
-            # Nothing to go back to. Leaving the bad model in place is still better than having none: an
-            # imperfect model that answers beats a service that stops answering.
+            # Keep the current model when no earlier version is retained; serving a bad model beats none.
             outcome.skipped = f"wanted to roll back ({reason}) but no earlier model is retained"
             return outcome
 
@@ -106,7 +98,7 @@ class OpsCycle:
                 self.metrics.queue_backlog = 0
                 continue
 
-            # Everything in this dataset is about to be trained on, so it is no longer backlog.
+            # The dataset is about to be trained, so it no longer counts as backlog.
             self.metrics.queue_backlog = len(dataset.samples)
 
             model = train_model(dataset, self.trainer)

@@ -1,12 +1,7 @@
-"""The console's pages: one real document per view, rendered server-side.
+"""The console's pages: one HTML document per view, rendered server-side.
 
-Each view is its own URL and its own HTML file, so the browser fetches only what it shows and a reload
-lands back where it was. The shared chrome lives in a single `base.html` — duplicating the navigation rail
-across five documents would be five places to forget a change.
-
-The session guard runs here rather than in the browser: an unauthenticated request for `/admin/tenants`
-never receives the page at all, it receives a redirect. A client-side guard would still ship the markup to
-someone who should not have it.
+Each view has its own URL and template; shared chrome lives in ``base.html``. The session guard runs here,
+so an unauthenticated request receives a redirect instead of the page.
 """
 
 from __future__ import annotations

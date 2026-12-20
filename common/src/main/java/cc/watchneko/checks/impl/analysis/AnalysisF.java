@@ -20,10 +20,8 @@ import java.util.List;
  *
  * <p>The delta is taken the way the rest of the heuristic family takes it, {@code ||to| - |from||}, not as
  * {@code |to - from|}. The two differ by a factor of two whenever the yaw crosses zero, and the buffer
- * thresholds below were tuned against the former.
- *
- * <p>Punishes without adding global VL upstream, so it lives in the {@code NoPenalty} group and suppresses
- * outgoing damage for four seconds instead.
+ * thresholds below were tuned against the former. Upstream adds no global VL for this path, so it lives
+ * in the {@code NoPenalty} group and suppresses outgoing damage for four seconds.
  */
 @CheckData(
         name = "AnalysisF",

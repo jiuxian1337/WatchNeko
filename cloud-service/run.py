@@ -1,8 +1,4 @@
-"""Entry point: load (or generate) the config, start the retrain loop, serve.
-
-The config is a file this program writes on first run and then never touches again, so a fresh checkout
-starts working immediately and every later change is the operator's edit rather than ours.
-"""
+"""Entry point: load (or generate) the config, start the retrain loop, serve."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
-"""What the service knows about the model currently in effect, and how a score becomes a verdict.
+"""Represent the active model and map its scores to verdicts.
 
-The model here is a placeholder. It exists so the contract can be exercised end to end while the real
-gradient-boosted tree, its training and its publication remain tickets #13-#16.
+The scorer is kept alongside the model metadata so publication and rollback switch both together.
 """
 
 from __future__ import annotations
@@ -29,11 +28,7 @@ class Scorer(Protocol):
 
 
 class StubScorer:
-    """Contract-phase stand-in for the gradient-boosted tree.
-
-    It answers a constant so that the corpus can pin the *shape* of a verdict without pinning a model's
-    behaviour. It says nothing about detection quality, which is out of scope for the contract.
-    """
+    """Always answers 0.0; used where a fixed verdict shape is needed without a real model."""
 
     def score(self, features: Sequence[float]) -> float:
         return 0.0
@@ -47,10 +42,9 @@ DEFAULT_MODEL = Model(
 
 
 class ModelRegistry:
-    """The model currently in effect, or nothing at all on a fresh deployment.
+    """The model currently in effect, or nothing on a fresh deployment.
 
-    The scorer travels with the model: publication and rollback both move the pointer *and* the thing that
-    answers, so serving can never drift from what the metrics claim is live.
+    Publication and rollback replace the scorer together with the model metadata.
     """
 
     def __init__(self, model: Model | None = None, scorer: Scorer | None = None) -> None:

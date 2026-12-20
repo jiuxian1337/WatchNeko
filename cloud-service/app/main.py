@@ -1,10 +1,6 @@
 """The endpoints of the plugin's contract, as a FastAPI application.
 
-Inference and the contract shapes arrived in #11; storage, authentication and retention are #13's. Nothing
-here changes what the shared corpus in ``contract/fixtures`` pins.
-
-The registry, scorer, tenant list and store are all constructor arguments rather than globals, so every
-policy this service enforces can be exercised from a test without patching module state.
+The registry, scorer, tenant list and store are constructor arguments rather than globals.
 """
 
 from __future__ import annotations
@@ -65,14 +61,13 @@ def create_app(
 ) -> FastAPI:
     """Build the application.
 
-    ``tenants`` being ``None`` means authentication is not configured, and every caller is treated as one
-    local tenant. That is the development posture only: a deployment that accepts uploads from other people
-    must configure tenants, because otherwise anyone who can reach the port can write into the dataset.
+    ``tenants`` being ``None`` means authentication is not configured and every caller is treated as one
+    local tenant. This is for development only: a deployment reachable by others must configure tenants,
+    or anyone who can reach the port can write into the dataset.
     """
     active_registry = registry if registry is not None else ModelRegistry.with_default_model()
     if scorer is not None and active_registry.current() is not None:
-        # An explicitly supplied scorer becomes the registry's scorer, so there is exactly one place that
-        # decides what answers.
+        # An explicitly supplied scorer replaces the registry's scorer.
         active_registry.set(active_registry.current(), scorer)
     tenant_registry = TenantRegistry(tenants) if tenants is not None else None
     sample_store = store if store is not None else SampleStore()
@@ -88,8 +83,8 @@ def create_app(
     ) -> str:
         """Resolve the calling tenant.
 
-        A persisted tenant store wins over the in-memory list, because the store is what the console edits:
-        rotating a key there must take effect on the next request, not at the next restart.
+        A persisted tenant store wins over the in-memory list: the console edits that store, and key
+        rotation must take effect on the next request rather than at the next restart.
         """
         if tenant_store is not None:
             scheme, _, token = (authorization or "").partition(" ")
@@ -106,10 +101,9 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        """Record the failure, then answer in the contract's error shape.
+        """Record the failure and answer in the contract's error shape.
 
-        Without this the error rate can only ever count retrain failures, which would leave the rollback
-        decision blind to the failure mode it most needs to see: requests that stop being answerable.
+        Counting 500s here keeps the error rate used by rollback decisions accurate.
         """
         active_metrics.record_error()
         return JSONResponse(
@@ -121,8 +115,7 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # The contract says every non-2xx body carries the error envelope. FastAPI's default 422 body does
-        # not, so it is translated here rather than documented as an exception to the rule.
+        # The contract says every non-2xx body carries the error envelope; FastAPI's default 422 body does not.
         return JSONResponse(
             status_code=422,
             content=ErrorResponse(
@@ -161,11 +154,10 @@ def create_app(
 
         model = active_registry.current()
         if model is None:
-            # The plugin never gets here: a cold start disables the check before it sends anything.
+            # A client that has not refreshed its model metadata can still request inference.
             return _no_model()
 
-        # The scorer comes from the registry, not from a fixed field: publication and rollback both move it,
-        # so what answers is always the model the metrics name.
+        # Use the registry's scorer so publication and rollback change what answers.
         scorer = active_registry.scorer()
 
         verdicts = []
@@ -190,11 +182,7 @@ def create_app(
 
     @app.get("/metrics", response_class=PlainTextResponse, include_in_schema=False)
     def prometheus_metrics() -> PlainTextResponse:
-        """Prometheus scrape target.
-
-        Unauthenticated on purpose: it is scraped by the operator's own monitoring, carries no player data,
-        and putting the tenant key in front of it would only mean duplicating the key into a second place.
-        """
+        """Prometheus scrape target. Unauthenticated; carries no player data."""
         return PlainTextResponse(active_metrics.render())
 
     @app.post(
@@ -227,11 +215,7 @@ def create_app(
         player_name: str,
         tenant_id: str = Depends(authenticate),
     ) -> dict:
-        """Delete every sample belonging to one player, within the caller's own tenant.
-
-        Scoped to the authenticated tenant on purpose: a server owner fulfilling a player's deletion
-        request should not be able to reach into anyone else's data.
-        """
+        """Delete every sample belonging to one player, within the caller's own tenant."""
         removed = sample_store.delete_player(tenant_id=tenant_id, player_name=player_name)
         return {
             "contract_version": CONTRACT_VERSION,

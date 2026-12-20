@@ -24,7 +24,7 @@ develocity {
         termsOfUseUrl = "https://gradle.com/terms-of-service"
         termsOfUseAgree = "yes"
 
-        // Best practice for CI: ensure the scan finishes uploading before the step completes
+        // Wait for the build scan upload to finish before the step completes.
         uploadInBackground = false
 
         // Automatically add useful tags and links to the scan

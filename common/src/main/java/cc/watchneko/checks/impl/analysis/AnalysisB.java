@@ -22,12 +22,10 @@ import java.util.Set;
  * The "basic" heuristic from MX's {@code AimBasicCheck}: three windowed statistics over the last ten
  * rotations, all fed from the same samples.
  *
- * <p>The three verdicts do not carry the same weight upstream, and they are not collapsed here. The
- * randomizer flaw is a direct flag, because it is a value no real client produces. The component and
+ * <p>The randomizer flaw flags directly, since no real client produces that value. The component and
  * interpolation scores are buffers that fill over many windows; upstream punishes them without adding
- * global VL, and {@link AnalysisC} / {@link AnalysisD} exist so that distinction survives the split into
- * separate checks: each has its own punishments entry, its own suppress window, and its own mitigation
- * duration.
+ * global VL, so they are separate checks ({@link AnalysisC}, {@link AnalysisD}) with their own
+ * punishments entry, suppress window and mitigation duration.
  */
 @CheckData(
         name = "AnalysisB",

@@ -20,8 +20,7 @@ function verdictBar(verdicts) {
             text,
         );
 
-    // A segment too small to label still needs its number reachable; the tooltip is that channel, and it
-    // also gives the bar a hover target per mark rather than one target for the whole strip.
+    // The tooltip carries the count for segments too small to show a label.
     const segment = (kind, count) =>
         h('div', {
             class: `bar__seg bar__seg--${kind}`,

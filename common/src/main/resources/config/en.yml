@@ -39,7 +39,7 @@ client-brand:
     disconnect-blacklisted-forge-versions: true
 
 spectators:
-    # Hide all spectators with the watchneko.spectator permission regardless if they are actually actively spectating
+    # Hide players with the watchneko.spectator permission regardless of whether they are spectating
     hide-regardless: false
     # Will make spectators hidden only in these worlds, keep blank to allow all worlds
     allowed-worlds:
@@ -157,7 +157,7 @@ ScaffoldG:
     cancel-for-ms: 500
 
 # Prediction-based no slow check
-# Tolerant of the server's own netcode quirks, so it stays quiet while you spam right click and offhand.
+# Tolerant of the server's own netcode quirks, so spamming right click and offhand is less likely to false flag.
 NoSlowA:
     # How much of an offset is "cheating"
     # By default this is lower than other offs
@@ -229,13 +229,8 @@ Reach:
     # Should we cancel hits that we know are impossible?
     # 3.00-3.03 hits may go through but still be flagged, due to packet order limitations
     block-impossible-hits: true
-    # This will send an additional packet at the end of every tick to increase the likelihood of catching cheats
-    # This injects into server's connection list to send a final packet just before the server flushes
-    # Enabling this will increase bandwidth usage for all players
-    # This will not decrease overall server performance
-    # Enabling this will catch more cheaters.
-    # Leaving this disabled will still catch cheaters and will not cause false positives
-    # Unless you are a 1.8 PvP focused server, this additional packet is not recommended
+    # Sends an additional packet just before the server flushes each tick.
+    # This increases bandwidth for all players and is mainly useful on 1.8 PvP servers.
     enable-post-packet: false
 
 # Optional PvP policy. Results appear in the server log.
@@ -489,11 +484,10 @@ AimZ:
 
 AnalysisA:
     # Cloud-assisted rotation detection. The plugin only samples and extracts features; the verdict comes
-    # from the cloud. Cloud verdicts only ever add VL - whether that becomes a punishment is still decided
-    # here, by analysis-window-size and min-cheat-votes, plus the Analysis punishments group.
+    # from the cloud. Cloud verdicts only count as votes: analysis-window-size and min-cheat-votes decide
+    # whether to alert, and the rules in punishments.yml decide the punishment.
     # A timeout, an error or an unreachable cloud never produces a VL.
-    # Before the first model is published, inference stays off but /watchneko record still works: the
-    # samples it uploads are what trains that first model.
+    # Before the first model is published, inference stays off but /watchneko record still works.
     cloud:
         # Master switch. Off by default: nothing is sent anywhere until you enable it and configure it.
         enabled: false

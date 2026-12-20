@@ -10,10 +10,9 @@ import com.google.gson.JsonParser;
 /**
  * The JSON codec for the contract.
  *
- * <p>Field names on the wire are {@code snake_case}, which is the single wire form both sides speak; the
- * naming policy maps the Java records' camelCase onto it. Enum constants carry their wire spelling
- * explicitly, because a naming policy does not rename enum constants and {@code CHEAT_LIKE} is not the
- * contract.
+ * <p>Field names on the wire are {@code snake_case}; the naming policy maps the Java records' camelCase
+ * onto it. Enum constants carry their wire spelling explicitly, because a naming policy does not rename
+ * enum constants.
  */
 final class CloudJson {
 
@@ -41,8 +40,8 @@ final class CloudJson {
     }
 
     /**
-     * Serialises a value to a JSON tree, so a constant's wire spelling is written in exactly one place —
-     * the annotation on the enum constant — instead of being restated at every call site.
+     * Serialises a value to a JSON tree, so a constant's wire spelling comes from its annotation rather
+     * than being restated at the call site.
      */
     static JsonElement toTree(Object value) {
         return GSON.toJsonTree(value);

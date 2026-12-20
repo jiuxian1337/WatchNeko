@@ -12,9 +12,8 @@ import java.util.Optional;
  * The plugin's side of the wire contract: builds the request, hands it to a {@link CloudTransport}, and
  * reads the answer back into plain records.
  *
- * <p>This class knows the contract's shapes and nothing else. It holds no policy: no retries, no
- * fail-open, no batching, no thresholds, no model state. Those are the caller's (tickets #11–#16), which
- * is what keeps this class stable while the behaviour around it grows.
+ * <p>It holds no policy (no retries, fail-open, batching, thresholds or model state); those belong to the
+ * caller.
  */
 public final class CloudClient {
 
@@ -29,9 +28,7 @@ public final class CloudClient {
     /**
      * Fetches the metadata of the model currently in effect.
      *
-     * <p>An empty answer means the cloud has no published model yet: the cold start, not a failure. The
-     * plugin treats it as "there is nothing to enable" rather than as an error to report, which is why it
-     * is modelled as absence rather than as an exception.
+     * <p>An empty answer means the cloud has no published model yet (cold start).
      */
     public Optional<ModelMetadata> fetchModelMetadata() {
         CloudResponse response = transport.exchange(
@@ -68,12 +65,7 @@ public final class CloudClient {
         return result;
     }
 
-    /**
-     * Uploads one recording session's batch of labelled samples.
-     *
-     * <p>The label covers the whole batch: a session is recorded as either cheat or legit from the start,
-     * so there is nothing to sort afterwards.
-     */
+    /** Uploads one recording session's batch of labelled samples. The label applies to the whole batch. */
     public SampleUploadResult uploadSamples(
             String recordingSessionId, Label label, List<FeatureSample> samples) {
         return uploadSamples(recordingSessionId, label, samples, settings.version());

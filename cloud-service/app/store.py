@@ -1,12 +1,10 @@
 """Storage for labelled samples, and the retention rules that govern them.
 
 Two tables: a recording session is the batch an admin uploaded in one go, and a sample belongs to exactly
-one session. Keeping the session as a row is what makes an upload traceable — "which recording did this
-sample come from" is a question that gets asked the moment a model starts behaving oddly.
+one session, so every sample can be traced back to the recording that produced it.
 
-Samples are stored per tenant. The player is identified by name in plain text, which is what lets an
-operator find an upload by name and undo it. Names are not unique across servers, so the same person on
-two tenants is one name here — that is intended.
+Samples are stored per tenant. Player names are stored in plain text so an operator can find and undo an
+upload by name; names are not unique across servers or tenants.
 """
 
 from __future__ import annotations
@@ -35,7 +33,7 @@ def _split_names(value: str | None) -> list[str]:
     try:
         decoded = json.loads(value)
     except ValueError:
-        # A row written by something other than _join_names is not worth crashing a console page over.
+        # Ignore malformed values rather than failing a read.
         return []
     return [str(name) for name in decoded] if isinstance(decoded, list) else []
 
@@ -65,12 +63,10 @@ CREATE TABLE IF NOT EXISTS samples (
 );
 """
 
-#: Indexes are created *after* the migrations, never before.
+#: Create indexes after migrations.
 #:
-#: ``IF NOT EXISTS`` tests the index name, not its columns, so creating ``samples_by_player`` over
-#: ``player_name`` on a table that still has ``player_hash`` fails to resolve the column and aborts
-#: startup — on exactly the databases the migration exists for. Splitting the two is what keeps that
-#: ordering true by construction rather than by a comment someone can edit away.
+#: ``IF NOT EXISTS`` checks the index name, not its columns. Creating ``samples_by_player`` before the
+#: ``player_hash`` to ``player_name`` migration would fail on an older database.
 _INDEXES = """
 CREATE INDEX IF NOT EXISTS samples_by_player ON samples (tenant_id, player_name);
 CREATE INDEX IF NOT EXISTS samples_by_time ON samples (recorded_at);
@@ -85,8 +81,7 @@ class SampleStore:
             raise ValueError("retention_days must be positive")
         self._lock = RLock()
         self._connection = sqlite3.connect(path, check_same_thread=False)
-        # Order is load-bearing: tables, then migrations, then indexes. An index over a column a
-        # migration is about to create would abort the whole startup on an old database.
+        # Keep schema setup in this order: tables, migrations, then indexes.
         self._connection.executescript(_TABLES)
         self._migrate()
         self._connection.executescript(_INDEXES)
@@ -155,8 +150,8 @@ class SampleStore:
     ) -> tuple[int, int]:
         """Store one uploaded batch. Returns ``(accepted, rejected)``.
 
-        A sample whose id this tenant already has is rejected rather than overwritten: a replayed upload is
-        a bug in the caller, and silently accepting it would inflate the dataset with duplicates.
+        A sample id this tenant already has is rejected rather than overwritten, so a replayed upload does
+        not inflate the dataset with duplicates.
         """
         stamp = (now or datetime.now(timezone.utc)).isoformat()
         accepted = 0
@@ -319,13 +314,11 @@ class SampleStore:
         """Delete one upload's samples, leaving the session row as a tombstone.
 
         The row stays — with ``undone_at`` set — so the history still shows that the upload happened and
-        that it was undone. The samples go, which is what takes them out of the next dataset. Models
-        already trained on them are deliberately not touched: rolling a model back is a separate,
-        explicit decision.
+        that it was undone. The samples go, which removes them from the next dataset. Models already
+        trained on them are not touched: rolling a model back is a separate decision.
 
-        The marker is written even when there was nothing left to delete: retention can empty a batch
-        before anyone gets round to undoing it, and an undo that reported zero and marked nothing would
-        leave a live-looking button that never does anything.
+        The marker is written even when there was nothing left to delete (retention can empty a batch
+        first), so the console can still record the undo decision.
         """
         stamp = (now or datetime.now(timezone.utc)).isoformat()
         with self._lock, self._connection:

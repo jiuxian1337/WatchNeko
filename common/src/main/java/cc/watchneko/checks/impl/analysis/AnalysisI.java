@@ -21,8 +21,8 @@ import java.util.stream.Collectors;
  * what an interpolated aim path looks like, because the interpolation divides the same total by the same
  * step count every time.
  *
- * <p>Adds global VL upstream, so it stays in the {@code Analysis} group. Upstream does not block attacks
- * for this one, and neither does this build.
+ * <p>Upstream adds global VL, so it stays in the {@code Analysis} group, and does not block attacks for
+ * this path; neither does this build.
  */
 @CheckData(
         name = "AnalysisI",

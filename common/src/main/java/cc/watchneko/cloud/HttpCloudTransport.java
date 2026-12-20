@@ -9,11 +9,9 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * The real network transport: the one place an HTTP library is named.
+ * The HTTP transport: turns {@link CloudRequest} into an {@link CloudResponse}.
  *
- * <p>Everything above this line speaks {@link CloudRequest} and {@link CloudResponse}; this class is what
- * turns them into an actual exchange. It is deliberately dumb — no retries, no fail-open, no policy — so
- * that the behaviour around a failure stays the caller's decision.
+ * <p>It does no retries and applies no policy, so the caller decides how to handle failures.
  */
 public final class HttpCloudTransport implements CloudTransport {
 

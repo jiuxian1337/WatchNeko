@@ -3,9 +3,8 @@ package cc.watchneko.cloud;
 /**
  * The wire contract shared with the cloud service, as constants.
  *
- * <p>Everything here is pinned by the golden fixture corpus in {@code contract/fixtures}; see
- * {@code contract/README.md} for the shapes these values belong to. Nothing in this class is a policy
- * decision — it is a transcription of the contract, and the fixtures are what enforce it.
+ * <p>These protocol constants are covered by the fixtures in {@code contract/fixtures}; see
+ * {@code contract/README.md} for the corresponding wire shapes.
  */
 public final class CloudContract {
 

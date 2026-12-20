@@ -288,13 +288,7 @@ Punishments:
     Inventory:
         remove-violations-after: 300
         checks:
-            - "InventoryA"
-            - "InventoryB"
-            - "InventoryC"
-            - "InventoryD"
-            - "InventoryE"
-            - "InventoryF"
-            - "InventoryG"
+            - "Inventory"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"

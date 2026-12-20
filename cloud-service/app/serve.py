@@ -1,8 +1,6 @@
-"""The composition root: everything wired together, ready to serve.
+"""The composition root: wires the service together.
 
-Kept separate from the app factory so the wiring is one readable place rather than a set of default
-arguments a reader has to trace. This is the only module that decides *which* implementation each seam gets;
-everything else takes what it is given.
+This is the only module that chooses which implementation each seam gets; everything else receives it.
 """
 
 from __future__ import annotations
@@ -46,8 +44,7 @@ class Service:
 def build_service(settings: Settings, trainer_name: str | None = None) -> Service:
     """Assemble the service from settings.
 
-    The tenant list being empty is not an error here — it is the development posture, and `create_app`
-    documents what that means. A deployment serving other people configures it.
+    An empty tenant list is the development posture; `create_app` documents what that means.
     """
     store = SampleStore(path=settings.database_path, retention_days=settings.retention_days)
     tenants = TenantStore(path=settings.database_path)
@@ -57,7 +54,6 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
     trainers = available_trainers()
     requested = trainer_name or settings.trainer
     if requested not in trainers:
-        # Falling back silently would make "which backend trained this?" unanswerable from the outside.
         logger.warning("trainer %r unavailable; falling back to logistic", requested)
         requested = "logistic"
 
@@ -69,8 +65,7 @@ def build_service(settings: Settings, trainer_name: str | None = None) -> Servic
         on_model_changed=apply_to_registry(registry),
     )
 
-    # The quota ceiling comes from the tenant's own row, so the console can change one tenant's limit
-    # without touching anyone else's.
+    # Read the limit from the tenant's row so per-tenant console edits take effect immediately.
     def limit_for(tenant_id: str) -> int | None:
         record = tenants.get(tenant_id)
         return None if record is None else record.quota_per_minute

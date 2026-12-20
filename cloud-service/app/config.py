@@ -1,14 +1,10 @@
 """Configuration, from a YAML file the operator edits.
 
-The file is **generated on first run** and then left alone: it carries comments explaining every key, and a
-generator that overwrote it would throw away the operator's edits. Only a missing file is created.
+The file is generated on first run with comments explaining every key, and is never overwritten after that.
+Only a missing file is created.
 
-Generated secrets are written into the file rather than printed once and lost, because a console nobody can
-log into is worse than one whose first password lives in a file only the operator can read. The startup log
-says plainly where that file is and what the password is, so the first run is usable.
-
-Nothing here reads the environment: a service configured by a file it wrote itself is one an operator can
-inspect, diff and back up.
+Generated secrets are written into the file; the startup log prints the file path and the initial password.
+Nothing here reads the environment.
 """
 
 from __future__ import annotations
@@ -25,7 +21,7 @@ DEFAULT_RETENTION_DAYS = 90
 DEFAULT_RETRAIN_INTERVAL_SECONDS = 3600
 DEFAULT_SESSION_HOURS = 8
 
-#: Written verbatim when no config exists. The comments are the documentation — a dumped dict loses them.
+#: Written verbatim when no config exists.
 TEMPLATE = """\
 # WatchNeko 云端服务配置
 #
@@ -55,7 +51,7 @@ database:
 
 quota:
   # 新建租户时的默认配额（样本/分钟）。已有租户在控制台里单独调整。
-  # 0 表示不限——想对所有租户放开就把它设为 0。
+  # 0 表示不限。
   samples_per_minute: 6000
 
 training:
@@ -181,5 +177,4 @@ def _non_negative(value, key: str) -> float:
 
 
 def _new_password() -> str:
-    """Strong enough that the generated password is never the weak link."""
     return secrets.token_urlsafe(18)

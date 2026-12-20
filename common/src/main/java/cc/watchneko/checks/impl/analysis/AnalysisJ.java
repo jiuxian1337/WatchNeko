@@ -17,11 +17,10 @@ import java.util.function.Function;
 /**
  * The statistics family from MX's {@code AimStatisticsCheck}: four verdicts over a window of 25 rotations.
  *
- * <p>The four do not carry the same weight upstream, and they are not collapsed here. IQR, z-factor and
- * bot-pattern have their own buffers and their own attack-block durations; improbable is the accumulator
- * over the first three. IQR and z-factor are separate checks ({@link AnalysisK}, {@link AnalysisL}) so that
- * each keeps its own punishments entry and mitigation window; bot-pattern and improbable add VL, so they
- * stay here.
+ * <p>IQR, z-factor and bot-pattern have their own buffers and attack-block durations; improbable is the
+ * accumulator over the first three. IQR and z-factor are separate checks ({@link AnalysisK},
+ * {@link AnalysisL}) so each keeps its own punishments entry and mitigation window; bot-pattern and
+ * improbable add VL, so they stay here.
  */
 @CheckData(
         name = "AnalysisJ",

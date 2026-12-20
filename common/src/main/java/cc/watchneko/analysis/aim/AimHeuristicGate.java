@@ -7,10 +7,8 @@ import cc.watchneko.utils.math.Vec2f;
 /**
  * The sampling rules every ported aim check shares.
  *
- * <p>The reference implementation decides once, in the parent check, whether a rotation update reaches
- * its components; each component then contains only its own arithmetic. Splitting those components into
- * separate checks here would otherwise copy the same exclusions into a dozen classes, where one of them
- * would eventually drift.
+ * <p>In the reference implementation the parent check decides whether a rotation update reaches its
+ * components. Here the components are separate checks, so the exclusions are shared in one place.
  */
 public final class AimHeuristicGate {
 
@@ -74,10 +72,7 @@ public final class AimHeuristicGate {
         return !Float.isNaN(value) && !Float.isInfinite(value) && Math.abs(value) <= 3.0E8f;
     }
 
-    /**
-     * True when the update carried no pitch change, which the reference treats as "not a rotation".
-     *
-     */
+    /** True when the update carried no pitch change, which the reference treats as "not a rotation". */
     public static boolean noPitchChange(final RotationUpdate update) {
         return update.getTo().getPitch() == update.getFrom().getPitch();
     }

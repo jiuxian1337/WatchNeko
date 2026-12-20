@@ -8,7 +8,7 @@ import java.util.Map;
  * One request as the plugin will put it on the wire.
  *
  * <p>Header names are normalised to lowercase on construction so both sides of the contract compare
- * the same thing; HTTP header names are case-insensitive, so this loses nothing.
+ * the same thing.
  *
  * @param method  HTTP method
  * @param path    path below the configured endpoint, as pinned by the contract

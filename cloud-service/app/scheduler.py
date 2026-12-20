@@ -1,16 +1,7 @@
-"""The thing that makes the cycle periodic, and that keeps serving in step with publication.
+"""Run model maintenance on a daemon thread and update the serving registry after publication.
 
-A plain daemon thread rather than an async task: the work is CPU-bound training, and putting it on the event
-loop would stall inference for the duration of a fit. Running it off-loop means a retrain costs latency
-nowhere.
-
-Two behaviours are deliberately small but load-bearing:
-
-* **It survives its own failures.** A training run that throws must not kill the scheduler, or the service
-  silently stops retraining and nobody notices for a week. The exception is recorded as an error metric and
-  the next tick tries again.
-* **Serving follows publication.** The registry is updated through the same callback the cycle uses, so the
-  model answering requests is always the one the metrics name.
+Training runs off the event loop so a fit does not block inference. A failed run is recorded and the next
+scheduled cycle can retry it.
 """
 
 from __future__ import annotations
@@ -35,9 +26,7 @@ def apply_to_registry(registry: ModelRegistry) -> Callable[[TrainedModel], None]
         try:
             scorer = predictor_from_artifact(model.artifact)
         except Exception:
-            # The backend published a model this build cannot serve — an unknown artifact kind, or a
-            # corrupt booster string. Leaving the previous model answering beats taking detection offline,
-            # and the failure is visible in the metrics rather than silent.
+            # Keep serving the previous model if this build cannot load the published artifact.
             logger.exception("cannot serve model %s; keeping the previous model", model.model_id)
             return
         registry.set(
@@ -101,13 +90,8 @@ class PeriodicOps:
         self._stop.set()
 
     def _loop(self) -> None:
-        # Retrain immediately on start, then on the interval.
-        #
-        # Models are deliberately not persisted: the published history lives in this process only, so a
-        # restart begins with no model at all. Waiting a full interval first would leave the service
-        # answering 404 no_model - and every plugin that talks to it running detection-disabled - for up
-        # to an hour after every restart. The samples are in SQLite, so the work to recover is one cycle,
-        # and there is no reason to delay it.
+        # Model history is not persisted, so a restart starts with no model. Run a cycle immediately
+        # instead of waiting a full interval; the samples are in SQLite and one cycle recovers the model.
         self.run_once()
         while not self._stop.wait(self._interval):
             self.run_once()

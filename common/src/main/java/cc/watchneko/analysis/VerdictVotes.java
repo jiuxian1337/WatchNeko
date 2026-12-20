@@ -8,13 +8,12 @@ import java.util.Deque;
 /**
  * Turns a run of per-sample verdicts into a single decision about whether to raise a violation.
  *
- * <p>These are the <em>voting</em> thresholds, and they deliberately stay in the plugin's own config:
- * they are an alerting policy belonging to the server owner, not a property of the model. The
- * <em>classification</em> thresholds — the ones that turn a score into a {@link VerdictLabel} — travel
- * with the model version instead, because a different model has a different optimum.
+ * <p>The voting thresholds stay in the plugin's own config: they are an alerting policy belonging to the
+ * server owner. The classification thresholds that turn a score into a {@link VerdictLabel} travel with
+ * the model version.
  *
- * <p>A verdict of {@link VerdictLabel#UNCERTAIN} counts as neither evidence nor exoneration; it simply
- * occupies a slot in the window. That is why a run of uncertain verdicts never flags, no matter how long.
+ * <p>A verdict of {@link VerdictLabel#UNCERTAIN} counts as neither evidence nor exoneration; it occupies
+ * a slot in the window, so a run of uncertain verdicts never flags.
  */
 public final class VerdictVotes {
 

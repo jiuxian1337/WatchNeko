@@ -37,7 +37,7 @@ public class AirLiquidBreak extends Check implements BlockBreakCheck {
         // Fixes false from breaking kelp underwater
         // The client sends two start digging packets to the server both in the same tick. AirLiquidBreak gets called twice, doesn't false the first time, but falses the second
         // One ends up breaking the kelp, the other ends up doing nothing besides falsing this check because we think they're trying to mine water
-        // I am explicitly making this patch as narrow and specific as possible to potentially discover other blocks that exhibit similar behaviour
+        // Keep the exception limited to this same-tick duplicate; other zero-hardness blocks should remain checked.
         int newTick = WatchNekoAPI.INSTANCE.getTickManager().currentTick;
         if (lastTick == newTick
                 && lastBreakLoc.equals(blockBreak.position)

@@ -1,17 +1,7 @@
-"""Metrics, in the Prometheus text exposition format.
+"""Thread-safe Prometheus metrics used by the service and automatic rollback policy.
 
-Written by hand rather than pulled from a client library: the surface is five counters and a gauge, the
-format is a dozen lines of text, and a dependency that exists only to print numbers is a dependency that
-has to be kept alive.
-
-The five families here are not decoration. Each one is a number an operator needs in order to answer a
-specific question, and together they are what the rollback decision reads:
-
-* **samples per tenant** — is the quota sane, and is a server sending far more than it should?
-* **verdict distribution** — has the model started calling everything cheat, or everything legit?
-* **model version** — which model is answering right now?
-* **error rate** — is the service healthy at all?
-* **queue backlog** — is work piling up faster than it drains?
+Tracks samples per tenant, verdict counts, request errors, queue backlog, current model and dataset IDs,
+and rollback count.
 """
 
 from __future__ import annotations
@@ -71,12 +61,12 @@ class Metrics:
         return sum(self.verdicts.values())
 
     def cheat_ratio(self) -> float:
-        """Share of verdicts that came back cheat-like. The signal a runaway model shows up in first."""
+        """Share of verdicts that came back cheat-like; used by the rollback policy."""
         total = self.total_verdicts
         return 0.0 if total == 0 else self.verdicts.get("cheat_like", 0) / total
 
     def snapshot(self) -> dict:
-        """The same numbers as :meth:`render`, as data — what the console's dashboard reads."""
+        """The same numbers as :meth:`render`, as data for the console dashboard."""
         with self._lock:
             return self._snapshot()
 

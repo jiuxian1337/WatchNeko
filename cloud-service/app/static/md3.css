@@ -1,10 +1,9 @@
 /* Material Design 3 tokens and the components this console needs.
  *
- * Every colour, radius and type style below comes from a token. Nothing outside this file names a raw
- * colour, which is what keeps dark mode and any future dynamic-colour scheme a one-file change.
+ * Every colour, radius and type style below comes from a token, so dark mode is a one-file change.
  *
- * Web has no MD3 Expressive component set (Material Web is maintenance-only), so the components here are
- * built on the token layer directly rather than pulling a component library that would not match anyway.
+ * Web has no MD3 Expressive component set (Material Web is maintenance-only), so the components are
+ * built on the token layer directly.
  */
 
 /* ---------------------------------------------------------------- tokens: light */
@@ -46,17 +45,15 @@
     --md-sys-color-inverse-on-surface: #f5eff7;
     --md-sys-color-inverse-primary: #d0bcff;
 
-    /* Verdict distribution — a diverging scale, not three categorical hues.
-       cheat and legit are the two poles of one judgement; uncertain is the model declining to call it,
-       so it takes a neutral midpoint rather than a third colour. Reusing error/secondary/tertiary here
-       was the bug: M3's baseline secondary and tertiary are near-identical (ΔE 5.2 normal vision,
-       below the 15 floor), so the bar read as two shades of one thing. Validated with the palette
-       checker: poles separate at ΔE 23.0 normal / 20.8 CVD against #fef7ff. */
+    /* Verdict distribution — a diverging scale: cheat and legit are the two poles, uncertain is the
+       neutral midpoint. M3's baseline secondary and tertiary are near-identical (ΔE 5.2 normal vision),
+       so they cannot serve as the two poles. Validated with the palette checker: poles separate at
+       ΔE 23.0 normal / 20.8 CVD against #fef7ff. */
     --md-sys-color-verdict-cheat: #b3261e;
     --md-sys-color-verdict-uncertain: #a29ca6;
     --md-sys-color-verdict-legit: #6750a4;
 
-    /* Type scale — Roboto Flex is the correct MD3 default, not a fallback to avoid. */
+    /* Type scale — Roboto Flex is the MD3 default. */
     --md-sys-typescale-font: "Roboto Flex", "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
     --md-sys-typescale-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -81,7 +78,7 @@
     --md-sys-shape-corner-extra-large: 28px;
     --md-sys-shape-corner-full: 9999px;
 
-    /* Spacing — the 8dp system, so layout can adapt programmatically. */
+    /* Spacing — the 8dp system. */
     --md-sys-spacing-1: 4px;
     --md-sys-spacing-2: 8px;
     --md-sys-spacing-3: 12px;
@@ -139,9 +136,9 @@
         --md-sys-color-inverse-on-surface: #322f35;
         --md-sys-color-inverse-primary: #6750a4;
 
-        /* Dark steps of the same diverging scale. The baseline dark tokens are far too pale to serve as
-           marks (L 0.83, outside the 0.48-0.67 band), so these are stepped for the dark surface and
-           validated as a set: poles at ΔE 26.0 normal / 23.5 CVD against #141218, midpoint at 17.7. */
+        /* Dark steps of the same diverging scale. The baseline dark tokens are too pale to serve as marks
+           (L 0.83, outside the 0.48-0.67 band); these values are validated as a set: poles at ΔE 26.0
+           normal / 23.5 CVD against #141218, midpoint at 17.7. */
         --md-sys-color-verdict-cheat: #e34948;
         --md-sys-color-verdict-uncertain: #8f8b93;
         --md-sys-color-verdict-legit: #7360d4;
@@ -573,7 +570,7 @@ tbody tr:hover {
     flex-wrap: wrap;
 }
 
-/* The one-time key reveal. Selectable, monospace, and impossible to miss. */
+/* The one-time key reveal. */
 .secret {
     background: var(--md-sys-color-surface-container-lowest);
     border: 1px solid var(--md-sys-color-outline-variant);
@@ -657,8 +654,8 @@ tbody tr:hover {
 
 .bar__seg {
     height: 100%;
-    /* 2px surface gap between stacked fills, so adjacent segments never touch and the boundary stays
-       legible even for a colour-vision-deficient reader who cannot separate the two hues. */
+    /* 2px surface gap between stacked fills so the boundary stays legible for colour-vision-deficient
+       readers who cannot separate the two hues. */
     box-shadow: inset -2px 0 0 var(--md-sys-color-surface-container-highest);
 }
 

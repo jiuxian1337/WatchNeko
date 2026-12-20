@@ -1,11 +1,10 @@
 """Tenant authentication for the cloud service.
 
 A tenant is one server owner; its API key authenticates the tenant and its server ids say which of that
-owner's servers may talk to us. Both travel as headers the plugin already sends on every request, so
-authentication costs no extra round trip.
+owner's servers may talk to us. Both travel as headers the plugin already sends on every request.
 
-Everything here is a pure function of the headers plus the registry, which is what makes it testable without
-a network or a running app.
+Everything here is a pure function of the headers plus the registry, so it can be tested without a network
+or a running app.
 """
 
 from __future__ import annotations
@@ -38,9 +37,8 @@ class TenantRegistry:
     def authenticate(self, authorization: str | None, server_id: str | None) -> str:
         """Return the tenant id behind these headers, or raise the status the contract expects.
 
-        401 means "we cannot tell who you are"; 403 means "we know who you are and you may not do this".
-        Keeping the two apart matters operationally: a 401 is a misconfigured key, a 403 is a server that
-        does not belong to the tenant the key names.
+        401 means the key or server id is missing or unknown; 403 means the server does not belong to the
+        tenant the key names.
         """
         if not authorization:
             raise HTTPException(status_code=401, detail="missing authorization")

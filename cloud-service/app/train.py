@@ -1,15 +1,7 @@
-"""Training: turn a dataset into a model artifact plus the metadata that makes it traceable.
+"""Train a model artifact and its traceability metadata from a labelled dataset.
 
-The gradient-boosted tree is one *backend* here, not the architecture. A `Trainer` is anything that can fit a
-feature matrix and score a vector, which keeps the pipeline testable without a native library and lets the
-backend be swapped without touching dataset versioning, threshold derivation or publication.
-
-Two properties are load-bearing and both are tested:
-
-* **Determinism.** The same dataset and the same trainer produce the same ``model_id``. That is what makes
-  "which data trained this model" answerable by construction rather than by bookkeeping.
-* **Thresholds travel with the model.** They are derived from this model's own score distribution, so a
-  published model can never be paired with thresholds tuned for a different one.
+The ``Trainer`` protocol allows different backends. Model IDs are deterministic for a given dataset and
+trainer, and each artifact carries thresholds derived from its own score distribution.
 """
 
 from __future__ import annotations
@@ -65,10 +57,10 @@ class _LogisticPredictor:
 
 
 class LogisticTrainer:
-    """A dependency-free backend: plain batch gradient descent, fixed iteration count.
+    """A dependency-free backend: plain batch gradient descent with a fixed iteration count.
 
-    Deterministic by construction (no shuffling, no random init), which is what the determinism requirement
-    needs. It is a real model, not a stub — just a deliberately simple one.
+    Deterministic (no shuffling, no random initialisation), so the same dataset and trainer produce the
+    same model id.
     """
 
     def __init__(self, iterations: int = 400, learning_rate: float = 0.5) -> None:
@@ -106,7 +98,7 @@ class LogisticTrainer:
 
 
 class _LightGBMPredictor:
-    """Wraps a LightGBM booster. Reconstructible from its artifact, which is what makes it servable."""
+    """Wraps a LightGBM booster, reconstructed from its artifact."""
 
     def __init__(self, booster) -> None:
         self._booster = booster
@@ -121,8 +113,8 @@ class _LightGBMPredictor:
 class LightGBMTrainer:
     """The production backend. Imported lazily so the service runs without the native library present.
 
-    The settings are chosen for reproducibility rather than speed: a model whose ``model_id`` names its
-    inputs must also be the model those inputs actually produce, so determinism is not optional here.
+    The settings favour reproducibility over speed: ``model_id`` is derived from the inputs, so the same
+    inputs must produce the same model.
     """
 
     @property
@@ -222,9 +214,7 @@ def train_model(dataset: Dataset, trainer: Trainer) -> TrainedModel:
 def predictor_from_artifact(artifact: dict) -> Predictor:
     """Rebuild a scorer from a published artifact.
 
-    Both backends are reconstructible: logistic from its weights, LightGBM by parsing the booster back out
-    of its model string. Without this a published model could not be served, which would make the whole
-    publish/rollback machinery decorative.
+    Logistic is reconstructed from its weights, LightGBM from its serialised booster string.
     """
     kind = artifact.get("kind")
     if kind == "logistic":

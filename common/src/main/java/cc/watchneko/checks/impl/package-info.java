@@ -9,8 +9,6 @@
  *
  * <p>Everything else lives elsewhere, even when only checks use it: helpers and data holders go to
  * {@code cc.watchneko.utils}, feature extraction and verdict policy to {@code cc.watchneko.analysis}, and
- * anything that talks to the cloud to {@code cc.watchneko.cloud}. Utility classes in particular have no
- * business here — a class of static helpers in this package is a sign the helper was filed next to its
- * first caller instead of where it belongs.
+ * anything that talks to the cloud to {@code cc.watchneko.cloud}.
  */
 package cc.watchneko.checks.impl;

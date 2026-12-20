@@ -21,10 +21,9 @@ import java.util.List;
  * The complex family from MX's {@code AimComplexCheck}: entropy stability, distinct values, a spike model
  * over gcd-scaled rotation integers, and a randomizer flaw test.
  *
- * <p>Three of the four verdicts add no VL upstream and are separate checks here — {@link AnalysisN}
- * (perfect entropy), {@link AnalysisO} (invalid distinct) and the randomizer flaw stays on this check
- * because upstream does add VL for it. Each split-out verdict keeps its own attack-block duration, which
- * is what the reference distinguishes them by: 5 s for entropy, 3 s for distinct, none for randomizer.
+ * <p>Perfect entropy ({@link AnalysisN}) and invalid distinct ({@link AnalysisO}) add no VL upstream and
+ * are separate checks; the randomizer flaw adds VL, so it stays here. Attack blocks are 5 s for entropy,
+ * 3 s for distinct, and none for the randomizer.
  */
 @CheckData(
         name = "AnalysisM",
