@@ -122,6 +122,25 @@ Punishments:
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
+    BlockRayCast:
+        remove-violations-after: 300
+        checks:
+            - "BlockRayCast"
+        commands:
+            - "1:1 [log]"
+            - "5:5 [alert]"
+            - "5:5 [webhook]"
+            - "5:5 [proxy]"
+            - "25:0 kick %player% cheating"
+    EntityRayCast:
+        remove-violations-after: 300
+        checks:
+            - "EntityRayCast"
+        commands:
+            - "1:1 [log]"
+            - "10:5 [alert]"
+            - "10:5 [webhook]"
+            - "10:5 [proxy]"
     Place:
         remove-violations-after: 300
         checks:

@@ -12,7 +12,8 @@
 
 | 文件 | 本方案核对的实现 |
 | --- | --- |
-| `common/.../checks/impl/scaffolding/RotationPlace.java`、`common/.../checks/impl/breaking/RotationBreak.java` | 接收与重放结果、buffer 和前后置回调 |
+| `common/.../checks/impl/interact/BlockRayCast.java` | 方块放置、交互和挖掘的统一入口、buffer 和前后置回调 |
+| `common/.../utils/nmsutil/raycast/RotationRaycast.java` | 接收时的方块射线快照与结果合并 |
 | `common/.../utils/nmsutil/WorldRayTrace.java`、`Ray.java`、`ReachUtils.java` | DDA、shape 求交、look 向量和边界数值行为 |
 | `common/.../utils/nmsutil/InteractVisibilityUtil.java` | 方块/实体 visibility 的 neighbor walk 和 legacy/unified shape 选择 |
 | `common/.../events/packets/CheckManagerListener.java`、`common/.../utils/data/BlockPlaceSnapshot.java` | 包接收、队列重放、flying 顺序和 snapshot 字段 |
@@ -24,17 +25,17 @@
 
 ## 实现进度
 
-**目前所有版本的 `RotationPlace` / `RotationBreak` 都只做影子判定，不处罚、不取消、不改变 buffer。** `RaycastContext.Profile.incomplete()` 为所有组合保留 `UNKNOWN_PROFILE`、`UNKNOWN_SHAPE_BOUNDS` 和 `TIME_OR_ORIGIN_INCOMPLETE`。有候选命中时最多得到 `POSSIBLE_HIT`，其余返回 `UNKNOWN`。旧整方块算法只用于日志对照。
+**当前实现已经删除 `RotationPlace`、`RotationBreak` 及其对应的旧几何 Check。** `BlockRayCast` 负责这些职责的统一入口；`RotationRaycast` 仍受 `RaycastContext.Profile.incomplete()` 的能力门控，未验证的版本、shape 和时序只产生 `UNKNOWN` 或 `POSSIBLE_HIT`，因此不会因为未验证的旋转结果处罚。旧整方块算法仅用于 shadow log 对照。
 
-- **动作判定**：`RotationRaycast.capture()` 在收包时按眼高、朝向生成射线，按 selection shape 一次扫描记录最近方块和目标交点。`RotationPlace` 核对被点击的 `position` 和 `face`，`RotationBreak` 只核对位置。其他方块交点更近才算遮挡；等距保留并列候选。动作保存版本、协议转换模式、动作类型、包顺序、tick、旋转序号、事务、位置报告及姿态相关标记、数学模式、射线、手持方块类型、目标、面、序号和接收结论。
+- **动作判定**：`RotationRaycast.capture()` 在收包时按眼高、朝向生成射线，按 selection shape 一次扫描记录最近方块和目标交点。`BlockRayCast` 对放置核对被点击的 `position` 和 `face`，对挖掘核对位置。其他方块交点更近才算遮挡；等距保留并列候选。动作保存版本、协议转换模式、动作类型、包顺序、tick、旋转序号、事务、位置报告及姿态相关标记、数学模式、射线、手持方块类型、目标、面、序号和接收结论。
 - **队列重放**：`BlockPlaceSnapshot` 和 `BlockBreak` 携带接收结果。重放不能还原原动作世界，当前将接收结论与 `UNKNOWN` 合并，profile 改变时直接返回 `UNKNOWN`。即使将来验证了版本，仍要解决重放的世界和时间关联，才能在 post 回调产生确定结论。
 - **诊断**：启动参数 `-Dwatchneko.raycast-shadow-log=true` 开启新旧对照，默认关闭。日志按动作记录接收和重放的 frame、读取失败原因及 `HIT`、`OCCLUDED`、`WRONG_FACE`、`SHAPE_MISS`、`OUTSIDE_SCAN`、`TIE`、`INCOMPLETE` 数量。重放仅在开启日志时重新采样，并标记 `WORLD_SNAPSHOT_INCOMPLETE`。日志开关不改变判定。
 - **几何与世界读取**：`RaySegment` 支持复合 AABB、并列面和可复用的 `Scratch`。`BlockTraversal.visitHalo()` 从暂定的最大外延 0.5 格推导一格邻域，起点扫描 27 个方块，每跨一轴只扫新增的 9 个。每条射线上限 2048 个位置，超限返回 `QUERY_BUDGET_EXHAUSTED`。`withRayRead()` 跟踪目标及形状工厂经 `getBlock()` 读取的邻居，复用已检查的区块分段。缺区块或分段、待确认的列或方块、世界替换、分段读取异常都会使本次读取不完整。
 - **公共拾取**：`CrosshairPicker.pick()` 对单个眼位和朝向分别按方块、实体交互距离收集候选。方块包含坐标、状态 ID、交点和面；实体包含 ID、类型、移动盒索引和交点。实体盒预算为 2048。版本选择顺序、跨类型遮挡和时序尚未验证，当前入口始终返回 `AmbiguousTarget`，候选列表可为空，不能据此断定准星目标。
-- **放置预测**：普通放置、倒桶、装桶和睡莲已改用 `WorldRayTrace.PickProfile`，仍走兼容 DDA、原流体规则及距离。`BlockPlace.getClickedLocation()` 保留整方块和额外 3 格距离。预测链尚未传播 `prediction unknown`。
-- **其他检测（当前迁移前行为）**：`InteractA/B/C` 的可见性判定改为三态，只有 `OCCLUDED` 才能据此处罚。B/C 先测试原包围盒，遮挡时再检查各移动盒。目标架构会把这些实体射线职责迁入 `EntityRayCast`，不再与旧 Interact 几何检测并行记分或取消包。`Reach` 在攻击时保存移动盒并保留原宽松包围盒，覆盖插值间隙；实体候选不完整时跳过几何判定。`AimTrajectorySampler` 将移动候选缺失标为 `INCOMPLETE_MOVEMENT`，排除该样本。
+- **放置预测**：普通放置、倒桶、装桶和睡莲已改用 `WorldRayTrace.PickProfile`，仍走兼容 DDA、原流体规则及距离。`BlockHitResult` 区分已知 miss 与世界读取失败；`BlockPlace` 保存 `predictionUnknown`。未知时不写入确定的预测方块，桶和睡莲也不修改预测世界或物品，依赖这次预测的后续逻辑应放行，直到收到权威更新。
+- **其他检测**：旧 `InteractA/B/C`、`FarPlace`、`PositionPlace`、`RotationPlace`、`FarBreak`、`PositionBreakA` 和 `RotationBreak` 已从代码和注册表删除。方块几何由 `BlockRayCast` 记分，实体射线由 `EntityRayCast` 记分；`MultiInteractA/B` 仍负责同 tick 多实体交互的包序列约束。`Reach` 和 `Hitboxes` 在攻击包接收时分别保存自己的快照并独立结算；实体候选不完整时各自按原有策略跳过几何判定。`AimTrajectorySampler` 将移动候选缺失标为 `INCOMPLETE_MOVEMENT`，排除该样本。
 
-本地 `:common:test` 通过 18 项测试，包括 20,000 条与旧求交算法对照的线段、1,000 条与完整邻域并集对照的路径，以及面和棱角、遮挡、半砖空隙、跨格形状、并列命中、预算、Reach 插值和拾取候选。尚无完整客户端回放和性能实测，不能据此认定与原版等价或耗时更低。
+本地 `:common:test` 已通过，覆盖线段求交、邻域并集、面和棱角、遮挡、半砖空隙、跨格形状、并列命中、预算、Reach 插值、拾取候选和未知预测传播。测试目录不随发布提交。尚无完整客户端回放和性能实测，不能据此认定与原版等价或耗时更低。
 
 ## 当前实现与必须保留的语义
 
@@ -58,7 +59,7 @@
 
 ### `InteractVisibilityUtil`
 
-当前实现先测试中心射线，再沿邻居方向做最多 30 步的候选搜索；忽略眼睛所在 cell 和目标内部的遮挡，并在 unified movement 模式使用 selection shape、legacy 模式使用 movement collision box。实体可见性接收的是目标盒，并测试目标中心及邻居路径。迁移前由 `InteractA/B/C` 使用它做取消类检测；迁移后对应实体射线规则由 `EntityRayCast` 承接。
+当前实现先测试中心射线，再沿邻居方向做最多 30 步的候选搜索；忽略眼睛所在 cell 和目标内部的遮挡，并在 unified movement 模式使用 selection shape、legacy 模式使用 movement collision box。实体可见性接收的是目标盒，并测试目标中心及邻居路径。`BlockRayCast` 和 `EntityRayCast` 复用该三态结果；旧 `InteractA/B/C` 几何入口已删除。
 
 将其直接改成普通 DDA 最近命中会改变邻居搜索、边缘交互和碰撞形状语义，可能导致交互包误取消。迁移时应把需要保留的 visibility 语义整合进 `EntityRayCast` 的动作 profile；不能让旧 Interact 检测和新 Check 对同一射线重复判定、重复记分或重复取消。
 
@@ -161,7 +162,7 @@ context/result 只保存不可变值或副本：位置、方向、box、候选�
 | 违规检查 / packet cancellation | 不 flag、不 cancel 当前包、不改变 buffer；等待后续完整证据 |
 | `InteractA/B/C` visibility | 不以不可见为由 cancel |
 | block/entity picker API | 返回 `AmbiguousTarget`，不返回 `NoTarget` |
-| block-place / bucket 本地预测 | 不猜 target/face、不写入确定的预测 block change；标记该 action 的 prediction unknown，后续依赖该预测世界状态的 checks 也必须 fail open，直到 server update/ack 重新建立权威 state |
+| block-place / bucket 本地预测 | 不猜 target/face、不写入确定的预测 block change；`BlockHitResult` 标记该 action 的 prediction unknown，桶和睡莲不执行预测物品或世界修改，后续依赖该预测世界状态的 checks 也必须 fail open，直到 server update/ack 重新建立权威 state |
 | Reach/Aim 特征或样本资格 | 不把未知转成 reach violation、hitbox violation 或 miss 样本；将样本标为 excluded/unknown |
 
 这会在短时间内降低依赖该次交互预测的检测覆盖，并可能触发额外的 server state reconciliation；它不会把猜错的本地 block state 当成后续检测的事实。若某调用方无法传播 prediction-unknown 标记，就不能在该调用点把新 API 的 unknown 当成普通空命中。
@@ -227,7 +228,7 @@ picker 先生成 block/entity 几何候选，再由动作 profile 决定哪一�
 
 ## 检测入口与处罚身份整合
 
-目标结构是两个 raycast Check，并独立保留现有 Reach/Hitboxes 检测。迁移完成后，已被 raycast 覆盖的旧几何 Check 从注册表和代码中删除，不保留禁用状态的旧入口：
+目标结构是两个 raycast Check，并独立保留现有 Reach/Hitboxes 检测。当前代码已按该结构删除被 raycast 覆盖的旧几何 Check：
 
 | Check | 覆盖职责 |
 | --- | --- |
@@ -235,9 +236,9 @@ picker 先生成 block/entity 几何候选，再由动作 profile 决定哪一�
 | `EntityRayCast` | 实体交互射线检测：攻击与实体 use 的目标命中、遮挡和交互范围 |
 | `Reach` / `Hitboxes` | 保留当前原版 reach/hitbox 检测及其队列时序、目标盒扩张和处罚路径 |
 
-`EntityRayCast` 与 `Reach`、`Hitboxes` 是相互独立的检测入口。它们可以读取同一个攻击包，但分别构造输入、执行判定、维护队列和 Check 状态；任一检测都不调用另一方来决定结果，也不因另一方已经 flag 而跳过。`EntityRayCast` 按实体射线 profile 判定目标、遮挡和交互范围；Reach/Hitboxes 保留各自原有的距离与命中盒判定、目标盒扩张、look 候选和处罚身份。当前 `CheckManager` 注释标明 `Hitboxes` 由 `Reach` 调用；要满足独立检测要求，迁移时必须将其从 Reach 的内部调用链拆出，改由共同的攻击事件入口分别调度。共享攻击快照只允许作为不可变输入复用，不共享 verdict、VL 或取消结果。
+`EntityRayCast` 与 `Reach`、`Hitboxes` 是相互独立的检测入口。它们可以读取同一个攻击包，但分别构造输入、执行判定、维护队列和 Check 状态；任一检测都不调用另一方来决定结果，也不因另一方已经 flag 而跳过。`EntityRayCast` 按实体射线 profile 判定目标、遮挡和交互范围；Reach/Hitboxes 保留各自原有的距离与命中盒判定、目标盒扩张、look 候选和处罚身份。当前 `EntityActionProcessor` 从共同的攻击事件入口分别调度三者。共享攻击快照只允许作为不可变输入复用，不共享 verdict、VL 或取消结果。
 
-`BlockRayCast` 根据同一结果内部区分距离、位置不可行、瞄准/face 不匹配、遮挡和合法命中，但所有这些几何违规统一由 `BlockRayCast` 这一 Check 身份记分。原 FarPlace、PositionPlace、RotationPlace、FarBreak、PositionBreakA、RotationBreak 和 InteractA 的几何判定迁入该 Check；迁移验证完成后，删除这些 Check 类和 `CheckManager` 注册，不保留双跑或 no-op 兼容入口。`EntityRayCast` 统一承接 InteractB/C 原有的实体遮挡与交互射线规则，并额外对攻击运行实体射线判断；迁移验证完成后同样删除 InteractB/C 类和注册。原因保留在诊断日志中，不再对应独立 VL 或处罚 Check。
+`BlockRayCast` 根据同一结果内部区分距离、位置不可行、瞄准/face 不匹配、遮挡和合法命中，但所有这些几何违规统一由 `BlockRayCast` 这一 Check 身份记分。原 FarPlace、PositionPlace、RotationPlace、FarBreak、PositionBreakA、RotationBreak 和 InteractA 的几何职责已迁入该 Check，旧类和注册已删除。`EntityRayCast` 承接 InteractB/C 的实体遮挡与交互几何规则，并额外对攻击运行实体射线判断；旧 InteractB/C 类和注册已删除。原因保留在诊断日志中，不再对应独立 VL 或处罚 Check。
 
 不能由 raycast 替代的非几何检查继续独立存在，包括非法 cursor/face、动作顺序与计数、start/cancel/finish 状态机、挖掘速度和挥手、支撑方块历史、Scaffold 行为、packet order、Crash 和 GhostBlock。`FabricatedPlace` 可复用交点，但仍检查 cursor 范围；`AirLiquidPlace/Break` 继续使用 block history 和事务状态。它们不应因两个 raycast Check 的合并而被移除。
 
@@ -245,8 +246,8 @@ picker 先生成 block/entity 几何候选，再由动作 profile 决定哪一�
 
 | 处理 | 现有入口 | 迁移后的处理 |
 | --- | --- | --- |
-| 删除 | `FarPlace`、`PositionPlace`、`RotationPlace`、`InteractA`、`FarBreak`、`PositionBreakA`、`RotationBreak` | 对应几何规则进入 `BlockRayCast` 后，删除实现类、CheckManager 注册以及配置/处罚映射中的旧 Check 项 |
-| 删除 | `InteractB`、`InteractC` | 实体 visibility/use 几何规则进入 `EntityRayCast` 后，删除实现类、注册及旧配置/处罚映射 |
+| 已删除 | `FarPlace`、`PositionPlace`、`RotationPlace`、`InteractA`、`FarBreak`、`PositionBreakA`、`RotationBreak` | 几何规则由 `BlockRayCast` 统一记分；旧实现和注册已移除 |
+| 已删除 | `InteractB`、`InteractC` | 实体 visibility/use 几何规则由 `EntityRayCast` 统一记分；旧实现和注册已移除 |
 | 保留 | `PositionBreakB` | 它检测 abort/start 的 face 与目标切换序列，不是射线距离、目标形状或遮挡检测 |
 | 保留 | `Reach`、`Hitboxes` | 继续独立于 `EntityRayCast` 运行，攻击时分别消费输入并各自做出判定 |
 | 保留 | `WrongBreak`、`FabricatedPlace`、`AirLiquidPlace/Break` 及其它状态/顺序检查 | 继续负责非射线几何职责，不因名称中含 Place/Break 而删除 |
@@ -271,7 +272,7 @@ Break 按动作阶段处理：`START_DIGGING` 使用接收时的 eye/look 检查
 
 ### Check 身份、处罚与时序
 
-这项收敛会改变配置和处罚身份。当前 Place、Break、Interact、Reach/Hitboxes 使用不同处罚组：Place/Break 默认 25 次 kick，Reach/Hitboxes 默认 10 次 kick，Interact 默认只有较低频率的 alert/webhook/proxy。迁移后，原 FarPlace、PositionPlace、RotationPlace、InteractA、FarBreak、PositionBreakA、RotationBreak 的几何违规统一由 `BlockRayCast` 计分；旧 Check 类、注册和对应配置项删除。InteractB/C 的实体射线违规归入 `EntityRayCast`，旧类、注册和对应配置项删除。实体攻击会同时运行 `EntityRayCast`、Reach 和 Hitboxes；若多个检测各自判定违规，同一攻击可能分别增加各自 VL，并触发不同处罚组。配置迁移需把旧几何 Check 的 enabled、豁免、取消阈值和处罚设置映射到新 Check；迁移后不再读取旧项。
+这项收敛会改变配置和处罚身份。当前 Place、Break、Interact、Reach/Hitboxes 使用不同处罚组：Place/Break 默认 25 次 kick，Reach/Hitboxes 默认 10 次 kick，Interact 默认只有较低频率的 alert/webhook/proxy。原 FarPlace、PositionPlace、RotationPlace、InteractA、FarBreak、PositionBreakA、RotationBreak 的几何违规现在统一由 `BlockRayCast` 计分；旧 Check 类、注册和对应配置项已删除。InteractB/C 的实体射线违规归入 `EntityRayCast`，旧类、注册和对应配置项已删除。实体攻击会同时运行 `EntityRayCast`、Reach 和 Hitboxes；若多个检测各自判定违规，同一攻击可能分别增加各自 VL，并触发不同处罚组。配置迁移需把旧几何 Check 的 enabled、豁免、取消阈值和处罚设置映射到新 Check；当前代码不读取旧项。
 
 Reach 与 Hitboxes 保留原身份和处罚组。EntityRayCast、Reach 和 Hitboxes 分别维护 verdict、VL、报警、队列和取消判断；同一攻击触发多项违规属于预期的独立结果，不做跨检测去重。部署时需评估处罚累积力度，并可分别关闭或豁免对应检测。各 Check 的 enabled、exempt、experimental、`nomodifypacket` 和 FlagEvent 取消语义由自身状态决定；各检测不可借用对方的开关状态或中间结果。
 
@@ -340,7 +341,7 @@ owner 候选枚举有两个允许的执行方式：
 | 普通放置、门/按钮交互 | 命中方块/面不同会影响 `BlockPlace` 坐标、交互状态与副作用 | 兼容 adapter；逐调用点比较 `HitData`、消耗判断和状态变更 |
 | 桶、粉雪桶、睡莲 | range、流体 source、目标面与 replace-clicked 语义不同 | 独立动作 profile；保留旧调用参数语义 |
 | `ConsumesBlockPlace` | bell 点击高度等依赖 ray hit | 保持原 owner 顺序与面结果；检查调用方假设不能空值化 |
-| `InteractA/B/C` | selection/movement shape、边缘路径、超限搜索影响 cancel | 将对应射线策略迁入 raycast；验证 legacy/unified 与未知时不取消，再删除旧类、注册和配置项 |
+| `InteractA/B/C` | selection/movement shape、边缘路径、超限搜索影响 cancel | 已由 `BlockRayCast`/`EntityRayCast` 承接；legacy/unified 与未知结果仍按三态策略处理 |
 | `Reach` / combat | entity movement box、range 和插值候选不同 | 独立实体策略；完整性 false 不判 miss |
 | `BlockPlace.getClickedLocation()` | 点击坐标参与放置状态预测；range 额外延长 3 格 | 已保留整方块、原距离和 look profile；需用状态轨迹比对预测结果 |
 | `AimTrajectorySampler` / AimY / AimZ | 目标候选和命中结果改变样本准入 | 排除移动候选不完整的样本；待按回放比对样本集合 |
@@ -434,4 +435,4 @@ owner 候选枚举有两个允许的执行方式：
 
 现有架构能够支撑共享 raycast 几何核心，但不能在不改变业务语义的情况下把所有 raycast 变成一个“统一最近命中”。安全可施工的目标是共享几何运算、上下文快照与完整性结果，同时保留按 client version 和动作类型划分的策略层。
 
-在 Grim 的模型完整时，可以把完整候选集合上的 definite miss 作为 RotationPlace/Break 的唯一违规依据。对于 0.03、队列时序、超 owner shape、实体插值或版本语义尚未完整表示的情况，系统必须返回 possible/unknown 并放行。因此可以把误报风险限制在模型边界内；无法仅凭现有数据承诺对全部 Minecraft 版本、所有输入状态“绝无误判”。
+在 Grim 的模型完整时，可以把完整候选集合上的 definite miss 作为 `BlockRayCast` 方块朝向判定的唯一违规依据。对于 0.03、队列时序、超 owner shape、实体插值或版本语义尚未完整表示的情况，系统必须返回 possible/unknown 并放行。因此可以把误报风险限制在模型边界内；无法仅凭现有数据承诺对全部 Minecraft 版本、所有输入状态“绝无误判”。

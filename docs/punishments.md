@@ -35,6 +35,7 @@
 | `Crash` | 崩服攻击 | 1 | **1** |
 | `Autoclicker` | 连点器 | 1 | **5** |
 | `Hitboxes` | Reach、Hitboxes | 2 | **10** |
+| `BlockRayCast` | 放置、点击方块和挖掘的几何违规 | 5 | 25 |
 | `Aim` | 瞄准作弊 | 3 | **15** |
 | `BadPackets` | BadPackets、PacketOrder | 5 | 25 |
 | `Scaffold` | 自动搭桥 | 5 | 25 |
@@ -64,7 +65,10 @@
 | `Simulation` | 移动模拟 | 50 | 500 |
 | `Phase` | 穿墙拉回 | 1 | — |
 | `Timer` | 时间加速 | 50 | 500 |
-| `Interact` | 交互作弊 | 50 | **不踢** |
+| `EntityRayCast` | 攻击与右键实体的几何违规 | 10 | **不踢** |
+| `Interact` | MultiInteractA、MultiInteractB | 10 | **不踢** |
+
+`EntityRayCast` 逐包判定攻击，`Reach` 和 `Hitboxes` 在下一次有效移动或客户端刻结束时独立结算。三者各有 VL。默认 `Reach` 和 `Hitboxes` 共用处罚组，`EntityRayCast` 单独累计。同组同毫秒的违规逐条计数。升级旧服需手动添加两个新组，详见[配置迁移](config.md#entityraycast--攻击与右键实体)。
 
 **默认配置没有 `ban`（封号）命令，只踢不封。**
 

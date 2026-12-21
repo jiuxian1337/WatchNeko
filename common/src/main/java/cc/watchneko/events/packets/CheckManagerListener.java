@@ -21,6 +21,7 @@ import cc.watchneko.utils.latency.CompensatedWorld;
 import cc.watchneko.utils.math.VectorUtils;
 import cc.watchneko.utils.nmsutil.*;
 import cc.watchneko.utils.nmsutil.WorldRayTrace.PickProfile;
+import cc.watchneko.utils.nmsutil.WorldRayTrace.BlockHitResult;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -66,7 +67,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeWaterLavaSnowBucket(PlayerData player, ItemStack held, StateType toPlace, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.POUR_BUCKET);
+        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.POUR_BUCKET);
+        if (!result.known()) return;
+        HitData data = result.hit();
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), held, data, sequence);
 
@@ -235,7 +238,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
             // The offhand is unable to interact with blocks like this... try to stop some desync points before they happen
             if ((!player.isSneaking || onlyAir) && place.getHand() == InteractionHand.MAIN_HAND) {
                 Vector3i blockPosition = place.getBlockPosition();
-                BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), place.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), place.getSequence());
+                BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), place.getFace(), placedWith,
+                        WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), place.getSequence());
 
                 blockPlace.rotation = snapshot.rotation();
 
@@ -272,7 +276,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 placedWith = player.inventory.getOffHand();
             }
 
-            BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), face, placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), place.getSequence());
+            BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), face, placedWith,
+                    WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), place.getSequence());
             blockPlace.rotation = snapshot.rotation();
             // At this point, it is too late to cancel, so we can only flag, and cancel subsequent block places more aggressively
             player.checkManager.onPostFlyingBlockPlace(blockPlace);
@@ -286,7 +291,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeBucket(PlayerData player, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.FILL_BUCKET);
+        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.FILL_BUCKET);
+        if (!result.known()) return;
+        HitData data = result.hit();
 
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
@@ -365,7 +372,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeLilypad(PlayerData player, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.LILY_PAD);
+        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.LILY_PAD);
+        if (!result.known()) return;
+        HitData data = result.hit();
 
         if (data != null) {
             // A lilypad cannot replace a fluid
@@ -599,7 +608,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        final BlockBreak blockBreak = new BlockBreak(player, packet.getBlockPosition(), packet.getBlockFace(), packet.getBlockFaceId(), action, packet.getSequence(), player.compensatedWorld.getBlock(packet.getBlockPosition()));
+        final BlockBreak blockBreak = new BlockBreak(packet.getBlockPosition(), packet.getBlockFace(), packet.getBlockFaceId(), action, packet.getSequence(), player.compensatedWorld.getBlock(packet.getBlockPosition()));
 
         player.checkManager.onBlockBreak(blockBreak);
 
@@ -908,7 +917,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
             } else {
                 // Anti-air place
-                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(), packet.getFaceId(), packet.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), packet.getSequence());
+                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(), packet.getFaceId(), packet.getFace(), placedWith,
+                        WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), packet.getSequence());
                 blockPlace.cursor = packet.getCursorPosition();
 
                 if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_11) && player.getClientVersion().isOlderThan(ClientVersion.V_1_11)) {

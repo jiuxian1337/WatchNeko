@@ -378,22 +378,18 @@ NoFallB:
 | `false`（默认） | 正常检测 |
 | `true` | 忽略传送导致的摔落距离重置。**如果玩家莫名其妙摔伤，改成 `true` 并去 GitHub 提 issue** |
 
-### 方块放置类
+### 方块放置与挖掘
 
 ```yaml
 AirLiquidPlace:
     cancelvl: 0
 FabricatedPlace:
     cancelvl: 5
-FarPlace:
-    cancelvl: 5
-PositionPlace:
-    cancelvl: 5
-RotationPlace:
+BlockRayCast:
     cancelvl: 5
 ```
 
-`cancelvl` = 违规达到多少次后，**取消这个玩家的方块放置**。
+`BlockRayCast` 对放置、点击方块和挖掘共用一个违规值（VL）。它检查距离、点击面是否可达和遮挡；挖掘距离和旋转采样受实验检测开关控制。精确射线的版本和时序尚未验证，仅用于诊断。`cancelvl` 按该检测自身的 VL 判断，只能取消接收中的动作。
 
 > 🚨 **关闭要填 `-1`，`0` 是最激进的值。**
 >
@@ -549,6 +545,15 @@ Reach:
 
 > `threshold: 0.03`：1.9–1.18.1（不含 1.18.2）或某些客户端/服务器组合存在 **0.03 的距离增加**，这是协议变更导致的。这个检查在 **1.8 服务器上的 1.7/1.8 客户端**效果最好。
 
+### `Hitboxes` — 攻击命中盒
+
+```yaml
+Hitboxes:
+    threshold: 0.03
+```
+
+`threshold` 只控制 `Hitboxes` 自己的目标盒扩大值。旧配置缺少该项时沿用 `Reach.threshold`。显式配置后，两项阈值独立生效，均不影响 `EntityRayCast`。
+
 ### `Baritone` — 挖掘与放置瞄准
 
 `Baritone.enabled` 默认为 `true`。检测观察挖掘前的精确转向和持续瞄准、已确认放置前的转向，以及挖掘时俯仰固定且水平往复转动的行为。固定俯仰判定需要近期挖掘瞄准证据或第二批独立方块上的复现。四种行为共用 `Baritone` 的违规计数，详细告警包含触发的模式。
@@ -624,20 +629,25 @@ PingSpoofD:
 
 > 📌 这三个的 `cancelVL: 0` 同样是**「第一次违规就取消」**的意思（和上面 `cancelvl` 规则一致，只是大小写不同）。想关掉就填 `-1`。
 
-### `InteractA` / `InteractB` / `InteractC` — 交互
+### `EntityRayCast` — 攻击与右键实体
 
 ```yaml
-InteractA:
-    cancelvl: 0
-InteractB:
-    cancelvl: 0
-InteractC:
+EntityRayCast:
     cancelvl: 0
 ```
 
 `cancelvl` 设为 `0` 时会在第一次违规时取消操作，设为 `-1` 时只记录违规。
 
-`InteractC` 检查村民交易、操作盔甲架等右键实体时的方块遮挡。它覆盖普通交互和带点击位置的交互。
+`EntityRayCast` 逐包检查实体距离和方块遮挡，覆盖攻击、普通右键和带点击位置的右键。`Reach` 和 `Hitboxes` 分别保存攻击快照，在下一次有效移动或客户端刻结束时判定。三项检测分别控制启用、豁免和 VL。关闭 `Reach.block-impossible-hits` 仍允许 `EntityRayCast` 取消违规包。
+
+**旧服升级**：`punishments.yml` 不会自动补齐。将新版默认文件中的 `BlockRayCast` 和 `EntityRayCast` 两组复制到 `Punishments` 下，或在自定义组的 `checks` 中添加对应名称。仅有 `Place`、`Break`、`Interact` 时，新检测不会启用。旧配置键和权限不会自动映射。
+
+| 旧检测 | 新检测 | 默认 `cancelvl` |
+|---|---|---|
+| FarPlace、PositionPlace、RotationPlace、FarBreak、PositionBreakA、RotationBreak、InteractA | BlockRayCast | 5 |
+| InteractB、InteractC | EntityRayCast | 0 |
+
+按新名称重新设置 `watchneko.exempt.<检测名小写>` 和 `watchneko.nomodifypacket.<检测名小写>`。例如 `watchneko.nomodifypacket.entityraycast` 只禁止 `EntityRayCast` 改包。
 
 ### `AutoclickerA` — 连点器
 

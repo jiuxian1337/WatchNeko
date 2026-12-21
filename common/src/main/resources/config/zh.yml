@@ -109,13 +109,8 @@ AirLiquidPlace:
 FabricatedPlace:
     cancelvl: 5
 
-FarPlace:
-    cancelvl: 5
-
-PositionPlace:
-    cancelvl: 5
-
-RotationPlace:
+# 放置、方块交互和挖掘共用阈值。设为 -1 时只记录违规。
+BlockRayCast:
     cancelvl: 5
 
 ScaffoldA:
@@ -231,6 +226,10 @@ Reach:
     # 每个 tick 末、服务器刷新前额外发送一个数据包。
     # 会增加所有玩家的带宽占用，主要适用于 1.8 PvP 服务器。
     enable-post-packet: false
+
+Hitboxes:
+    # 独立 Hitboxes 检测使用的碰撞箱扩大值。
+    threshold: 0.03
 
 # 可选 PvP 规则，结果写入服务端日志。
 # 检测挖掘和放置中的自动瞄准模式。
@@ -373,14 +372,8 @@ PingSpoofD:
     # 将基于 ping 推导出的额外容错限制为最多这么多个 50ms tick。
     max-ping-ticks: 20
 
-InteractA:
-    cancelvl: 0
-
-InteractB:
-    cancelvl: 0
-
-# 穿墙右键实体。设为 -1 时只记录违规。
-InteractC:
+# 攻击和右键实体共用阈值。设为 -1 时只记录违规。
+EntityRayCast:
     cancelvl: 0
 
 # 连点器

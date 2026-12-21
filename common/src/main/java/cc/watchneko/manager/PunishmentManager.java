@@ -219,11 +219,7 @@ public class PunishmentManager implements ConfigReloadable {
         boolean containsCheck = false;
         for (PunishGroup group : groups) {
             if (group.checks.contains(check)) {
-                long currentTime = System.currentTimeMillis();
-
-                group.violations.put(currentTime, check);
-                // Remove violations older than the defined time in the config
-                group.violations.entrySet().removeIf(time -> currentTime - time.getKey() > group.removeViolationsAfter);
+                group.record(check, System.nanoTime() / 1_000_000);
                 containsCheck = true;
             }
         }
@@ -232,8 +228,8 @@ public class PunishmentManager implements ConfigReloadable {
 
     private int getViolations(PunishGroup group, Check check) {
         int vl = 0;
-        for (Check value : group.violations.values()) {
-            if (value == check) vl++;
+        for (var violation : group.violations) {
+            if (violation.check() == check) vl++;
         }
         return vl;
     }
@@ -243,8 +239,16 @@ public class PunishmentManager implements ConfigReloadable {
 class PunishGroup {
     public final List<AbstractCheck> checks;
     public final List<ParsedCommand> commands;
-    public final Map<Long, Check> violations = new HashMap<>();
+    record Violation(long time, Check check) {}
+    final Deque<Violation> violations = new ArrayDeque<>();
     public final int removeViolationsAfter; // time to remove violations after in milliseconds
+
+    void record(Check check, long now) {
+        violations.addLast(new Violation(now, check));
+        while (!violations.isEmpty() && now - violations.getFirst().time() > removeViolationsAfter) {
+            violations.removeFirst();
+        }
+    }
 }
 
 @RequiredArgsConstructor

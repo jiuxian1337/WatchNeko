@@ -6,7 +6,6 @@ import cc.watchneko.utils.collisions.CollisionData;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
-import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.nmsutil.raycast.BlockTraversal;
 import cc.watchneko.utils.nmsutil.raycast.RaySegment;
@@ -35,10 +34,18 @@ public class InteractVisibilityUtil {
     }
 
     public static Visibility blockVisibility(PlayerData player, Vector3i blockPos, BlockFace face) {
+        if (!withinBudget(player.x, player.y, player.z, centerOf(blockPos))) return Visibility.UNKNOWN;
         return player.compensatedWorld.withRayRead(read -> {
+            player.compensatedWorld.getBlock(blockPos);
+            if (read.getFailure() != null) return Visibility.UNKNOWN;
             Visibility result = traceBlockVisibility(player, blockPos, face);
             return read.getFailure() == null ? result : Visibility.UNKNOWN;
         });
+    }
+
+    // Bound the initial DDA independently of the 30 one-cell neighbor steps.
+    static boolean withinBudget(double x, double y, double z, Vector3d center) {
+        return manhattan(x, y, z, center.x, center.y, center.z) <= 128;
     }
 
     private static Visibility traceBlockVisibility(PlayerData player, Vector3i blockPos, BlockFace face) {
@@ -72,25 +79,13 @@ public class InteractVisibilityUtil {
         return unknown ? Visibility.UNKNOWN : Visibility.OCCLUDED;
     }
 
-    public static Visibility attackVisibility(PlayerData player, PacketEntity entity) {
-        return entityVisibility(player, entity, entity.getPossibleCollisionBoxes(), false);
-    }
-
-    public static Visibility interactionVisibility(PlayerData player, PacketEntity entity, SimpleCollisionBox expandedEnvelope) {
-        return entityVisibility(player, entity, expandedEnvelope, true);
-    }
-
-    private static Visibility entityVisibility(PlayerData player, PacketEntity entity, SimpleCollisionBox envelope, boolean expand) {
-        List<SimpleCollisionBox> candidates = new ArrayList<>(4);
-        if (!entity.collectMovementBoxes(candidates)) return Visibility.UNKNOWN;
+    public static Visibility entityVisibility(PlayerData player, List<SimpleCollisionBox> candidates) {
+        if (candidates.isEmpty()) return Visibility.UNKNOWN;
         return player.compensatedWorld.withRayRead(read -> {
-            Visibility result = traceEntityVisibility(player, envelope);
-            if (read.getFailure() != null) return Visibility.UNKNOWN;
-            if (result != Visibility.OCCLUDED) return result;
+            final SimpleCollisionBox[] collisionBoxes = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
+            final RaySegment.Scratch scratch = new RaySegment.Scratch();
             for (SimpleCollisionBox box : candidates) {
-                if (expand) ReachUtils.expandInteractionBox(player, box);
-                if (box.sameBounds(envelope)) continue;
-                result = traceEntityVisibility(player, box);
+                Visibility result = traceEntityVisibility(player, box, collisionBoxes, scratch);
                 if (read.getFailure() != null) return Visibility.UNKNOWN;
                 if (result != Visibility.OCCLUDED) return result;
             }
@@ -98,15 +93,14 @@ public class InteractVisibilityUtil {
         });
     }
 
-    private static Visibility traceEntityVisibility(PlayerData player, SimpleCollisionBox targetBox) {
+    private static Visibility traceEntityVisibility(PlayerData player, SimpleCollisionBox targetBox,
+                                                    SimpleCollisionBox[] collisionBoxes, RaySegment.Scratch scratch) {
         final double[] eyeHeights = player.getPossibleEyeHeights();
         if (eyeHeights.length == 0) return Visibility.UNKNOWN;
-        final int targetBlockX = GrimMath.floor((targetBox.minX + targetBox.maxX) / 2.0D);
-        final int targetBlockY = GrimMath.floor((targetBox.minY + targetBox.maxY) / 2.0D);
-        final int targetBlockZ = GrimMath.floor((targetBox.minZ + targetBox.maxZ) / 2.0D);
-        final Vector3i targetBlock = new Vector3i(targetBlockX, targetBlockY, targetBlockZ);
-        final SimpleCollisionBox[] collisionBoxes = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
-        final RaySegment.Scratch scratch = new RaySegment.Scratch();
+        final Vector3d targetCenter = new Vector3d((targetBox.minX + targetBox.maxX) / 2,
+                (targetBox.minY + targetBox.maxY) / 2, (targetBox.minZ + targetBox.maxZ) / 2);
+        if (!withinBudget(player.x, player.y, player.z, targetCenter)) return Visibility.UNKNOWN;
+        final Vector3i targetBlock = new Vector3i(GrimMath.floor(targetCenter.x), GrimMath.floor(targetCenter.y), GrimMath.floor(targetCenter.z));
         boolean unknown = false;
 
         for (double eyeHeight : eyeHeights) {
@@ -117,12 +111,6 @@ public class InteractVisibilityUtil {
             if (targetBox.isIntersected(new SimpleCollisionBox(eyeX, eyeY, eyeZ, eyeX, eyeY, eyeZ))) {
                 return Visibility.VISIBLE;
             }
-
-            final Vector3d targetCenter = new Vector3d(
-                    (targetBox.minX + targetBox.maxX) / 2.0D,
-                    (targetBox.minY + targetBox.maxY) / 2.0D,
-                    (targetBox.minZ + targetBox.maxZ) / 2.0D
-            );
 
             if (!isRayBlocked(player, eyeX, eyeY, eyeZ, targetCenter, targetBox, collisionBoxes, scratch)) {
                 return Visibility.VISIBLE;
@@ -136,13 +124,6 @@ public class InteractVisibilityUtil {
         }
 
         return unknown ? Visibility.UNKNOWN : Visibility.OCCLUDED;
-    }
-
-    public static Visibility boxVisibility(PlayerData player, SimpleCollisionBox targetBox) {
-        return player.compensatedWorld.withRayRead(read -> {
-            Visibility result = traceEntityVisibility(player, targetBox);
-            return read.getFailure() == null ? result : Visibility.UNKNOWN;
-        });
     }
 
     private static WalkResult walkBlockNeighbors(PlayerData player, double eyeX, double eyeY, double eyeZ, double eyeHeight,

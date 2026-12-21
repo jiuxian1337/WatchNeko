@@ -105,13 +105,8 @@ AirLiquidPlace:
 FabricatedPlace:
     cancelvl: 5
 
-FarPlace:
-    cancelvl: 5
-
-PositionPlace:
-    cancelvl: 5
-
-RotationPlace:
+# Placement, block use and digging. Set -1 to record without cancelling.
+BlockRayCast:
     cancelvl: 5
 
 ScaffoldA:
@@ -228,6 +223,10 @@ Reach:
     # Sends an additional packet just before the server flushes each tick.
     # This increases bandwidth for all players and is mainly useful on 1.8 PvP servers.
     enable-post-packet: false
+
+Hitboxes:
+    # Hitbox expansion used by the independent Hitboxes check.
+    threshold: 0.03
 
 # Optional PvP policy. Results appear in the server log.
 # Detects repeated automated mining and placement aim patterns.
@@ -370,14 +369,8 @@ PingSpoofD:
     # Cap the ping-derived allowance at this many 50ms ticks.
     max-ping-ticks: 20
 
-InteractA:
-    cancelvl: 0
-
-InteractB:
-    cancelvl: 0
-
-# Right-clicking an entity through blocks. Use -1 to log without cancelling.
-InteractC:
+# Entity attacks and right clicks. Set -1 to record without cancelling.
+EntityRayCast:
     cancelvl: 0
 
 # Autoclicker

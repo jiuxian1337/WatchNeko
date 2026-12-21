@@ -19,6 +19,7 @@ import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
 import cc.watchneko.utils.nmsutil.ReachUtils;
 import cc.watchneko.utils.nmsutil.raycast.RaySegment;
+import cc.watchneko.utils.nmsutil.WorldRayTrace.BlockHitResult;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
@@ -49,6 +50,7 @@ public class BlockPlace {
     public final ItemStack itemStack;
     public final StateType material;
     public final @Nullable HitData hitData;
+    public final boolean predictionUnknown;
     public final int sequence;
     // Allocated once instead of in functions to reduce new[] calls that need to be made. Since per-instance BlockPlace is always dealt with on the same thread we can use 1 buffer array
     private final SimpleCollisionBox[] collisions = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
@@ -66,6 +68,11 @@ public class BlockPlace {
     private BlockFace face;
 
     public BlockPlace(PlayerData player, InteractionHand hand, Vector3i position, int faceId, BlockFace face, ItemStack itemStack, @Nullable HitData hitData, int sequence) {
+        this(player, hand, position, faceId, face, itemStack, new BlockHitResult(hitData, null), sequence);
+    }
+
+    public BlockPlace(PlayerData player, InteractionHand hand, Vector3i position, int faceId, BlockFace face,
+                      ItemStack itemStack, BlockHitResult hitResult, int sequence) {
         this.player = player;
         this.hand = hand;
         this.position = position;
@@ -79,7 +86,8 @@ public class BlockPlace {
             this.material = itemStack.getType().getPlacedType();
             this.isBlock = true;
         }
-        this.hitData = hitData;
+        this.hitData = hitResult.hit();
+        this.predictionUnknown = !hitResult.known();
 
         WrappedBlockState state = player.compensatedWorld.getBlock(position);
         this.replaceClicked = canBeReplaced(material, state, face);
@@ -537,6 +545,7 @@ public class BlockPlace {
     }
 
     public void set(Vector3i position, WrappedBlockState state) {
+        if (predictionUnknown) return;
         // Hack for scaffolding to be the correct bounding box
         CollisionBox box = CollisionData.getData(state.getType()).getMovementCollisionBox(player, player.getClientVersion(), state, position.getX(), position.getY(), position.getZ());
 
@@ -621,11 +630,16 @@ public class BlockPlace {
     }
 
     public void set(WrappedBlockState state) {
+        if (predictionUnknown) return;
         set(getPlacedBlockPos(), state);
     }
 
     public void resync() {
         isCancelled = true;
+    }
+
+    public boolean isPredictionUnknown() {
+        return predictionUnknown;
     }
 
     // All method with rants about mojang must go below this line

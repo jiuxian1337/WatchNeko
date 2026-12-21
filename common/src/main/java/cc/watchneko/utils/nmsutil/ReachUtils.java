@@ -167,7 +167,7 @@ public class ReachUtils {
         return getMinReachToBox(new Vector3d(player.x, player.y, player.z), player.getPossibleEyeHeights(), targetBox);
     }
 
-    static void expandInteractionBox(PlayerData player, SimpleCollisionBox targetBox) {
+    public static void expandInteractionBox(PlayerData player, SimpleCollisionBox targetBox) {
         boolean giveMovementThresholdLenience = !player.packetStateData.didLastMovementIncludePosition || player.canSkipTicks();
         if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8))
             targetBox.expand(0.1);

@@ -49,9 +49,9 @@ import cc.watchneko.checks.impl.exploit.ExploitB;
 import cc.watchneko.checks.impl.exploit.ExploitC;
 import cc.watchneko.checks.impl.groundspoof.NoFallA;
 import cc.watchneko.checks.impl.groundspoof.NoFallB;
-import cc.watchneko.checks.impl.interact.InteractA;
-import cc.watchneko.checks.impl.interact.InteractB;
-import cc.watchneko.checks.impl.interact.InteractC;
+import cc.watchneko.checks.impl.interact.BlockRayCast;
+import cc.watchneko.checks.impl.combat.EntityActionProcessor;
+import cc.watchneko.checks.impl.combat.EntityRayCast;
 import cc.watchneko.checks.impl.inventory.*;
 import cc.watchneko.checks.impl.misc.ClientBrand;
 import cc.watchneko.checks.impl.misc.GhostBlockMitigation;
@@ -121,13 +121,14 @@ public class CheckManager {
 
     public CheckManager(PlayerData player) {
         this.player = player;
+        var reach = new Reach(player);
+        var hitboxes = new Hitboxes(player);
+        var entityRayCast = new EntityRayCast(player);
         packetChecks = new ImmutableClassToInstanceMap.Builder<PacketCheck>()
                 .put(PacketOrderProcessor.class, player.packetOrderProcessor)
                 .put(AutoTotem.class, new AutoTotem(player))
-                .put(Reach.class, new Reach(player))
-                .put(InteractB.class, new InteractB(player))
+                .put(EntityActionProcessor.class, new EntityActionProcessor(player, reach, hitboxes, entityRayCast))
                 .put(FairReach.class, new FairReach(player))
-                .put(InteractC.class, new InteractC(player))
                 .put(AutoclickerA.class, new AutoclickerA(player))
                 .put(AutoclickerB.class, new AutoclickerB(player))
                 .put(PingSpoofA.class, new PingSpoofA(player))
@@ -305,11 +306,8 @@ public class CheckManager {
                 .put(MultiActionsG.class, new MultiActionsG(player))
                 .put(BadPacketsH.class, new BadPacketsH(player))
                 .put(CrashG.class, new CrashG(player))
-                .put(FarPlace.class, new FarPlace(player))
+                .put(BlockRayCast.class, new BlockRayCast(player))
                 .put(FabricatedPlace.class, new FabricatedPlace(player))
-                .put(PositionPlace.class, new PositionPlace(player))
-                .put(RotationPlace.class, new RotationPlace(player))
-                .put(InteractA.class, new InteractA(player))
                 .put(ScaffoldA.class, new ScaffoldA(player))
                 .put(ScaffoldB.class, new ScaffoldB(player))
                 .put(ScaffoldC.class, new ScaffoldC(player))
@@ -347,13 +345,10 @@ public class CheckManager {
         blockBreakChecks = new ImmutableClassToInstanceMap.Builder<BlockBreakCheck>()
                 .put(AirLiquidBreak.class, new AirLiquidBreak(player))
                 .put(WrongBreak.class, new WrongBreak(player))
-                .put(RotationBreak.class, new RotationBreak(player))
                 .put(FastBreak.class, new FastBreak(player))
                 .put(MultiBreak.class, new MultiBreak(player))
                 .put(NoSwingBreak.class, new NoSwingBreak(player))
-                .put(FarBreak.class, new FarBreak(player))
                 .put(InvalidBreak.class, new InvalidBreak(player))
-                .put(PositionBreakA.class, new PositionBreakA(player))
                 .put(PositionBreakB.class, new PositionBreakB(player))
                 .put(MultiActionsB.class, new MultiActionsB(player))
                 .build();
@@ -366,7 +361,6 @@ public class CheckManager {
                 .put(BadPacketsW.class, new BadPacketsW(player))
                 .put(TransactionOrder.class, new TransactionOrder(player))
                 .put(VehicleC.class, new VehicleC(player))
-                .put(Hitboxes.class, new Hitboxes(player)) // Hitboxes is invoked by Reach
                 .put(Baritone.class, new Baritone(player))
                 .put(ChestStealer.class, new ChestStealer(player))
                 .put(ScaffoldE.class, new ScaffoldE(player))
@@ -387,6 +381,9 @@ public class CheckManager {
                 .build();
 
         allChecks = new ImmutableClassToInstanceMap.Builder<AbstractCheck>()
+                .put(Reach.class, reach)
+                .put(Hitboxes.class, hitboxes)
+                .put(EntityRayCast.class, entityRayCast)
                 .putAll(packetChecks)
                 .putAll(positionChecks)
                 .putAll(rotationChecks)

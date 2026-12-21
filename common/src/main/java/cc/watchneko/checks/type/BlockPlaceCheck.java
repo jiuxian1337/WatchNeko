@@ -4,44 +4,8 @@ import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.BlockPlace;
-import cc.watchneko.predictionengine.MovementBlockShapes;
-import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
-import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
-import com.github.retrooper.packetevents.protocol.world.states.defaulttags.BlockTags;
-import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
-import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
-import com.github.retrooper.packetevents.util.Vector3i;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public class BlockPlaceCheck extends Check implements RotationCheck, BlockBreakCheck {
-    private static final List<StateType> weirdBoxes = new ArrayList<>();
-    private static final List<StateType> buggyBoxes = new ArrayList<>();
-
-    static {
-        // Fences and walls aren't worth checking.
-        weirdBoxes.addAll(new ArrayList<>(BlockTags.FENCES.getStates()));
-        weirdBoxes.addAll(new ArrayList<>(BlockTags.WALLS.getStates()));
-        weirdBoxes.add(StateTypes.LECTERN);
-
-        buggyBoxes.addAll(new ArrayList<>(BlockTags.DOORS.getStates()));
-        buggyBoxes.addAll(new ArrayList<>(BlockTags.STAIRS.getStates()));
-        buggyBoxes.add(StateTypes.CHEST);
-        buggyBoxes.add(StateTypes.TRAPPED_CHEST);
-        buggyBoxes.add(StateTypes.CHORUS_PLANT);
-
-        // The client changes these block states around when placing blocks, temporary desync
-        buggyBoxes.add(StateTypes.KELP);
-        buggyBoxes.add(StateTypes.KELP_PLANT);
-        buggyBoxes.add(StateTypes.TWISTING_VINES);
-        buggyBoxes.add(StateTypes.TWISTING_VINES_PLANT);
-        buggyBoxes.add(StateTypes.WEEPING_VINES);
-        buggyBoxes.add(StateTypes.WEEPING_VINES_PLANT);
-        buggyBoxes.add(StateTypes.REDSTONE_WIRE);
-    }
-
-    private final SimpleCollisionBox[] boxes = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
     protected int cancelVL;
 
     public BlockPlaceCheck(PlayerData player) {
@@ -63,43 +27,5 @@ public class BlockPlaceCheck extends Check implements RotationCheck, BlockBreakC
 
     protected boolean shouldCancel() {
         return cancelVL >= 0 && violations >= cancelVL;
-    }
-
-    protected SimpleCollisionBox getCombinedBox(final BlockPlace place) {
-        return player.compensatedWorld.withSelectionSnapshot(() -> getTargetBox(place));
-    }
-
-    private SimpleCollisionBox getTargetBox(BlockPlace place) {
-        // Alright, instead of skidding AACAdditionsPro, let's just use bounding boxes
-        Vector3i clicked = place.position;
-
-        if (weirdBoxes.contains(place.getPlacedAgainstMaterial()) || buggyBoxes.contains(place.getPlacedAgainstMaterial())) {
-            // Invert the box to give lenience
-            return new SimpleCollisionBox(clicked.getX() + 1, clicked.getY() + 1, clicked.getZ() + 1, clicked.getX(), clicked.getY(), clicked.getZ());
-        }
-
-        int size = MovementBlockShapes.interaction(
-                player,
-                place.material,
-                player.compensatedWorld.getBlock(clicked),
-                clicked.getX(),
-                clicked.getY(),
-                clicked.getZ()
-        ).downCast(boxes);
-
-        SimpleCollisionBox combined = new SimpleCollisionBox(clicked.getX(), clicked.getY(), clicked.getZ());
-        for (int i = 0; i < size; i++) {
-            SimpleCollisionBox box = boxes[i];
-            combined = new SimpleCollisionBox(
-                    Math.max(box.minX, combined.minX),
-                    Math.max(box.minY, combined.minY),
-                    Math.max(box.minZ, combined.minZ),
-                    Math.min(box.maxX, combined.maxX),
-                    Math.min(box.maxY, combined.maxY),
-                    Math.min(box.maxZ, combined.maxZ)
-            );
-        }
-
-        return combined;
     }
 }
