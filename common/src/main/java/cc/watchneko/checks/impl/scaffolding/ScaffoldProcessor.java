@@ -12,21 +12,19 @@ import com.github.retrooper.packetevents.protocol.potion.PotionTypes;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.util.Vector3i;
 
-import java.util.ArrayDeque;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 
 public final class ScaffoldProcessor extends BlockPlaceCheck {
-    private final Placements placements = new Placements();
+    private final ScaffoldPlacementQueue placements = new ScaffoldPlacementQueue();
     private final Map<ScaffoldCheck, Long> placementCancellations = new HashMap<>();
     private long cancellationTeleport;
     private UUID placementWorld;
     private long lastTeleport;
     private long lastPlacementRotation;
+    private long nextPlacementId;
 
     public ScaffoldProcessor(PlayerData player) {
         super(player);
@@ -86,13 +84,15 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         long now = System.nanoTime();
         Vector3i placed = place.getPlacedBlockPos();
         ScaffoldG jitter = player.checkManager.getCheck(ScaffoldG.class);
+        ScaffoldE sneak = player.checkManager.getCheck(ScaffoldE.class);
         boolean bridge = player.checkManager.getBlockPlaceCheck(ScaffoldB.class).isBridgePlacement(place);
         boolean candidate = jitter.isBridgePlacement(place, placed);
-        boolean overGap = (bridge || candidate) && Placement.isOverGap(place.position, placed, this::isKnownAir);
-        ScaffoldG.Snapshot snapshot = jitter.onRequest(placed, now, candidate && overGap);
+        boolean overGap = (bridge || candidate) && isOverGap(place.position, placed);
+        long id = ++nextPlacementId;
+        jitter.onRequest(id, placed, now, candidate && overGap);
         if (!bridge || !overGap) {
-            // Keep the coordinates so a retry can invalidate an older request for the same block.
-            placements.add(new Placement(place.position, placed, now, false, false, 0, null, snapshot));
+            sneak.onPlaceRequest(id, now, false);
+            placements.add(new ScaffoldPlacement(id, place.position, placed, now, false, false, 0));
             return;
         }
 
@@ -104,15 +104,15 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
             turn = Math.abs(MathUtil.getAngleDifference(player.xRot, player.lastXRot)) + Math.abs(player.yRot - player.lastYRot);
         }
         lastPlacementRotation = rotation;
-        ScaffoldE.Sneak sneak = player.checkManager.getCheck(ScaffoldE.class).sneakAtPlacement(now);
-        placements.add(new Placement(place.position, placed, now, true, grounded, turn, sneak, snapshot));
+        sneak.onPlaceRequest(id, now, true);
+        placements.add(new ScaffoldPlacement(id, place.position, placed, now, true, grounded, turn));
     }
 
     public void onPlaceConfirmed(UUID world, Vector3i support, Vector3i placed, long now) {
         if (!updatePlacementContext() || !placementWorld.equals(world)) {
             return;
         }
-        Placement confirmed = placements.confirm(support, placed, now);
+        ScaffoldPlacement confirmed = placements.confirm(support, placed, now);
         ScaffoldE sneak = player.checkManager.getCheck(ScaffoldE.class);
         ScaffoldF chain = player.checkManager.getCheck(ScaffoldF.class);
         player.checkManager.getCheck(ScaffoldG.class).onPlaceConfirmed(confirmed);
@@ -133,6 +133,20 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         int state = world.getServerSentBlockId(position.x, position.y, position.z);
         return state >= 0 && WrappedBlockState.getByGlobalId(CompensatedWorld.blockVersion, state).getType().isAir()
                 && world.getBlock(position).getType().isAir();
+    }
+
+    private boolean isOverGap(Vector3i support, Vector3i placed) {
+        Vector3i below = placed.add(0, -1, 0);
+        if (!isKnownAir(below) || !isKnownAir(below.add(0, -1, 0))) {
+            return false;
+        }
+        // The support direction identifies the two lateral cells beside the new block.
+        int sideX = placed.z - support.z;
+        int sideZ = support.x - placed.x;
+        Vector3i left = placed.add(sideX, 0, sideZ);
+        Vector3i right = placed.add(-sideX, 0, -sideZ);
+        return isKnownAir(left) && isKnownAir(right)
+                && isKnownAir(left.add(0, -1, 0)) && isKnownAir(right.add(0, -1, 0));
     }
 
     private boolean updatePlacementContext() {
@@ -160,62 +174,5 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         player.checkManager.getCheck(ScaffoldE.class).reset();
         player.checkManager.getCheck(ScaffoldF.class).reset();
         player.checkManager.getCheck(ScaffoldG.class).reset();
-    }
-
-    record Placement(Vector3i support, Vector3i placed, long nanos, boolean standardBridge,
-                     boolean grounded, float turn, ScaffoldE.Sneak sneak, ScaffoldG.Snapshot rotation) {
-        static boolean isOverGap(Vector3i support, Vector3i placed, Predicate<Vector3i> isAir) {
-            Vector3i below = placed.add(0, -1, 0);
-            if (!isAir.test(below) || !isAir.test(below.add(0, -1, 0))) {
-                return false;
-            }
-
-            // The clicked block is the bridge anchor. Check the terrain alongside the new block.
-            int sideX = placed.z - support.z;
-            int sideZ = support.x - placed.x;
-            Vector3i left = placed.add(sideX, 0, sideZ);
-            Vector3i right = placed.add(-sideX, 0, -sideZ);
-            return isAir.test(left) && isAir.test(right)
-                    && isAir.test(left.add(0, -1, 0)) && isAir.test(right.add(0, -1, 0));
-        }
-    }
-
-    static final class Placements {
-        private static final long MAX_CONFIRMATION_AGE = TimeUnit.MILLISECONDS.toNanos(750);
-        private final ArrayDeque<Placement> requests = new ArrayDeque<>();
-
-        void add(Placement request) {
-            discardExpired(request.nanos());
-            if (requests.size() == 32) {
-                requests.removeFirst();
-            }
-            requests.addLast(request);
-        }
-
-        Placement confirm(Vector3i support, Vector3i placed, long now) {
-            discardExpired(now);
-            Placement confirmed = null;
-            boolean ambiguous = false;
-            for (Iterator<Placement> iterator = requests.iterator(); iterator.hasNext(); ) {
-                Placement request = iterator.next();
-                if (now - request.nanos() < 0) break;
-                if (request.support().equals(support) && request.placed().equals(placed)) {
-                    iterator.remove();
-                    ambiguous |= confirmed != null;
-                    confirmed = request;
-                }
-            }
-            return ambiguous ? null : confirmed;
-        }
-
-        private void discardExpired(long now) {
-            while (!requests.isEmpty() && now - requests.peekFirst().nanos() > MAX_CONFIRMATION_AGE) {
-                requests.removeFirst();
-            }
-        }
-
-        void clear() {
-            requests.clear();
-        }
     }
 }

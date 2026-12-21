@@ -3,7 +3,6 @@ package cc.watchneko.checks.impl.scaffolding;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor.Placement;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.util.Vector3i;
 
@@ -29,7 +28,7 @@ public final class ScaffoldF extends Check {
         return settings.enabled() && isEnabled() && !isExemptPermission();
     }
 
-    void onPlaceConfirmed(Placement confirmed) {
+    void onPlaceConfirmed(ScaffoldPlacement confirmed) {
         Settings current = settings;
         if (current != appliedSettings) {
             reset();
@@ -55,12 +54,12 @@ public final class ScaffoldF extends Check {
 
     static final class Chain {
         private static final long MIN_PLACEMENT_GAP = TimeUnit.MILLISECONDS.toNanos(20);
-        private Placement last;
-        private Placement previous;
+        private ScaffoldPlacement last;
+        private ScaffoldPlacement previous;
         private int count;
         private double score;
 
-        Match accept(Placement placement) {
+        Match accept(ScaffoldPlacement placement) {
             long gap = last == null ? 0 : placement.nanos() - last.nanos();
             if (gap < MIN_PLACEMENT_GAP || gap > TimeUnit.MILLISECONDS.toNanos(450) || !continuesBridge(placement)) {
                 reset();
@@ -90,7 +89,7 @@ public final class ScaffoldF extends Check {
             return null;
         }
 
-        private boolean continuesBridge(Placement placement) {
+        private boolean continuesBridge(ScaffoldPlacement placement) {
             Vector3i support = placement.support();
             Vector3i placed = placement.placed();
             if (placed.y != support.y || Math.abs(placed.x - support.x) + Math.abs(placed.z - support.z) != 1

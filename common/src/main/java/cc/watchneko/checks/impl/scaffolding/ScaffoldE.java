@@ -2,17 +2,19 @@ package cc.watchneko.checks.impl.scaffolding;
 
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor.Placement;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.lists.EvictingList;
 import cc.watchneko.utils.math.GrimMath;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "ScaffoldE", description = "Short, consistent sneaks during confirmed bridging", setback = -1)
 public final class ScaffoldE extends Check {
     private final SneakPattern pattern = new SneakPattern();
+    private final Map<Long, PendingSneak> pendingSneaks = new HashMap<>();
 
     public ScaffoldE(PlayerData player) {
         super(player);
@@ -34,9 +36,16 @@ public final class ScaffoldE extends Check {
         return isTracking() && player.isTickingReliablyFor(3) ? pattern.sneakAtPlacement(now) : null;
     }
 
-    void onPlaceConfirmed(Placement placement) {
+    void onPlaceRequest(long id, long now, boolean standardBridge) {
+        pendingSneaks.values().removeIf(pending -> now - pending.nanos() > TimeUnit.MILLISECONDS.toNanos(750));
+        Sneak sneak = standardBridge ? sneakAtPlacement(now) : null;
+        pendingSneaks.put(id, new PendingSneak(sneak, now));
+    }
+
+    void onPlaceConfirmed(ScaffoldPlacement placement) {
+        PendingSneak pending = pendingSneaks.remove(placement.id());
         if (isTracking()) {
-            report(pattern.confirm(placement));
+            report(pattern.confirm(placement, pending));
         } else {
             pattern.reset();
         }
@@ -48,6 +57,7 @@ public final class ScaffoldE extends Check {
 
     void reset() {
         pattern.reset();
+        pendingSneaks.clear();
     }
 
     private void report(Match match) {
@@ -57,6 +67,9 @@ public final class ScaffoldE extends Check {
     }
 
     record Match(double deviation, double average) {
+    }
+
+    private record PendingSneak(Sneak sneak, long nanos) {
     }
 
     static final class Sneak {
@@ -75,19 +88,19 @@ public final class ScaffoldE extends Check {
         private static final long BRIDGE_WINDOW = TimeUnit.SECONDS.toNanos(4);
         private static final long PLACEMENT_WINDOW = TimeUnit.MILLISECONDS.toNanos(150);
         private final EvictingList<Integer> samples = new EvictingList<>(25);
-        private Placement lastPlacement;
+        private ScaffoldPlacement lastPlacement;
         private Sneak latest;
         private Sneak awaitingRelease;
         private long generation;
 
-        Match confirm(Placement placement) {
+        Match confirm(ScaffoldPlacement placement, PendingSneak pending) {
             if (lastPlacement != null) {
                 long gap = placement.nanos() - lastPlacement.nanos();
                 if (gap <= 0 || gap >= BRIDGE_WINDOW || !placement.support().equals(lastPlacement.placed())) {
                     breakChain();
                 }
             }
-            Sneak sneak = placement.sneak();
+            Sneak sneak = pending == null ? null : pending.sneak();
             if (sneak == null || sneak.placed || sneak.generation != generation) {
                 breakChain();
                 return null;

@@ -2,7 +2,6 @@ package cc.watchneko.checks.impl.scaffolding;
 
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.CheckData;
-import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor.Placement;
 import cc.watchneko.checks.type.ScaffoldCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.BlockPlace;
@@ -11,7 +10,9 @@ import cc.watchneko.utils.math.MathUtil;
 import com.github.retrooper.packetevents.util.Vector3i;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "ScaffoldG", description = "Repeated aim corrections during same-Y bridging", setback = -1)
@@ -20,6 +21,7 @@ public final class ScaffoldG extends ScaffoldCheck {
     private static final int WINDOW = 8, STRIDE = 2;
     private static final double MAX_TURN = 35;
     private final ArrayDeque<Snapshot> samples = new ArrayDeque<>(WINDOW);
+    private final Map<Long, Snapshot> pending = new HashMap<>();
     private final Axis yaw = new Axis(), pitch = new Axis();
     private boolean reversed, tracked;
     private Snapshot lastRequest;
@@ -110,25 +112,27 @@ public final class ScaffoldG extends ScaffoldCheck {
         if (lastRequest != null && now - lastRequest.nanos > MAX_GAP) reset();
     }
 
-    Snapshot onRequest(Vector3i placed, long now, boolean eligible) {
+    Snapshot onRequest(long id, Vector3i placed, long now, boolean eligible) {
+        pending.values().removeIf(snapshot -> now - snapshot.nanos > MAX_GAP);
         if (!eligible) {
             reset();
             return null;
         }
         if (reloadPending || (lastRequest != null && !lastRequest.connects(placed, now))) reset();
-        long id = lastRequest == null ? 1 : lastRequest.id + 1;
-        lastRequest = new Snapshot(generation, id, now, placed, yaw.positive, yaw.negative,
+        long sequence = lastRequest == null ? 1 : lastRequest.id + 1;
+        lastRequest = new Snapshot(generation, sequence, now, placed, yaw.positive, yaw.negative,
                 pitch.positive, pitch.negative, reversed, tracked);
+        pending.put(id, lastRequest);
         finishInterval();
         return lastRequest;
     }
 
-    void onPlaceConfirmed(Placement placement) {
+    void onPlaceConfirmed(ScaffoldPlacement placement) {
         if (reloadPending || !isTracking() || placement == null) {
             reset();
             return;
         }
-        Snapshot sample = placement.rotation();
+        Snapshot sample = pending.remove(placement.id());
         if (sample == null || sample.generation != generation || sample.id <= confirmedId) return;
         long previous = confirmedId;
         confirmedId = sample.id;
@@ -175,6 +179,7 @@ public final class ScaffoldG extends ScaffoldCheck {
 
     void reset() {
         reloadPending = false;
+        pending.clear();
         if (lastRequest == null) return;
         generation++;
         lastRequest = null;
