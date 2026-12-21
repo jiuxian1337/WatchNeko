@@ -4,14 +4,14 @@
 # 版权所有 © 2025 DefineOutside 及贡献者 / 遵循 GPLv3 开源协议
 
 alerts:
-    # 除了向有权限的玩家发送作弊vl外，是否还在控制台中打印作弊vl消息？
+    # 除发给有权限的玩家外，同时在控制台打印作弊提醒
     print-to-console: true
-    # 是否在其他子服中发送控制台的作弊信息
+    # 同一代理下各子服之间转发作弊提醒
     # 如果正在使用Velocity，你必须在Velocity的配置中启用` bungee-plugin-message-channel `。
     proxy:
-        # 作弊消息是否应该发送到连接到代理的子服?
+        # 把本服的作弊提醒发给同一代理下的其他子服
         send: true
-        # 此服务器是否接收来自其他子服的作弊消息？
+        # 接收其他子服发来的作弊提醒
         receive: true
 
     hover:
@@ -24,11 +24,12 @@ alerts:
 verbose:
     # 是否在控制台中打印verbose信息
     print-to-console: false
-# 是否检查更新
+
+# 启动时在控制台打印当前版本号（不检查更新）
 check-for-updates: true
 
 client-brand:
-    # 这意味着如果客户端型号匹配以下正则表达式，它将不会将其客户端版本显示在聊天栏中
+    # 客户端型号匹配以下正则表达式时不提示
     ignored-clients:
         - "^vanilla$"
         - "^fabric$"
@@ -40,15 +41,14 @@ client-brand:
     disconnect-blacklisted-forge-versions: true
 
 spectators:
-    # 隐藏拥有 watchneko.spectator 权限的玩家，不管其是否正在旁观
+    # 隐藏拥有 watchneko.spectate 权限的玩家，不管其是否正在旁观
     hide-regardless: false
-    # 观察者在这些世界不会隐藏
+    # 只在这些世界隐藏；留空表示所有世界都隐藏
     allowed-worlds:
         - ""
 
-# 在玩家无法接收 WatchNeko的 transaction 数据包后,多少秒对玩家进行踢出
+# 玩家多久没有回应 transaction 数据包就踢出。单位：秒，默认 60
 # 踢出原因为: disconnect.timeout
-# 玩家超时踢出时间（默认 = 60 秒）
 max-transaction-time: 60
 
 # Enable this to stop cancelling pongs received from players.
@@ -63,40 +63,35 @@ movement:
     # 玩家连接时选择移动引擎。设为 unified 使用统一模拟。
     engine: unified
 
-# 是否对重复的移动数据包进行撤销?
-# 这可以修复 "bucket desync". https://bugs.mojang.com/browse/MC-12363,不过Mojang已经在1.21修复了这个问题
-# 这仅仅适用于1.8服务器中使用1.17-1.20.5版本的玩家
+# 撤销重复的移动数据包，修复 1.8 服务器上 1.17–1.20.5 玩家的 "bucket desync"
+# https://bugs.mojang.com/browse/MC-12363（Mojang 已在 1.21 修复）
 cancel-duplicate-packet: true
 
-# 是否忽视重复的数据包中的玩家转头
+# 处理重复数据包时忽略其中的转头数据
 ignore-duplicate-packet-rotation: false
 
 mitigate-damage:
     enabled: true
 
 Simulation:
-    # 当玩家合法时，我们应该将总优势乘以多少
-    # 这是默认配置的样子（x 轴 = seconds ，y 轴 = 1/1000 方块）: https://www.desmos.com/calculator/d4ufgxrxer
+    # 玩家表现正常时，总优势乘以多少
+    # 默认配置的衰减曲线（x 轴 = 秒，y 轴 = 1/1000 方块）: https://www.desmos.com/calculator/d4ufgxrxer
     setback-decay-multiplier: 0.999
     # 玩家移动偏移量判定阈值（单位：方块）
-    # 已针对 Optifine 优化三角函数表，若设为 0.001 可减少 FastMath 误报
-    # 如果此补偿不起作用，则反作弊记录此玩家作弊
+    # 针对 OptiFine 的 FastMath 误报，可设为 0.001
     threshold: 0.03
-    # 在玩家受到回弹之前，1 ticks 的判定阈值
-    # 假设作弊者与模拟移动的阈值（threshold）是0.0945，该项目设置的是0.07，玩家会立即被回弹到合适的位置
+    # 单 tick 偏移超过多少就立即拉回
+    # 例如 threshold 为 0.0945 时，设成 0.07 会立即拉回
     # -1 关闭
     immediate-setback-threshold: -1
-    # 在玩家受到回弹之前，累计回弹的阈值
-    # 假设作弊者与模拟移动的阈值（threshold）是0.0945，并且触发了10次，应为0.9450
-    # 而你设置的值为0.94 ， 作弊者会受到回弹
+    # 累计偏移超过多少就拉回
+    # 例如 threshold 为 0.0945、触发 10 次时累计 0.9450，设成 0.94 会拉回
     # -1 关闭
     max-advantage: 3
-    # 在默认配置的50秒后，玩家将从4块跑到1块
-    # 这是为了防止玩家收集过多的违规行为，并且永远无法清除所有的违规行为
-    # 这是默认配置的样子（x 轴 = seconds ，y 轴 = 1/1000 方块）: https://www.desmos.com/calculator/4lovswdarj
+    # 累计优势上限。默认配置下 50 秒后从 4 格衰减到 1 格
+    # 默认配置的衰减曲线（x 轴 = 秒，y 轴 = 1/1000 方块）: https://www.desmos.com/calculator/4lovswdarj
     max-ceiling: 4
-    # 设置回退的违规等级阈值
-    # 1 为旧行为
+    # 达到多少违规等级才拉回。1 为旧行为
     setback-violation-threshold: 1
 
 # 检查玩家是否穿墙
@@ -188,18 +183,17 @@ NoSlowC:
     max-additional-candidates: 64
 
 VelocityA:
-    # 当玩家合法时，我们应该将总优势乘以多少
+    # 玩家表现正常时，总优势乘以多少
     setback-decay-multiplier: 0.999
-    # 我们应该为玩家的移动创建多大的偏移量？
-    # 从可能的移动中以方块为单位测量
+    # 偏移量判定阈值（单位：方块），从可能的移动中测量
     threshold: 0.03
-    # 在玩家受到回弹之前，1 ticks 的违规行为有多大？
+    # 单 tick 偏移量超过多少立即拉回
     # -1 关闭
     immediate-setback-threshold: 0.1
-    # 在我们开始遭遇回弹之前，我们的优势有多大?
+    # 累计优势达到多少后拉回
     # -1 关闭
     max-advantage: 1
-    # 这是为了防止玩家收集过多的违规行为，并且永远无法清除所有的违规行为
+    # 累计优势上限
     max-ceiling: 4
 
 VelocityB:
@@ -210,14 +204,14 @@ VelocityB:
 TimerA:
     setbackvl: 10
     # 玩家卡顿时可以累积以供以后使用的毫秒数
-    # 如果设置得太高，可能会允许 1.8 快速使用/快速治疗/快速弓箭绕过，120 毫秒似乎是一个很好的平衡
+    # 设得太高会允许 1.8 的快速使用/快速治疗/快速弓箭绕过；120 毫秒是平衡点
     drift: 120
 
 # 限制玩家移动与实时时间的差距，防止滥用 TimerA 的平衡机制。
 TimerLimit:
-    # 在检查玩家的延迟时对timer balance进行限制, 防止滥用
-    # 在合法玩家的延迟超过这个延迟阈值时可能会造成误拉回
-    # 填写-1则关闭
+    # 检查延迟时限制 timer balance 的 ping 阈值
+    # 合法玩家延迟超过此值可能被误拉回
+    # -1 关闭
     ping-abuse-limit-threshold: 1000
 
 # 与 TimerA 相同的检查方法，但适用于坐骑
@@ -226,13 +220,13 @@ VehicleTimer:
     setbackvl: 10
 
 Reach:
-    # 我们应该将碰撞箱扩大多少？ 0.0005 应该检测到 3.0005+ reach
+    # 碰撞箱扩大多少。0.0005 能检测到 3.0005 以上的攻击距离
     #
-    # 在 1.9-1.18.1（不是 1.18.2）或某些客户端/服务器组合中存在 0.03 距离的增加，因为
-    # 协议更改和限制。 对于 1.8 服务器上的 1.7/1.8 客户端，此检查功能最为强大。
+    # 1.9-1.18.1（不含 1.18.2）或某些客户端/服务器组合因协议变更存在 0.03 的距离增加。
+    # 这个检查在 1.8 服务器上的 1.7/1.8 客户端效果最好。
     threshold: 0.03
-    # 我们应该取消我们知道不可能的命中吗？
-    # 3.00-3.03 命中可能会通过，但仍会被标记，因为数据包顺序限制
+    # 是否取消明确不可能的命中
+    # 3.00-3.03 的命中可能通过，但仍会记录，受数据包顺序限制
     block-impossible-hits: true
     # 每个 tick 末、服务器刷新前额外发送一个数据包。
     # 会增加所有玩家的带宽占用，主要适用于 1.8 PvP 服务器。
@@ -646,8 +640,7 @@ transaction-skip-limit: 50
 # 填写-1则关闭
 max-ping-out-of-flying: 1000
 
-# 限制玩家在使用鞘翅飞行时使用烟花加速的延迟
-# 这可以解决高延迟的玩家可以使用鞘翅时一直使用 1 个烟花就可以加速
+# 限制鞘翅烟花加速的延迟，防止高延迟玩家用一个烟花持续加速
 # 填写-1则关闭
 max-ping-firework-boost: 1000
 
@@ -655,7 +648,7 @@ history:
     enabled: true
     # 使用 /watchneko history <player> 时每页显示多少条记录
     entries-per-page: 15
-    # history 指令中插入的服务器名称？如果多个服务器共用同一数据库则很有用
+    # history 指令中显示的服务器名；多个服务器共用同一数据库时用来区分来源
     server-name: Prison
     database:
         # 本地存储使用 SQLITE，外部数据库使用 MYSQL。仅在重启服务器后生效

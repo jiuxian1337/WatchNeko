@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  * step count every time.
  *
  * <p>Upstream adds global VL, so it stays in the {@code Analysis} group, and does not block attacks for
- * this path; neither does this build.
+ * this path.
  */
 @CheckData(
         name = "AnalysisI",

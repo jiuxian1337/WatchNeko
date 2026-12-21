@@ -8,8 +8,7 @@ import cc.watchneko.player.PlayerData;
 /**
  * The z-factor verdict of {@link AnalysisJ}, as a check of its own.
  *
- * <p>Upstream blocks attacks for 5.5 s on this path, the longest of the three, which is why the default
- * window is not zero.
+ * <p>Upstream blocks attacks for 5.5 s on this path, the longest of the three.
  */
 @CheckData(
         name = "AnalysisL",

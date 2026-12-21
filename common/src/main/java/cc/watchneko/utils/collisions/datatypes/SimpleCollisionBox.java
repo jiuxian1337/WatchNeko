@@ -213,6 +213,11 @@ public class SimpleCollisionBox implements CollisionBox {
         return vectors;
     }
 
+    public boolean sameBounds(SimpleCollisionBox other) {
+        return minX == other.minX && minY == other.minY && minZ == other.minZ
+                && maxX == other.maxX && maxY == other.maxY && maxZ == other.maxZ;
+    }
+
     public CollisionBox encompass(SimpleCollisionBox other) {
         this.minX = Math.min(this.minX, other.minX);
         this.minY = Math.min(this.minY, other.minY);

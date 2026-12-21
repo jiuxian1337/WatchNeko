@@ -236,6 +236,14 @@ public class PacketEntity extends TypedPacketEntity {
                 && newPacketLocation != null && newPacketLocation.appendMovementBoxes(boxes);
     }
 
+    /** Discard partial output when either interpolation window is incomplete. */
+    public boolean collectMovementBoxes(List<SimpleCollisionBox> boxes) {
+        boxes.clear();
+        if (appendMovementBoxes(boxes) && !boxes.isEmpty()) return true;
+        boxes.clear();
+        return false;
+    }
+
     public boolean hasPendingMovement() {
         return pendingMovementBoxes != null;
     }

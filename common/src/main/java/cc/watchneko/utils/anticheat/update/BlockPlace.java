@@ -8,6 +8,7 @@ import cc.watchneko.utils.collisions.blocks.DoorHandler;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
+import cc.watchneko.utils.nmsutil.raycast.RotationRaycast;
 import cc.watchneko.utils.data.HitData;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.latency.CompensatedWorld;
@@ -17,6 +18,7 @@ import cc.watchneko.utils.nmsutil.BoundingBoxSize;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.RaySegment;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
@@ -57,6 +59,7 @@ public class BlockPlace {
     public Vector3f cursor;
     @Getter
     private boolean isCancelled;
+    public RotationRaycast rotation;
     @Getter
     private int faceId;
     @Getter
@@ -642,13 +645,14 @@ public class BlockPlace {
 
         final double distance = player.compensatedEntities.self.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) + 3;
         Vector3dm eyePos = new Vector3dm(player.x, player.y + player.getEyeHeight(), player.z);
-        Vector3dm endReachPos = eyePos.clone().add(new Vector3dm(look.getX() * distance, look.getY() * distance, look.getZ() * distance));
-        Vector3dm intercept = ReachUtils.calculateIntercept(box, eyePos, endReachPos).first();
+        RaySegment.Hit hit = new RaySegment.Scratch().intersect(RaySegment.from(eyePos, look, distance), box);
 
         // Bring this back to relative to the block
         // The player didn't even click the block... (we should force resync BEFORE we get here!)
-        if (intercept == null) return new Vector3dm();
+        if (hit == null) return new Vector3dm();
 
+        Vector3d point = hit.point();
+        Vector3dm intercept = new Vector3dm(point.x, point.y, point.z);
         intercept.setX(intercept.getX() - box.minX);
         intercept.setY(intercept.getY() - box.minY);
         intercept.setZ(intercept.getZ() - box.minZ);

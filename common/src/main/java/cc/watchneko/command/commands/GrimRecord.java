@@ -141,8 +141,8 @@ public class GrimRecord implements BuildableCommand {
                         .literal("record")
                         .literal("stop")
                         .permission(PERMISSION)
-                        // A name, not a player selector: the player may well have disconnected, and the
-                        // whole point of stop is that an interrupted recording can still be resolved.
+                        // A name, not a player selector: the player may have disconnected, and stop
+                        // must still resolve the interrupted recording.
                         .required("target", StringParser.stringParser(), RECORDED_PLAYER_SUGGESTIONS)
                         .required("action", StringParser.stringParser(), ACTION_SUGGESTIONS)
                         .handler(this::handleStop));
@@ -448,9 +448,8 @@ public class GrimRecord implements BuildableCommand {
     /**
      * Uploads a closed session, keeping it in the registry unless the upload succeeds.
      *
-     * <p>The samples are the expensive part — they cannot be re-recorded, because the moment has passed.
-     * A failed upload therefore changes nothing: the admin fixes whatever was wrong and runs the same
-     * command again.
+     * <p>The samples cannot be re-recorded once the moment has passed, so a failed upload keeps them:
+     * the admin fixes the problem and runs the same command again.
      */
     private void upload(final @NonNull Sender sender, final RecordingSession session) {
         final CloudGateway gateway = CloudGateway.current();
@@ -505,8 +504,8 @@ public class GrimRecord implements BuildableCommand {
     /**
      * Says whether the recording was interrupted, so an admin can decide to discard it before uploading.
      *
-     * <p>A recording that spans a disconnect is still valid training data — each sample stands on its own —
-     * but it is not the continuous run the admin thought they were making, and they should know.
+     * <p>A recording that spans a disconnect is still valid training data, but it is not the continuous
+     * run the admin intended.
      */
     private static String describeInterruptions(final RecordingSession session) {
         if (session.interruptions() == 0) {

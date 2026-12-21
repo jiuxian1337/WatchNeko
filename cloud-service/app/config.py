@@ -55,7 +55,7 @@ quota:
   samples_per_minute: 6000
 
 training:
-  # 训练后端：logistic（无依赖，永远可用）或 lightgbm（需要 OpenMP 运行时）。
+  # 训练后端：logistic（无额外依赖）或 lightgbm（需要 OpenMP 运行时）。
   trainer: logistic
   # 自动重训周期（秒）。设为 0 关闭自动重训，只保留控制台手动触发。
   interval_seconds: 3600

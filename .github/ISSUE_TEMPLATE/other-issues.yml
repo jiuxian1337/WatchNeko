@@ -5,7 +5,7 @@ body:
     -   type: textarea
         attributes:
             label: Describe the bug and how to replicate it
-            description: A video, or detailed instructions to help replicate the issue would help.
+            description: A video or detailed instructions to replicate the issue.
             placeholder: |
                 Step 1. Do this
                 Step 2. Then do this
@@ -15,10 +15,10 @@ body:
 
     -   type: textarea
         attributes:
-            label: Grim version
+            label: WatchNeko version
             description: |
                 Provide the git commit or the version in the jar's name.
-            placeholder: A example would be b85c2d0 or grim version 2.3.5, etc
+            placeholder: For example, b85c2d0 or 26.12.21
         validations:
             required: true
 

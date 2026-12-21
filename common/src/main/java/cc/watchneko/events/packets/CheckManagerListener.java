@@ -20,6 +20,7 @@ import cc.watchneko.utils.inventory.Inventory;
 import cc.watchneko.utils.latency.CompensatedWorld;
 import cc.watchneko.utils.math.VectorUtils;
 import cc.watchneko.utils.nmsutil.*;
+import cc.watchneko.utils.nmsutil.WorldRayTrace.PickProfile;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -65,7 +66,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeWaterLavaSnowBucket(PlayerData player, ItemStack held, StateType toPlace, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, StateTypes.AIR, false, true, true);
+        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.POUR_BUCKET);
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), held, data, sequence);
 
@@ -113,7 +114,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.z = player.packetStateData.lastClaimedPosition.getZ();
 
             boolean lastSneaking = player.isSneaking;
-            player.isSneaking = snapshot.isSneaking();
+            player.isSneaking = snapshot.sneaking();
 
             if (player.inVehicle()) {
                 Vector3d posFromVehicle = BoundingBoxSize.getRidingOffsetFromVehicle(player.compensatedEntities.self.getRiding(), player);
@@ -131,8 +132,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
             }
 
             player.compensatedWorld.startPredicting();
-            handleBlockPlaceOrUseItem(snapshot.getWrapper(), player);
-            player.compensatedWorld.stopPredicting(snapshot.getWrapper());
+            handleBlockPlaceOrUseItem(snapshot, player);
+            player.compensatedWorld.stopPredicting(snapshot.wrapper());
 
             player.x = lastX;
             player.y = lastY;
@@ -192,7 +193,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
     }
 
-    private static void handleBlockPlaceOrUseItem(PacketWrapper<?> packet, PlayerData player) {
+    private static void handleBlockPlaceOrUseItem(BlockPlaceSnapshot snapshot, PlayerData player) {
+        PacketWrapper<?> packet = snapshot.wrapper();
         // Legacy "use item" packet
         if (packet instanceof WrapperPlayClientPlayerBlockPlacement place &&
                 PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
@@ -233,7 +235,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
             // The offhand is unable to interact with blocks like this... try to stop some desync points before they happen
             if ((!player.isSneaking || onlyAir) && place.getHand() == InteractionHand.MAIN_HAND) {
                 Vector3i blockPosition = place.getBlockPosition();
-                BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), place.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, null, true, false, false), place.getSequence());
+                BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), place.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), place.getSequence());
+
+                blockPlace.rotation = snapshot.rotation();
 
                 // Right-clicking a trapdoor/door/etc.
                 StateType placedAgainst = blockPlace.getPlacedAgainstMaterial();
@@ -268,7 +272,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 placedWith = player.inventory.getOffHand();
             }
 
-            BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), face, placedWith, WorldRayTrace.getNearestBlockHitResult(player, null, true, false, false), place.getSequence());
+            BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), face, placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), place.getSequence());
+            blockPlace.rotation = snapshot.rotation();
             // At this point, it is too late to cancel, so we can only flag, and cancel subsequent block places more aggressively
             player.checkManager.onPostFlyingBlockPlace(blockPlace);
 
@@ -281,7 +286,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeBucket(PlayerData player, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, null, true, false, true);
+        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.FILL_BUCKET);
 
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
@@ -360,7 +365,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void placeLilypad(PlayerData player, InteractionHand hand, int sequence) {
-        HitData data = WorldRayTrace.getNearestBlockHitResult(player, null, true, false, true);
+        HitData data = WorldRayTrace.getNearestBlockHitResult(player, PickProfile.LILY_PAD);
 
         if (data != null) {
             // A lilypad cannot replace a fluid
@@ -741,7 +746,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
-        // 被撤销的input不应该再进入模拟
+        player.packetStateData.inboundOrder++;
+        // Cancelled input must not enter the simulation
         if (event.isCancelled()
                 || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
                 || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
@@ -778,7 +784,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             boolean realTp = player.getSetbackTeleportUtil().pendingConfirmIds.remove(teleportConfirm.getTeleportId());
 
             if (!realTp
-                    // 26.3没在confirm的时候没C03 所以这里不做处理
+                    // On 26.3+ the confirmation is not followed by a C03 packet
                     && !PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3)) {
                 event.setCancelled(true);
                 player.onPacketCancel();
@@ -902,7 +908,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
             } else {
                 // Anti-air place
-                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(), packet.getFaceId(), packet.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, null, true, false, false), packet.getSequence());
+                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(), packet.getFaceId(), packet.getFace(), placedWith, WorldRayTrace.getNearestBlockHitResult(player, PickProfile.PLACE), packet.getSequence());
                 blockPlace.cursor = packet.getCursorPosition();
 
                 if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_11) && player.getClientVersion().isOlderThan(ClientVersion.V_1_11)) {
@@ -951,7 +957,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 } else { // Legit place
                     player.checkManager.getBaritone().onPlaceRequest(blockPlace);
                     player.checkManager.getBlockPlaceCheck(ScaffoldProcessor.class).onPlaceRequest(blockPlace);
-                    player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
+                    player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking, blockPlace.rotation));
                 }
             }
         }

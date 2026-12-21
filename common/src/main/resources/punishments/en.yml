@@ -52,8 +52,7 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "GroundSpoof"
-            - "NoFallA"
-            - "NoFallB"
+            - "NoFall"
         commands:
             - "1:1 [log]"
             - "10:5 [alert]"

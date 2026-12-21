@@ -32,13 +32,13 @@ import java.util.regex.Pattern;
  * <p>Completion inserts missing keys and keeps operator values. The version marker and a renamed
  * check's section header may be updated in place. Running it twice adds nothing the second time.
  *
- * <p>The parser is deliberately small: it understands the shape these four files actually use (nested
- * mappings, scalar leaves, inline comments and block sequences). It does not try to be a YAML
- * implementation, and it does not need to be — the input is a file this project ships.
+ * <p>The parser understands the shape these four files use (nested mappings, scalar leaves, inline
+ * comments and block sequences). It is not a general YAML implementation because the input is a file
+ * this project ships.
  */
 final class ConfigCompleter {
 
-    /** The files that get completed. {@code punishments.yml} is absent on purpose: it is user-defined data. */
+    /** The files that get completed. {@code punishments.yml} is user-defined data and is not included. */
     private static final String[] SOURCES = {"config", "messages", "discord"};
 
     /** The file that carries the version marker. Only {@code config.yml} has one. */
@@ -94,8 +94,7 @@ final class ConfigCompleter {
     /**
      * Checks that a completed file still parses, before it replaces the operator's own.
      *
-     * <p>An interface so the merge logic stays testable without a YAML implementation, and so the real
-     * check can be swapped for one that always passes if a future platform cannot carry SnakeYAML.
+     * <p>An interface so the check can be replaced when a platform cannot carry SnakeYAML.
      */
     interface Validation {
         /** @return a description of the problem, or {@code null} when the text parses */
@@ -115,7 +114,7 @@ final class ConfigCompleter {
         }
     };
 
-    /** Swappable so a test can drive the failure path without writing invalid YAML by hand. */
+    /** The check used before replacing the operator's file. */
     static Validation validation = SNAKEYAML_VALIDATION;
 
     private static Object loadYaml(final String yaml) {
@@ -155,8 +154,7 @@ final class ConfigCompleter {
                     + "); the file was left untouched");
         }
 
-        // Rewriting an operator's file is worth an undo button, and this only happens when something
-        // actually changes, so the backup cannot be overwritten on every start.
+        // Back up only when something changes, so the backup is not overwritten on every start.
         final File backup = new File(file.getParentFile(), source + ".yml.bak");
         Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
         writeAtomically(file, rendered);

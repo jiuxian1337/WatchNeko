@@ -77,7 +77,6 @@ public final class Cinematic extends Check implements RotationCheck {
                         stackPitch.clear();
                     }
                 }
-                // 当熵值不一致时，重置 cinematic2 状态
                 if (shannonYaw.size() != 1 || shannonPitch.size() != 1 ||
                         !shannonYaw.iterator().next().equals(shannonPitch.iterator().next())) {
                     this.isTotallyNotCinematic = 20;
@@ -95,20 +94,12 @@ public final class Cinematic extends Check implements RotationCheck {
         updateCinematic(rotationUpdate);
     }
 
-    /**
-     * 更新 cinematic2 状态逻辑
-     */
     private void updateCinematic2(RotationUpdate rotationUpdate, boolean cinematic2Flag) {
-        // 原 function.allowed-cinematic 配置项已移除，固定按默认值 false 处理：
-        // 原条件 `isTotallyNotCinematic > 0 || !allowed` 中 allowed 恒为 false，条件恒成立，
-        // 因此永远不判定为 cinematic2
+        // function.allowed-cinematic was removed; cinematic2 is always false.
         this.isTotallyNotCinematic--;
         rotationUpdate.setCinematic2(false);
     }
 
-    /**
-     * 更新 cinematic 状态逻辑
-     */
     private void updateCinematic(RotationUpdate rotationUpdate) {
 
         float deltaPitch = rotationUpdate.getProcessor().getDeltaPitch();
@@ -143,12 +134,11 @@ public final class Cinematic extends Check implements RotationCheck {
         } else {
             cinematicTicks = Math.max(cinematicTicks - 1, 0);
         }
-        // 限制 cinematicTicks 的上限
         if (cinematicTicks > 5) {
             cinematicTicks--;
         }
 
-        // 原 function.allowed-cinematic 配置项已移除，固定按默认值 false：永不判定为 cinematic
+        // function.allowed-cinematic was removed; cinematic is always false.
         rotationUpdate.setCinematic(false);
 
         if (rotationUpdate.isCinematic() && cinematicTicks > 3) {

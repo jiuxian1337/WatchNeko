@@ -13,8 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY run.py ./
 
-# Everything worth keeping lives on one volume: the generated config.yaml and the SQLite database
-# beside it. Nothing is configured by environment variable.
+# Runtime state lives on one volume: the generated config.yaml and the SQLite database beside it.
+# Nothing is configured by environment variable.
 VOLUME ["/data"]
 
 EXPOSE 8000

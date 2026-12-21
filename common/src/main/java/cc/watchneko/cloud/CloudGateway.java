@@ -290,9 +290,8 @@ public final class CloudGateway {
         try {
             action.run();
         } catch (Throwable ignored) {
-            // Logging must never be what breaks detection. The plugin logger resolves through the running
-            // plugin instance, which is absent in headless contexts and not ready during the earliest
-            // startup; there it fails with an Error rather than an Exception.
+            // The plugin logger resolves through the running plugin instance, which is absent in headless
+            // contexts and not ready during the earliest startup; there it fails with an Error.
         }
     }
 

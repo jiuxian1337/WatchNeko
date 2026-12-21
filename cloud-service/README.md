@@ -25,13 +25,13 @@ WARNING 请修改密码后重启；该密码只在这里和配置文件里出现
 
 然后访问 `http://<host>:8000/admin/`。
 
-需要 Python 3.12+。Linux 下 `lightgbm` 开箱可用；macOS 需要额外的 OpenMP 运行时，见[训练后端](#训练后端)。
+需要 Python 3.12+。Linux 下 `lightgbm` 可直接使用；macOS 需要额外的 OpenMP 运行时，见[训练后端](#训练后端)。
 
 ---
 
 ## 配置
 
-**没有环境变量。** 服务读取一个 YAML 文件，**首次启动时自动生成**，之后不再覆盖——改完重启生效。
+**没有环境变量。** 服务读取一个 YAML 文件，**首次启动时自动生成**，之后不再覆盖；改完重启生效。
 
 ```bash
 .venv/bin/python run.py                      # 默认读 ./config.yaml
@@ -65,7 +65,7 @@ training:
 
 删掉任意一项会退回默认值；`port: 0` 这类非法值会在启动时报错并指出是哪一项。
 
-**`config.yaml` 与数据库都不进版本库**（已在 `.gitignore` 里）——前者含明文密码。
+**`config.yaml` 与数据库都不进版本库**（已在 `.gitignore` 里），前者含明文密码。
 
 Docker 下整份配置和数据都在一个卷里：
 
@@ -108,7 +108,7 @@ docker compose logs cloud     # 这里能看到生成的管理员密码
 
 租户与密钥存在 SQLite 的 `tenants` 表里，密钥**只存 SHA-256 摘要**，明文仅在创建或轮换时显示一次。界面上有「复制」按钮，关掉对话框就无法再取得明文。
 
-轮换会**立即**让旧 key 失效，没有重叠期。正在用旧 key 的服务器会立刻开始 401，轮换确认框里写明了这一点。
+轮换会**立即**让旧 key 失效，没有重叠期。正在用旧 key 的服务器会立刻开始 401。
 
 ### 配额
 
@@ -128,7 +128,7 @@ docker compose logs cloud     # 这里能看到生成的管理员密码
 
 | 后端 | 依赖 | 说明 |
 | --- | --- | --- |
-| `logistic` | 无 | 纯 Python 批量梯度下降，确定性，永远可用 |
+| `logistic` | 无 | 纯 Python 批量梯度下降，确定性，无额外依赖 |
 | `lightgbm` | `lightgbm` + `scikit-learn` | 梯度提升树；`deterministic=True`、`force_row_wise=True` |
 
 在 `config.yaml` 的 `training.trainer` 里选，默认 `logistic`。两者产出的模型都可服务：`predictor_from_artifact` 能从各自产物重建打分器（logistic 从权重，LightGBM 从 booster 模型字符串）。
@@ -139,7 +139,7 @@ LightGBM 的 macOS 轮子不带 OpenMP 运行时，`import lightgbm` 会报 `Lib
 
 macOS 上有两条路：
 
-1. `brew install libomp` —— 需要能写 `/usr/local`。
+1. `brew install libomp`，需要能写 `/usr/local`。
 2. 写不了 `/usr/local` 时，把 conda-forge 的 `llvm-openmp` 取进 venv 并给 LightGBM 的 dylib 加 rpath：
 
 ```bash
@@ -165,7 +165,7 @@ codesign --force --sign - "$LGB"          # install_name_tool 会破坏签名
 
 **阈值随模型一起推导并下发**，投票阈值留在插件侧（`analysis-window-size` / `min-cheat-votes`）。这样换模型不需要改插件配置。
 
-**发布自动执行，出错时自动回滚**：错误率过高或裁决分布异常时退回上一个模型。回滚不删除任何东西，被回滚的模型仍保留在历史里。
+**发布自动执行，出错时自动回滚**：错误率过高或裁决分布异常时退回上一个模型。
 
 ---
 
@@ -183,7 +183,7 @@ SSH_EXTRA_OPTS="-o StrictHostKeyChecking=accept-new" ./deploy.sh ...
 
 1. 计算本地代码指纹
 2. 上传（`.venv`、`config.yaml`、数据库都不进包）
-3. 重算服务器指纹逐文件比对 —— 不一致即报错
+3. 重算服务器指纹逐文件比对，不一致即报错
 
 主机密钥的信任策略不写死在脚本里，用 `SSH_EXTRA_OPTS` 由你的机器决定。认证走你的 ssh 配置，密码不进仓库。
 
@@ -195,7 +195,7 @@ SSH_EXTRA_OPTS="-o StrictHostKeyChecking=accept-new" ./deploy.sh ...
 bash /opt/watchneko-cloud-analysis/start.sh
 ```
 
-`start.sh` 用 `BASH_SOURCE` 推导自身目录，不硬编码路径——MCSManager 会把工作目录设成实例目录，相对路径在那儿会指错地方。它也 `exec` 掉 shell，SIGTERM 才能直达 uvicorn 完成优雅关闭。
+`start.sh` 用 `BASH_SOURCE` 推导自身目录，不硬编码路径；MCSManager 会把工作目录设成实例目录，相对路径在那儿会指错地方。它也 `exec` 掉 shell，SIGTERM 才能直达 uvicorn 完成优雅关闭。
 
 ### 反向代理
 

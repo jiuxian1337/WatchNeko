@@ -33,7 +33,7 @@ def main() -> None:
     service = build_service(settings)
 
     if created:
-        # Printed, not just written: the first run has to be usable without the operator opening a file.
+        # Printed so the first run is usable without the operator opening the file.
         log.warning("已生成配置文件 %s", arguments.config)
         log.warning("管理员账号 %s，密码 %s", settings.admin_username, settings.admin_password)
         log.warning("请修改密码后重启；该密码只在这里和配置文件里出现。")

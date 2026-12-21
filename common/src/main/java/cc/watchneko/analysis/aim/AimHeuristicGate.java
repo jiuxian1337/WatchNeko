@@ -48,9 +48,9 @@ public final class AimHeuristicGate {
     /**
      * The same guard for a tick that carried no rotation.
      *
-     * <p>Only the timing applies: the exclusions above describe a rotation that cannot be trusted, and a
-     * tick without one is neither trustworthy nor untrustworthy. The reference additionally waits a full
-     * second after a teleport before emitting its synthetic no-rotation event.
+     * <p>Only the teleport grace period applies: the exclusions above concern rotation updates, not ticks
+     * without one. The reference additionally waits a full second after a teleport before emitting its
+     * synthetic no-rotation event.
      */
     public static boolean blocksNoRotation(final PlayerData player) {
         return System.currentTimeMillis() - player.lastServerTeleport < NO_ROTATION_TELEPORT_GRACE_MS;
@@ -82,7 +82,7 @@ public final class AimHeuristicGate {
      *
      * <p>{@link RotationUpdate#getDelta()} is {@code to - from}. The reference constructs its event as
      * {@code new RotationEvent(profile, to, from)} into a record whose fields are {@code (from, to)}, so
-     * every one of its {@code getDelta()} calls is really {@code from - to} — the opposite sign. Three
+     * every one of its {@code getDelta()} calls returns {@code from - to}, the opposite sign. Three
      * things depend on it: the randomizer flaw only tests {@code delta > 1.5}, so it would otherwise also
      * fire on downward flicks; the pattern check's subtraction between consecutive deltas is negated, which
      * changes which vectors are considered repeats; and the smooth check's {@code atan2(x, y)} is mirrored.

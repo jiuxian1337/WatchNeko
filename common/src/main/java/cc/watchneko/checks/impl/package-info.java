@@ -7,8 +7,7 @@
  * {@code PacketOrderProcessor} that owns a family of sub-checks, and a sub-detection that only exists to be
  * driven by one of those entry points.
  *
- * <p>Everything else lives elsewhere, even when only checks use it: helpers and data holders go to
- * {@code cc.watchneko.utils}, feature extraction and verdict policy to {@code cc.watchneko.analysis}, and
- * anything that talks to the cloud to {@code cc.watchneko.cloud}.
+ * <p>Helpers and data holders go to {@code cc.watchneko.utils}, feature extraction and verdict policy to
+ * {@code cc.watchneko.analysis}, and anything that talks to the cloud to {@code cc.watchneko.cloud}.
  */
 package cc.watchneko.checks.impl;

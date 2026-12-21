@@ -10,7 +10,7 @@
 
 ## 目录
 
-- [颜色代码怎么写](#颜色代码怎么写)
+- [颜色代码](#颜色代码)
 - [prefix — 前缀](#prefix--前缀)
 - [作弊提醒的格式](#作弊提醒的格式)
 - [开关类提示](#开关类提示)
@@ -23,7 +23,7 @@
 
 ---
 
-## 颜色代码怎么写
+## 颜色代码
 
 这个文件支持**两套**写法，可以混用。
 
@@ -57,7 +57,7 @@
 prefix: "&7[&bWatchNeko&7]"
 ```
 
-显示为 `[WatchNeko]`——灰色方括号，青色文字。
+显示为 `[WatchNeko]`：灰色方括号，青色文字。
 
 ### 写法二：`<标签>` （MiniMessage）
 
@@ -101,7 +101,7 @@ prefix: "&7[&bWatchNeko&7]"
 prefix: "&8[&6我的服务器&8]"
 ```
 
-### 关于文件开头的注释
+### 文件开头的注释
 
 文件第一行是：
 
@@ -109,7 +109,7 @@ prefix: "&8[&6我的服务器&8]"
 # » 表示 » (相当于缩小版的 >>), ANSI和UTF-8的显示方式有所不同,有时你甚至可以看到乱码.
 ```
 
-这条注释是在说明 `»` 在某些控制台编码下会显示成乱码，不用改。
+`»` 在某些控制台编码下会显示成乱码，这条注释不用改。
 
 ---
 
@@ -185,8 +185,8 @@ FastMath: false
 | `%version%` | 玩家的游戏版本 |
 | `%brand%` | 客户端型号（vanilla / lunarclient / forge 等） |
 | `%client%` | 和 `%brand%` 完全一样，两种写法都行 |
-| `%h_sensitivity%` | 玩家的**水平**鼠标灵敏度（0–200） |
-| `%v_sensitivity%` | 玩家的**垂直**鼠标灵敏度（0–200） |
+| `%h_sensitivity%` | 插件根据转向估算的**水平**客户端灵敏度（0–200） |
+| `%v_sensitivity%` | 插件根据转向估算的**垂直**客户端灵敏度（0–200） |
 | `%fast_math%` | 客户端是否用了 FastMath，显示 `true` 或 `false`（OptiFine 相关） |
 | `%tps%` | 服务器当前的 TPS，保留两位小数，比如 `19.98` |
 | `%grim_version%` | 插件版本号，比如 `26.09.27.2` |
@@ -303,7 +303,7 @@ upload-log-upload-failure: "%prefix% &c上载此日志时出错, 有关详细信
 
 用在 `/watchneko log <编号>` 和 `/watchneko dump` 上。`%url%` 会变成上传后的网址。
 
-> **上传到哪里？** 默认上传到 `https://paste.grim.ac/`。如果你有自己的粘贴服务，可以用启动参数改：`-Dwatchneko.paste-url=你的地址`。
+> 默认上传到 `https://paste.grim.ac/`。有自己的粘贴服务时，可以用启动参数改：`-Dwatchneko.paste-url=你的地址`。
 
 ### 权限/环境错误
 
@@ -338,9 +338,9 @@ disconnect:
 | `error` | 处理数据包时出错 |
 | `blacklisted-forge` | 用了被拉黑的 Forge 版本（1.18.2–1.19.3，自带攻击距离修改） |
 
-### 关于 `<lang:...>`
+### `<lang:...>`
 
-`<lang:disconnect.timeout>` 的意思是「**用玩家客户端自带的翻译**」。这样英文客户端看到英文，中文客户端看到中文，不用你自己翻译。
+`<lang:disconnect.timeout>` 使用**玩家客户端自带的翻译**：英文客户端看到英文，中文客户端看到中文。
 
 想改成自定义文字：
 
@@ -374,7 +374,7 @@ profile:
     - "&7======================"
 ```
 
-变量和 `alerts-hover-format` 一样（见上面的 [`alerts-hover-format` 变量表](#alerts-hover-format--鼠标悬停显示的内容)）。想删掉某一行，直接把那一行删掉；想加中文说明，改文字就行。
+变量和 `alerts-hover-format` 一样（见上面的 [`alerts-hover-format` 变量表](#alerts-hover-format--鼠标悬停显示的内容)）。
 
 > ⚠️ 写了上面表格之外的变量（比如 `%violation_count%`），它会**原样显示**在游戏里。没有「总违规次数」这类变量，想看历史请用 `/watchneko history`。
 
@@ -464,7 +464,7 @@ grim-history-entry: "%prefix% &8[&f%server%&8] &b失败 &f%check% (x&c%vl%&f) &7
 [WatchNeko] [Prison] 失败 Reach (x12) 3.14000 blocks (5m 前)
 ```
 
-> `3.14000 blocks` 是 Reach 检测自己输出的额外信息。**注意这部分是英文的、且格式由各个检测自己决定**——有的检测没有额外信息，那个位置就是空的。
+> `3.14000 blocks` 是 Reach 检测自己输出的额外信息。**这部分是英文的、格式由各个检测自己决定**；有的检测没有额外信息，那个位置就是空的。
 
 **想精简**：
 
@@ -562,11 +562,11 @@ grim-history-entry: "%prefix% &8[&7%server%&8] &c%check% &7x&c%vl% &8| &7%verbos
 
 | 现象 | 原因 |
 |---|---|
-| 显示成了 `&c` 这样的乱码 | 用了 `&` 但插件没解析——检查是不是漏了引号，或者 YAML 语法错误 |
+| 显示成了 `&c` 这样的乱码 | 用了 `&` 但插件没解析：检查是不是漏了引号，或者 YAML 语法错误 |
 | 中文变成问号 | 文件编码不是 UTF-8。用支持 UTF-8 的编辑器（VS Code、Notepad++）另存为 UTF-8 |
 | 悬停文字不显示 | `config.yml` 里 `alerts.hover.enabled` 是 `false` |
 | 点击没反应 | `config.yml` 里 `alerts.click.enabled` 是 `false` |
-| 提醒里 `%verbose%` 是空的 | 正常——不是所有检测都会提供额外信息 |
+| 提醒里 `%verbose%` 是空的 | 正常，不是所有检测都会提供额外信息 |
 | `<newline>` 直接显示出来了 | 写法有误，注意是尖括号包起来的 `<newline>`，不是 `%newline%` |
 
 ---

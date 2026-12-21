@@ -534,8 +534,8 @@ public class CheckManager {
     /**
      * Tells every rotation check that this packet moved the player without rotating.
      *
-     * <p>Kept out of {@link #onRotationUpdate} on purpose: the rotation sequence position must keep
-     * counting real rotations only, or every attack anchor would drift.
+     * <p>Kept out of {@link #onRotationUpdate}: the rotation sequence position must count real
+     * rotations only, or every attack anchor would drift.
      */
     public void onNoRotationUpdate() {
         for (RotationCheck check : rotationChecks.values()) {

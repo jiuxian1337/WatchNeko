@@ -53,7 +53,7 @@ public final class RecordingLifecycle {
                 });
                 installed = true;
             } catch (final RuntimeException error) {
-                // A recording convenience must never take the plugin down on startup.
+                // Subscription failure is logged; recording still works, paused sessions just do not resume.
                 LogUtil.error("Could not subscribe recording lifecycle listener", error);
             }
         }

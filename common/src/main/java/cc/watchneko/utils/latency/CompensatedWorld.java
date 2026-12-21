@@ -15,6 +15,7 @@ import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.PacketEntityShulker;
 import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Vector3dm;
+import cc.watchneko.utils.nmsutil.raycast.RaycastCompleteness;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
@@ -66,6 +67,7 @@ public class CompensatedWorld {
     private final Long2ObjectOpenHashMap<Object> pendingColumns = new Long2ObjectOpenHashMap<>();
     private final Long2IntOpenHashMap selectionBeforePrediction = new Long2IntOpenHashMap();
     private boolean readSelectionSnapshot;
+    private RayRead rayRead;
     private boolean replacingWorld;
     private DimensionType sentDimension;
     private String sentWorldName;
@@ -478,30 +480,44 @@ public class CompensatedWorld {
     }
 
     public WrappedBlockState getBlock(int x, int y, int z) {
+        BaseChunk section = null;
+        if (rayRead != null) {
+            if (replacingWorld) return rayRead.missing(RaycastCompleteness.WORLD_REPLACEMENT);
+            if (y < minHeight || y >= maxHeight || noNegativeBlocks && y < 0) return airData;
+            long key = chunkPositionToLong(x >> 4, z >> 4);
+            if (pendingColumns.containsKey(key)) return rayRead.missing(RaycastCompleteness.PENDING_COLUMN);
+            Column column = chunks.get(key);
+            if (column == null) return rayRead.missing(RaycastCompleteness.UNLOADED_CHUNK);
+            int index = (y - minHeight) >> 4;
+            if (index < column.chunks().length) section = column.chunks()[index];
+            if (section == null) return rayRead.missing(RaycastCompleteness.MISSING_SECTION);
+            if (!sentBlocks.isEmpty() && sentBlocks.containsKey(new Vector3i(x, y, z).getSerializedPosition())) {
+                return rayRead.missing(RaycastCompleteness.PENDING_BLOCK);
+            }
+        }
         if (noNegativeBlocks && y < 0) return airData;
         if (readSelectionSnapshot && !selectionBeforePrediction.isEmpty()) {
             int state = selectionBeforePrediction.getOrDefault(new Vector3i(x, y, z).getSerializedPosition(), -1);
             if (state >= 0) return WrappedBlockState.getByGlobalId(blockVersion, state);
         }
 
-        return getMovementBlock(x, y, z);
+        return section == null ? getMovementBlock(x, y, z) : readSection(section, x, y - minHeight, z);
     }
 
     private WrappedBlockState getMovementBlock(int x, int y, int z) {
+        Column column = getChunk(x >> 4, z >> 4);
+        y -= minHeight;
+        if (column == null || y < 0 || (y >> 4) >= column.chunks().length) return airData;
+        BaseChunk chunk = column.chunks()[y >> 4];
+        return chunk == null ? airData : readSection(chunk, x, y, z);
+    }
+
+    private WrappedBlockState readSection(BaseChunk chunk, int x, int y, int z) {
         try {
-            Column column = getChunk(x >> 4, z >> 4);
-
-            y -= minHeight;
-            if (column == null || y < 0 || (y >> 4) >= column.chunks().length) return airData;
-
-            BaseChunk chunk = column.chunks()[y >> 4];
-            if (chunk != null) {
-                return chunk.get(blockVersion, x & 0xF, y & 0xF, z & 0xF);
-            }
+            return chunk.get(blockVersion, x & 0xF, y & 0xF, z & 0xF);
         } catch (Exception ignored) {
+            return rayRead == null ? airData : rayRead.missing(RaycastCompleteness.READ_FAILED);
         }
-
-        return airData;
     }
 
     // Not direct power into a block
@@ -645,6 +661,26 @@ public class CompensatedWorld {
     public boolean isChunkLoaded(int chunkX, int chunkZ) {
         long chunkPosition = chunkPositionToLong(chunkX, chunkZ);
         return chunks.containsKey(chunkPosition);
+    }
+
+    /** Tracks the owner and all indirect getBlock reads inside a shape factory. */
+    public static final class RayRead {
+        @Getter private RaycastCompleteness failure;
+
+        private WrappedBlockState missing(RaycastCompleteness reason) {
+            if (failure == null) failure = reason;
+            return airData;
+        }
+    }
+
+    public <T> T withRayRead(java.util.function.Function<RayRead, T> query) {
+        RayRead previous = rayRead;
+        rayRead = new RayRead();
+        try {
+            return withSelectionSnapshot(() -> query.apply(rayRead));
+        } finally {
+            rayRead = previous;
+        }
     }
 
     public void addToCache(Column chunk, int chunkX, int chunkZ) {

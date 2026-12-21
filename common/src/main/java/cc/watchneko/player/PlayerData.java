@@ -260,8 +260,8 @@ public class PlayerData implements GrimUser {
      * Set when a teleport is sent, cleared once the first rotation packet after it has been handled.
      *
      * <p>This is the reference implementation's {@code ignoreFirstTick}. It is a one-shot flag rather
-     * than a time window on purpose: the packet the client produces immediately after reconciling a
-     * teleport is the unreliable one, and it may arrive well after the teleport or not at all.
+     * than a time window: the packet the client produces immediately after reconciling a teleport is
+     * the unreliable one, and it may arrive well after the teleport or not at all.
      */
     public boolean ignoreNextRotation;
     public MainSupportingBlockData mainSupportingBlockData = new MainSupportingBlockData(null, false);

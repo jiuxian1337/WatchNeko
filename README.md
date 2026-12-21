@@ -33,7 +33,7 @@
 
 ### 方式一：自动更新（推荐）
 
-用 **[WatchNekoLoader](https://github.com/jiuxian1337/WatchNekoLoader)** —— 安装一次，以后每次开服都会自动下载最新的反作弊。
+用 **[WatchNekoLoader](https://github.com/jiuxian1337/WatchNekoLoader)**：安装一次，以后每次开服都会自动下载最新的反作弊。
 
 1. 从 [WatchNekoLoader Releases](https://github.com/jiuxian1337/WatchNekoLoader/releases) 下载 `.jar`
 2. 丢进服务器的 `plugins` 文件夹
@@ -96,7 +96,7 @@
 - **矿透行为**
 - **崩服**
 - **漏洞利用**
-- 以及更多....
+- 以及更多……
 
 共有 **180 多项** 检测，但不能保证识别所有作弊方式。
 
@@ -131,11 +131,11 @@
 
 **会不会误判合法玩家？** 有可能。默认只踢不封；处罚方式可在 `punishments.yml` 中调整。
 
-**能和别的反作弊一起装吗？** 和 Grim、EdGrim 等其它Grim分支不能。其它反作弊还未测试，可以自己动手试下
+**能和别的反作弊一起装吗？** 和 Grim、EdGrim 等其它Grim分支不能。其它反作弊未测试，可自行验证。
 
 **里面有 AI 辅助编写的代码吗？** 有。部署前请在测试服验证检测结果和服务器兼容性。
 
-**要钱吗？** 不要，永久开源免费
+**要钱吗？** 不要，开源免费
 
 ## 遇到问题
 

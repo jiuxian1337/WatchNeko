@@ -1,27 +1,27 @@
 # `discord.yml` 详解
 
-这个文件让作弊提醒**推送到你的 Discord 频道**，手机上也能收到。
+把作弊提醒**推送到你的 Discord 频道**。
 
 位置：`plugins/WatchNeko/discord.yml`
 
 改完之后输入 `/watchneko reload` 生效。
 
-> ⚠️ **光开这个文件不够。** 还需要在 [`punishments.yml`](punishments.md) 里给对应的检测加上 `[webhook]` 命令，否则不会有任何东西发出去。默认配置里已经加好了。
+> ⚠️ 还需要在 [`punishments.yml`](punishments.md) 里给对应的检测加上 `[webhook]` 命令，否则不会有任何东西发出去。默认配置里已经加好了。
 
 ---
 
 ## 目录
 
-- [5 分钟配好](#5-分钟配好)
+- [配置步骤](#配置步骤)
 - [所有设置逐项说明](#所有设置逐项说明)
 - [可用变量](#可用变量)
-- [消息长什么样](#消息长什么样)
+- [通知效果](#通知效果)
 - [调试与排错](#调试与排错)
 - [完整示例](#完整示例)
 
 ---
 
-## 5 分钟配好
+## 配置步骤
 
 ### 第一步：在 Discord 创建 Webhook
 
@@ -30,7 +30,7 @@
 3. 点 **新 Webhook**，给它起个名字（比如 `反作弊`）
 4. 点 **复制 Webhook URL**
 
-得到的地址长这样：
+得到的地址：
 
 ```text
 https://discord.com/api/webhooks/1234567890123456789/abcdefghijklmnopqrstuvwxyz-ABCDEF
@@ -55,9 +55,9 @@ webhook: "https://discord.com/api/webhooks/你复制的完整地址"
 
 ### 第四步：测试
 
-**必须触发一个检测**才能验证 Discord 是否工作。最直接的办法是开个小号用外挂飞一下，或者故意触发一个容易触发的检测。
+**必须触发一个检测**才能验证 Discord 是否工作：用测试账号触发一个容易触发的检测。
 
-> ⚠️ **`/watchneko sendalert` 测不出 Discord 是否配好了**：它只发游戏内提醒，不经过 Discord。
+> ⚠️ **`/watchneko sendalert` 测不出 Discord 是否配好了**：它只发游戏内提醒。
 
 ---
 
@@ -73,8 +73,6 @@ enabled: false
 |---|---|
 | `false`（默认） | **关闭**。什么都不发 |
 | `true` | 开启 |
-
-**装好插件后默认是关的**，必须手动改成 `true`。
 
 ### `webhook`
 
@@ -184,7 +182,7 @@ violation-content:
     - "**服务器**: 生存服"
 ```
 
-> 最后那行 `**服务器**: 生存服` 是**固定文字**——如果你有多个子服共用一个 webhook，这样能区分是哪个服发的。
+> 最后那行 `**服务器**: 生存服` 是**固定文字**，多个子服共用一个 webhook 时用来区分是哪个服发的。
 
 ---
 
@@ -210,13 +208,13 @@ violation-content:
 
 > **注意两点**：
 > 1. `%check%` 和 `%violations%` 是 **Discord 专用的**，游戏内提醒里用不了
-> 2. `%description%`（检测说明）和 `%verbose%`（额外数据）**写在 `violation-content` 里无效**——前者游戏内才有，后者是插件自动加的独立字段
+> 2. `%description%`（检测说明）和 `%verbose%`（额外数据）**写在 `violation-content` 里无效**：前者游戏内才有，后者是插件自动加的独立字段
 
 ---
 
-## 消息长什么样
+## 通知效果
 
-一条通知在 Discord 里长这样：
+通知示例：
 
 ```text
 ┌─────────────────────────────────────────┐  ← 左侧是 embed-color 的竖线
@@ -249,14 +247,14 @@ violation-content:
 
 > 上面这些是固定的，配置文件改不了。
 
-### 关于频率限制
+### 频率限制
 
 Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 
 - 消息会**排队**发送（先进先出），不会因为同时触发很多检测而丢失
 - 收到 Discord 返回的 **429（请求过多）**时，会读取响应头里的重置时间，**等到限制解除再继续发**
 
-**如果你的服务器外挂很多，提醒会明显延迟**——因为队列是一条一条发的。
+外挂很多时提醒会明显延迟，因为队列是一条一条发的。
 
 > 具体的限额由 Discord 决定，插件不做限制，也**不会**在延迟时告诉你。想减少延迟：
 
@@ -267,14 +265,14 @@ Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 
 ## 调试与排错
 
-### 完全没收到消息
+### 收不到消息
 
 按顺序检查：
 
-1. **`enabled` 是不是 `true`**？默认是 `false`
-2. **`punishments.yml` 里有没有 `[webhook]`**？没有的话永远不发
-3. **`/watchneko reload` 了没有**？
-4. **看控制台有没有报错**。webhook 地址格式不对会打印错误
+1. **`enabled` 为 `true`**（默认 `false`）
+2. **`punishments.yml` 里有 `[webhook]`**；没有就不会发
+3. **执行过 `/watchneko reload`**
+4. **控制台没有报错**；webhook 地址格式不对会打印错误
 5. **验证地址是否有效**：把地址贴到浏览器打开。**地址有效时**会返回一段 JSON 报错（大意是「不能用 GET 访问」），**地址无效时**才是 404。看到 JSON 报错说明地址是对的
 
 ### 控制台报错对照
@@ -288,9 +286,9 @@ Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 | `Encountered status code 404` | Webhook 不存在 | 同上 |
 | `Exception caught while sending a Discord webhook alert` | 网络问题 | 检查服务器能不能访问 discord.com |
 
-### 国家级网络问题
+### 中国大陆无法连接
 
-**如果你的服务器在中国大陆**，可能连不上 `discord.com`。
+服务器在中国大陆时可能连不上 `discord.com`。
 
 解决办法：
 
@@ -305,7 +303,7 @@ Discord 对 Webhook 有发送频率限制。插件已经自动处理了：
 
 ## 完整示例
 
-### 极简版（只想要个通知）
+### 极简版
 
 ```yaml
 enabled: true
@@ -317,7 +315,7 @@ violation-content:
     - "**%player%** 触发了 **%check%**（第 %violations% 次）"
 ```
 
-### 完整版（信息齐全）
+### 完整版
 
 ```yaml
 enabled: true

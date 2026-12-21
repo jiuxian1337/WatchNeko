@@ -66,9 +66,8 @@ public class GhostBlockMitigation extends BlockPlaceCheck {
     @Override
     public void onReload(ConfigManager config) {
         allow = config.getBooleanElse("exploit.allow-building-on-ghostblocks", true);
-        // The key was misspelled here for a long time ("for" vs the "if" the configs ship), so the
-        // shipped value was never read and every server silently ran on the default. Read the shipped
-        // spelling first and keep the old one as a fallback for anyone who already edited it.
+        // The shipped key is distance-to-check-if-ghostblocks; older builds read the misspelled key
+        // distance-to-check-for-ghostblocks. Accept both, preferring the shipped spelling.
         int configured = config.getIntElse("exploit.distance-to-check-if-ghostblocks",
                 config.getIntElse("exploit.distance-to-check-for-ghostblocks", 2));
         distance = configured;

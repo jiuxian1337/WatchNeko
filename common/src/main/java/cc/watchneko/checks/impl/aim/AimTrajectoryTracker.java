@@ -231,6 +231,7 @@ final class AimTrajectoryTracker implements AttackSignalListener {
 
     enum ProjectionFailure implements TargetProjection {
         PENDING_MOVEMENT("pending-movement"),
+        INCOMPLETE_MOVEMENT("incomplete-movement"),
         PITCH_LIMIT("pitch-limit"),
         DISTANCE("distance"),
         OVERLAPPING_TARGET("overlapping-target");

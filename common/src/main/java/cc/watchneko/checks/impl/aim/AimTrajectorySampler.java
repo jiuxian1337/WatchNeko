@@ -16,6 +16,7 @@ import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.RaySegment;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
@@ -38,6 +39,7 @@ public final class AimTrajectorySampler {
     private final AimZ braking;
     private final AimTrajectoryTracker tracker = new AimTrajectoryTracker();
     private final List<SimpleCollisionBox> movementBoxes = new ArrayList<>(8);
+    private final RaySegment.Scratch rayScratch = new RaySegment.Scratch();
     private int targetId;
     private PacketEntity target;
     private UUID world;
@@ -246,28 +248,26 @@ public final class AimTrajectorySampler {
         double minYaw = Math.min(Math.min(first, second), Math.min(third, fourth));
         double maxYaw = Math.max(Math.max(first, second), Math.max(third, fourth));
 
+        if (!target.collectMovementBoxes(movementBoxes)) return ProjectionFailure.INCOMPLETE_MOVEMENT;
         Vector3dm eye = new Vector3dm(player.x, eyeY, player.z);
         Vector3dm look = ReachUtils.getLook(player, yaw, pitch);
         SimpleCollisionBox possible = target.getPossibleCollisionBoxes().expand(LEGACY_COLLISION_BORDER + player.getMovementThreshold());
-        boolean couldHit = intersects(possible, eye, look, 6);
+        boolean couldHit = intersects(possible, RaySegment.from(eye, look, 6));
         boolean canReach = couldHit && couldReach(eye, look);
         return new TargetAngles(centerYaw, minYaw, maxYaw, minPitch, maxPitch, couldHit, canReach);
     }
 
     private boolean couldReach(Vector3dm eye, Vector3dm look) {
-        movementBoxes.clear();
-        if (!target.appendMovementBoxes(movementBoxes)) return false;
         double reach = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
+        RaySegment ray = RaySegment.from(eye, look, reach);
         for (SimpleCollisionBox box : movementBoxes) {
-            if (intersects(box.expand(LEGACY_COLLISION_BORDER), eye, look, reach)) return true;
+            if (intersects(box.expand(LEGACY_COLLISION_BORDER), ray)) return true;
         }
         return false;
     }
 
-    private static boolean intersects(SimpleCollisionBox box, Vector3dm eye, Vector3dm look, double range) {
-        Vector3dm end = new Vector3dm(eye.getX() + look.getX() * range, eye.getY() + look.getY() * range,
-                eye.getZ() + look.getZ() * range);
-        return ReachUtils.isVecInside(box, eye) || ReachUtils.calculateIntercept(box, eye, end).first() != null;
+    private boolean intersects(SimpleCollisionBox box, RaySegment ray) {
+        return ray.startsInside(box) || Double.isFinite(rayScratch.intersectDistanceSquared(ray, box));
     }
 
     private static float viewYaw(double x, double z) {

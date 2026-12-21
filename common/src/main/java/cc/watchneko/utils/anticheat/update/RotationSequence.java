@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * The ordered stream of rotation updates a player produced, plus the attack signal anchored in it.
  *
- * <p>This is the central, framework-free seam a check can consume instead of parsing
- * {@code PacketType.Play.Client.INTERACT_ENTITY} itself. It records two things only:
+ * <p>A check consumes this seam instead of parsing {@code PacketType.Play.Client.INTERACT_ENTITY}
+ * itself. It records two things:
  *
  * <ul>
  *   <li>that a rotation update was observed, which advances the sequence position;
@@ -15,9 +15,7 @@ import java.util.List;
  *       every {@link AttackSignalListener}.
  * </ul>
  *
- * <p>The position is a count of rotation updates, not wall-clock time, so a check can locate an attack
- * in the rotation-update sequence and centre a sample window on it. Nothing here touches PacketEvents,
- * so it can be driven without a server.
+ * <p>The position is a count of rotation updates, not wall-clock time. It does not depend on PacketEvents.
  */
 public final class RotationSequence {
     private final List<AttackSignalListener> listeners = new ArrayList<>(2);

@@ -4,12 +4,12 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.MovementBlockShapes;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
+import cc.watchneko.utils.nmsutil.raycast.RotationRaycast;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.util.Vector3i;
 import lombok.Getter;
-import lombok.Setter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,8 +24,7 @@ public final class BlockBreak {
     private final PlayerData player;
     @Getter
     private boolean cancelled;
-    @Getter @Setter
-    private boolean rotationViolationReported;
+    public RotationRaycast rotation;
 
     public BlockBreak(PlayerData player, Vector3i position, BlockFace face, int faceId, DiggingAction action, int sequence, WrappedBlockState block) {
         this.player = player;

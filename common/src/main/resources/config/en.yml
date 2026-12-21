@@ -4,14 +4,14 @@
 # Copyright 2025 DefineOutside and contributors, Licensed under GPLv3.
 
 alerts:
-    # In addition to broadcasting alerts to players, should they also be sent to the console?
+    # Also print alerts to the console
     print-to-console: true
-    # This controls whether/how alerts are shared between servers connected to your proxy.
+    # Share alerts between servers connected to the same proxy
     # You must have 'bungee-plugin-message-channel' enabled in your Velocity's configuration if Velocity is in use.
     proxy:
-        # Should alerts be sent to other servers connected to your proxy?
+        # Send this server's alerts to other servers connected to your proxy
         send: true
-        # Should the alerts received from other servers be announced to this server?
+        # Receive alerts from other servers connected to your proxy
         receive: true
 
     hover:
@@ -27,7 +27,7 @@ verbose:
 check-for-updates: true
 
 client-brand:
-    # This means it won't broadcast their brand to operators if the brand matches the following regexes
+    # Clients matching these regexes do not trigger the brand broadcast
     ignored-clients:
         - "^vanilla$"
         - "^fabric$"
@@ -39,13 +39,13 @@ client-brand:
     disconnect-blacklisted-forge-versions: true
 
 spectators:
-    # Hide players with the watchneko.spectator permission regardless of whether they are spectating
+    # Hide players with the watchneko.spectate permission regardless of whether they are spectating
     hide-regardless: false
-    # Will make spectators hidden only in these worlds, keep blank to allow all worlds
+    # Hide only in these worlds; leave blank to hide in all worlds
     allowed-worlds:
         - ""
 
-# How long should players have until we kick them for timing out? Default = 60 seconds
+# Kick players who have not answered a transaction for this many seconds. Default = 60
 max-transaction-time: 60
 
 # Enable this to stop cancelling pongs received from players.
@@ -60,37 +60,34 @@ movement:
     # Applies to new connections. Set legacy to use the previous movement engine.
     engine: unified
 
-# Should the duplicate movement packet be cancelled?
-# Mojang has fixed this issue in 1.21. This was their attempt to fix the "bucket desync". https://bugs.mojang.com/browse/MC-12363
-# This setting only applies to 1.17-1.20.5 clients on 1.8 servers.
+# Cancel duplicate movement packets. Fixes the "bucket desync" for 1.17-1.20.5 clients on 1.8 servers
+# https://bugs.mojang.com/browse/MC-12363 (fixed by Mojang in 1.21)
 cancel-duplicate-packet: true
 
-# Whether or not to ignore the rotation in duplicate packets
+# Ignore rotation in duplicate packets
 ignore-duplicate-packet-rotation: false
 
 mitigate-damage:
     enabled: true
 
 Simulation:
-    # How much should we multiply total advantage by when the player is legit
-    # This is what the default config looks like (x axis = seconds, y axis = 1/1000 block): https://www.desmos.com/calculator/d4ufgxrxer
+    # Multiplier applied to total advantage while the player behaves normally
+    # Default decay curve (x = seconds, y = 1/1000 blocks): https://www.desmos.com/calculator/d4ufgxrxer
     setback-decay-multiplier: 0.999
-    # How large of an offset from the player's movement should we create a violation for?
-    # Measured in blocks from the possible movement.
-    # Lower values catch more, but also flag players using OptiFine's faster math more often.
+    # Movement offset threshold in blocks.
+    # 0.001 reduces OptiFine FastMath false positives.
     threshold: 0.03
-    # How large of a violation in a tick before the player gets immediately setback?
+    # Offset in a single tick that triggers an immediate setback
     # -1 to disable
     immediate-setback-threshold: -1
-    # How large of an advantage over all ticks before we start to setback?
+    # Accumulated offset that triggers a setback
     # -1 to disable
     max-advantage: 3
-    # After 50 seconds with default config, the player will go from 4 blocks -> 1 block of advantage
-    # This is to stop the player from gathering too many violations and never being able to clear them all
-    # Default advantage ceiling (x axis = seconds, y axis = 1/1000 block): https://www.desmos.com/calculator/4lovswdarj
+    # Accumulated advantage ceiling. With the default, 4 blocks decays to 1 after 50 seconds
+    # Default decay curve (x = seconds, y = 1/1000 blocks): https://www.desmos.com/calculator/4lovswdarj
     max-ceiling: 4
-    # Violation level threshold for setback
-    # 1 for old behavior
+    # Violation level required for a setback
+    # 1 is the old behavior
     setback-violation-threshold: 1
 
 # Checks to see if a player entered a block during a movement
@@ -183,18 +180,17 @@ NoSlowC:
     max-additional-candidates: 64
 
 VelocityA:
-    # How much should we multiply total advantage by when the player is legit
+    # Multiplier applied to total advantage while the player behaves normally
     setback-decay-multiplier: 0.999
-    # How large of an offset from the player's velocity should we create a violation for?
-    # Measured in blocks from the possible velocity
+    # Offset threshold in blocks, measured from the possible movement
     threshold: 0.03
-    # How large of a violation in a tick before the player gets immediately setback?
+    # Single-tick offset that triggers an immediate setback
     # -1 to disable
     immediate-setback-threshold: 0.1
-    # How large of an advantage over all ticks before we start to setback?
+    # Accumulated advantage required before a setback
     # -1 to disable
     max-advantage: 1
-    # This is to stop the player from gathering too many violations and never being able to clear them all
+    # Accumulated advantage ceiling
     max-ceiling: 4
 
 VelocityB:
@@ -205,13 +201,13 @@ VelocityB:
 TimerA:
     setbackvl: 10
     # Milliseconds that the player can accumulate for later use when they fall behind
-    # Could potentially allow 1.8 fast use/fast heal/fast bow bypasses if set too high, 120 ms seems like a good balance
+    # Too high allows 1.8 fast use/fast heal/fast bow bypasses; 120 ms is the balance point
     drift: 120
 
 # This check limits abuse of the TimerA balance by preventing the player's movement falling too far behind realtime
 TimerLimit:
-    # Ping at which the check will start to limit timer balance, to prevent abuse.
-    # Can cause some setbacks for legitimate players but only if they are over this ping threshold.
+    # Ping threshold above which timer balance is limited
+    # Legitimate players above this ping can be setback
     # -1 to disable
     ping-abuse-limit-threshold: 1000
 
@@ -221,13 +217,13 @@ VehicleTimer:
     setbackvl: 10
 
 Reach:
-    # How much should we expand hitboxes by? 0.0005 should detect 3.0005+ reach
+    # Hitbox expansion. 0.0005 detects reach above 3.0005
     #
-    # There is 0.03 forced expansion with 1.9-1.18.1 (not 1.18.2), or some client/server combinations due to
-    # protocol changes and limitations. This check is most powerful with 1.7/1.8 clients on 1.8 servers.
+    # 1.9-1.18.1 (not 1.18.2) or some client/server combinations have a 0.03 distance increase from
+    # protocol changes. This check performs best with 1.7/1.8 clients on 1.8 servers.
     threshold: 0.03
-    # Should we cancel hits that we know are impossible?
-    # 3.00-3.03 hits may go through but still be flagged, due to packet order limitations
+    # Cancel hits known to be impossible
+    # Hits of 3.00-3.03 may pass unflagged but are still recorded, due to packet order limits
     block-impossible-hits: true
     # Sends an additional packet just before the server flushes each tick.
     # This increases bandwidth for all players and is mainly useful on 1.8 PvP servers.
@@ -648,15 +644,15 @@ transaction-skip-limit: 50
 # To disable, use -1
 max-ping-out-of-flying: 1000
 
-# Maximum ping when a firework boost is removed from the player.
-# This prevents high latency players from being able to use 1 firework boost with an elytra forever.
+# Maximum ping when a firework boost is removed from the player. Prevents high-latency players from
+# extending one firework boost indefinitely with an elytra. To disable, use -1
 max-ping-firework-boost: 1000
 
 history:
     enabled: true
     # How many entries should be shown for each page with /watchneko history <player>
     entries-per-page: 15
-    # What should the inserted server name be for the history command? This is useful if you use the same database for multiple servers
+    # Server name shown in the history command; identifies the source when several servers share one database
     server-name: Prison
     database:
         # Use SQLITE for local storage, use MYSQL if you have an external MySQL database. This is only updated on server restart

@@ -21,7 +21,9 @@ public final class InteractA extends BlockPlaceCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isBlockVisible(player, place.position, place.getFace())) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.blockVisibility(player, place.position, place.getFace());
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }
@@ -38,7 +40,9 @@ public final class InteractA extends BlockPlaceCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isBlockVisible(player, place.position, place.getFace())) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.blockVisibility(player, place.position, place.getFace());
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }
@@ -52,7 +56,9 @@ public final class InteractA extends BlockPlaceCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isBlockVisible(player, blockBreak.position, blockBreak.face)) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.blockVisibility(player, blockBreak.position, blockBreak.face);
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }
@@ -69,7 +75,9 @@ public final class InteractA extends BlockPlaceCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isBlockVisible(player, blockBreak.position, blockBreak.face)) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.blockVisibility(player, blockBreak.position, blockBreak.face);
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }

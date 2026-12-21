@@ -22,12 +22,10 @@ import java.util.function.LongSupplier;
  *
  * <p>Samples remain in memory until the administrator uploads or discards the session.
  *
- * <p><b>Stopping is not the same as resolving.</b> {@link #close()} freezes the sample set when the admin
- * asks to stop, but the session stays in the registry until an upload actually succeeds or the admin
- * discards it. A failed upload — a network blip, a bad key, a bug in the serializer — must not destroy
- * minutes of recording; the admin runs {@code record stop <player> upload} again and the same samples are
- * retried. Samples arriving after the close are refused rather than appended, so what gets uploaded is
- * exactly what the admin stopped.
+ * <p>{@link #close()} freezes the sample set when the admin asks to stop, but the session stays in the
+ * registry until an upload succeeds or the admin discards it. A failed upload keeps the session, and the
+ * admin can run {@code record stop <player> upload} again to retry the same samples. Samples arriving after
+ * the close are refused, so what gets uploaded is what the admin stopped.
  */
 public final class RecordingSession {
     private static final int MAX_REPLAY_EVENTS = 400_000;
@@ -438,7 +436,7 @@ public final class RecordingSession {
 
     /**
      * Suspends the recording because the player left. The session survives, and {@link #resume()} picks it
-     * back up — an admin should not have to re-run {@code record start} because someone disconnected.
+     * back up, so a disconnect does not require a new {@code record start}.
      *
      * <p>Counts interruptions, so {@code record stop} can tell the admin their recording has a hole in it.
      */

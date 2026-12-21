@@ -9,11 +9,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The recording sessions currently in progress, one per player.
  *
- * <p>Shared between the command that starts and stops a session and the check that feeds it, so it is a
- * single process-wide registry rather than something owned by either side.
- *
- * <p>A second session for a player who is already being recorded is refused; the existing session remains
- * active.
+ * <p>Shared by the recording command and the check that feeds it. A second session for a player who is
+ * already being recorded is refused; the existing session remains active.
  */
 public final class RecordingSessions {
 

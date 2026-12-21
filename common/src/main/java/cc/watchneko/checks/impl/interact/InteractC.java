@@ -65,7 +65,9 @@ public final class InteractC extends Check implements PacketCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isEntityVisible(player, targetBox)) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.interactionVisibility(player, entity, targetBox);
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }

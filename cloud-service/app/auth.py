@@ -1,10 +1,7 @@
 """Tenant authentication for the cloud service.
 
 A tenant is one server owner; its API key authenticates the tenant and its server ids say which of that
-owner's servers may talk to us. Both travel as headers the plugin already sends on every request.
-
-Everything here is a pure function of the headers plus the registry, so it can be tested without a network
-or a running app.
+owner's servers may talk to us. Both travel as headers the plugin sends on every request.
 """
 
 from __future__ import annotations

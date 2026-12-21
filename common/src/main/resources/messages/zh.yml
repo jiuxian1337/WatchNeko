@@ -72,4 +72,4 @@ grim-history-disabled: "%prefix% &c历史子系统已禁用！"
 # Valid placeholders: %prefix% %player% %page% %maxPages%
 grim-history-header: "%prefix% &b显示 &f%player% 的日志 (&f%page%&b/&f%maxPages%&f)"
 # Valid placeholders: %prefix% %grim_version% %client_brand% %client_version% %server_version% %check% %vl% %verbose% %timeago% %server%
-grim-history-entry: "%prefix% &8[&f%server%&8] &b失败 &f%check% (x&c%vl%&f) &7%verbose% (&b%timeago% 前&7)"
+grim-history-entry: "%prefix% &f%player%&8[&f%server%&8] &7failed &b%check_name%%experimental% &7[x&b%vl%&7] &7%verbose% (&b%timeago% 前&7)"

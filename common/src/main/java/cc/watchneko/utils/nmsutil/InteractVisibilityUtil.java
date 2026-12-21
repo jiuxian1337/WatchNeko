@@ -6,10 +6,10 @@ import cc.watchneko.utils.collisions.CollisionData;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
-import cc.watchneko.utils.data.HitData;
-import cc.watchneko.utils.data.Pair;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.GrimMath;
-import cc.watchneko.utils.math.Vector3dm;
+import cc.watchneko.utils.nmsutil.raycast.BlockTraversal;
+import cc.watchneko.utils.nmsutil.raycast.RaySegment;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.defaulttags.BlockTags;
@@ -28,14 +28,26 @@ public class InteractVisibilityUtil {
     private static final int RAY_STEPS = 30;
     private static final double EPSILON = 1.0E-7D;
 
-    public static boolean isBlockVisible(PlayerData player, Vector3i blockPos, BlockFace face) {
-        return player.compensatedWorld.withSelectionSnapshot(() -> traceBlockVisibility(player, blockPos, face));
+    public enum Visibility {
+        VISIBLE,
+        OCCLUDED,
+        UNKNOWN
     }
 
-    private static boolean traceBlockVisibility(PlayerData player, Vector3i blockPos, BlockFace face) {
+    public static Visibility blockVisibility(PlayerData player, Vector3i blockPos, BlockFace face) {
+        return player.compensatedWorld.withRayRead(read -> {
+            Visibility result = traceBlockVisibility(player, blockPos, face);
+            return read.getFailure() == null ? result : Visibility.UNKNOWN;
+        });
+    }
+
+    private static Visibility traceBlockVisibility(PlayerData player, Vector3i blockPos, BlockFace face) {
         final double[] eyeHeights = player.getPossibleEyeHeights();
+        if (eyeHeights.length == 0) return Visibility.UNKNOWN;
         final SimpleCollisionBox targetBox = new SimpleCollisionBox(blockPos);
         final SimpleCollisionBox[] collisionBoxes = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
+        final RaySegment.Scratch scratch = new RaySegment.Scratch();
+        boolean unknown = false;
 
         for (double eyeHeight : eyeHeights) {
             final double eyeX = player.x;
@@ -43,32 +55,59 @@ public class InteractVisibilityUtil {
             final double eyeZ = player.z;
 
             if (sameBlock(blockPos, GrimMath.floor(eyeX), GrimMath.floor(eyeY), GrimMath.floor(eyeZ))) {
-                return true;
+                return Visibility.VISIBLE;
             }
 
-            if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(blockPos), targetBox, collisionBoxes)) {
-                return true;
+            if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(blockPos), targetBox, collisionBoxes, scratch)) {
+                return Visibility.VISIBLE;
             }
 
-            if (walkBlockNeighbors(player, eyeX, eyeY, eyeZ, eyeHeight, blockPos, face, targetBox, collisionBoxes)) {
-                return true;
+            WalkResult walk = walkBlockNeighbors(player, eyeX, eyeY, eyeZ, eyeHeight, blockPos, face, targetBox, collisionBoxes, scratch);
+            if (walk == WalkResult.VISIBLE) {
+                return Visibility.VISIBLE;
             }
+            unknown |= walk == WalkResult.UNKNOWN;
         }
 
-        return false;
+        return unknown ? Visibility.UNKNOWN : Visibility.OCCLUDED;
     }
 
-    public static boolean isEntityVisible(PlayerData player, SimpleCollisionBox targetBox) {
-        return player.compensatedWorld.withSelectionSnapshot(() -> traceEntityVisibility(player, targetBox));
+    public static Visibility attackVisibility(PlayerData player, PacketEntity entity) {
+        return entityVisibility(player, entity, entity.getPossibleCollisionBoxes(), false);
     }
 
-    private static boolean traceEntityVisibility(PlayerData player, SimpleCollisionBox targetBox) {
+    public static Visibility interactionVisibility(PlayerData player, PacketEntity entity, SimpleCollisionBox expandedEnvelope) {
+        return entityVisibility(player, entity, expandedEnvelope, true);
+    }
+
+    private static Visibility entityVisibility(PlayerData player, PacketEntity entity, SimpleCollisionBox envelope, boolean expand) {
+        List<SimpleCollisionBox> candidates = new ArrayList<>(4);
+        if (!entity.collectMovementBoxes(candidates)) return Visibility.UNKNOWN;
+        return player.compensatedWorld.withRayRead(read -> {
+            Visibility result = traceEntityVisibility(player, envelope);
+            if (read.getFailure() != null) return Visibility.UNKNOWN;
+            if (result != Visibility.OCCLUDED) return result;
+            for (SimpleCollisionBox box : candidates) {
+                if (expand) ReachUtils.expandInteractionBox(player, box);
+                if (box.sameBounds(envelope)) continue;
+                result = traceEntityVisibility(player, box);
+                if (read.getFailure() != null) return Visibility.UNKNOWN;
+                if (result != Visibility.OCCLUDED) return result;
+            }
+            return Visibility.OCCLUDED;
+        });
+    }
+
+    private static Visibility traceEntityVisibility(PlayerData player, SimpleCollisionBox targetBox) {
         final double[] eyeHeights = player.getPossibleEyeHeights();
+        if (eyeHeights.length == 0) return Visibility.UNKNOWN;
         final int targetBlockX = GrimMath.floor((targetBox.minX + targetBox.maxX) / 2.0D);
         final int targetBlockY = GrimMath.floor((targetBox.minY + targetBox.maxY) / 2.0D);
         final int targetBlockZ = GrimMath.floor((targetBox.minZ + targetBox.maxZ) / 2.0D);
         final Vector3i targetBlock = new Vector3i(targetBlockX, targetBlockY, targetBlockZ);
         final SimpleCollisionBox[] collisionBoxes = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
+        final RaySegment.Scratch scratch = new RaySegment.Scratch();
+        boolean unknown = false;
 
         for (double eyeHeight : eyeHeights) {
             final double eyeX = player.x;
@@ -76,7 +115,7 @@ public class InteractVisibilityUtil {
             final double eyeZ = player.z;
 
             if (targetBox.isIntersected(new SimpleCollisionBox(eyeX, eyeY, eyeZ, eyeX, eyeY, eyeZ))) {
-                return true;
+                return Visibility.VISIBLE;
             }
 
             final Vector3d targetCenter = new Vector3d(
@@ -85,25 +124,30 @@ public class InteractVisibilityUtil {
                     (targetBox.minZ + targetBox.maxZ) / 2.0D
             );
 
-            if (!isRayBlocked(player, eyeX, eyeY, eyeZ, targetCenter, targetBox, collisionBoxes)) {
-                return true;
+            if (!isRayBlocked(player, eyeX, eyeY, eyeZ, targetCenter, targetBox, collisionBoxes, scratch)) {
+                return Visibility.VISIBLE;
             }
 
-            if (walkEntityNeighbors(player, eyeX, eyeY, eyeZ, eyeHeight, targetBlock, targetBox, collisionBoxes)) {
-                return true;
+            WalkResult walk = walkEntityNeighbors(player, eyeX, eyeY, eyeZ, eyeHeight, targetBlock, targetBox, collisionBoxes, scratch);
+            if (walk == WalkResult.VISIBLE) {
+                return Visibility.VISIBLE;
             }
+            unknown |= walk == WalkResult.UNKNOWN;
         }
 
-        return false;
+        return unknown ? Visibility.UNKNOWN : Visibility.OCCLUDED;
     }
 
-    public static boolean isBoxVisible(PlayerData player, SimpleCollisionBox targetBox) {
-        return isEntityVisible(player, targetBox);
+    public static Visibility boxVisibility(PlayerData player, SimpleCollisionBox targetBox) {
+        return player.compensatedWorld.withRayRead(read -> {
+            Visibility result = traceEntityVisibility(player, targetBox);
+            return read.getFailure() == null ? result : Visibility.UNKNOWN;
+        });
     }
 
-    private static boolean walkBlockNeighbors(PlayerData player, double eyeX, double eyeY, double eyeZ, double eyeHeight,
-                                              Vector3i sourceBlock, BlockFace face, SimpleCollisionBox targetBox,
-                                              SimpleCollisionBox[] collisionBoxes) {
+    private static WalkResult walkBlockNeighbors(PlayerData player, double eyeX, double eyeY, double eyeZ, double eyeHeight,
+                                                 Vector3i sourceBlock, BlockFace face, SimpleCollisionBox targetBox,
+                                                 SimpleCollisionBox[] collisionBoxes, RaySegment.Scratch scratch) {
         final Set<Long> visited = new HashSet<>();
         final RichAxisData axisData = new RichAxisData(priorityForFace(face), Direction.NONE);
         final Vector3i eyeBlock = new Vector3i(GrimMath.floor(eyeX), GrimMath.floor(eyeY), GrimMath.floor(eyeZ));
@@ -111,6 +155,7 @@ public class InteractVisibilityUtil {
         Vector3d direction = normalize(eyeX - current.getX(), eyeY - current.getY(), eyeZ - current.getZ());
         boolean mightEdgeInteraction = true;
         int steps = 0;
+        boolean exhausted = false;
 
         while (steps++ < RAY_STEPS) {
             boolean found = false;
@@ -122,13 +167,13 @@ public class InteractVisibilityUtil {
                     continue;
                 }
                 if (sameBlock(neighbor, eyeBlock)) {
-                    return true;
+                    return WalkResult.VISIBLE;
                 }
-                if (!canPassThrough(player, current, neighbor, direction, eyeX, eyeY, eyeZ, eyeHeight, null, null, mightEdgeInteraction, axisData)) {
+                if (!canPassThrough(player, current, neighbor, direction, eyeX, eyeY, eyeZ, eyeHeight, null, null, mightEdgeInteraction, axisData, scratch)) {
                     continue;
                 }
-                if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(neighbor), targetBox, collisionBoxes)) {
-                    return true;
+                if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(neighbor), targetBox, collisionBoxes, scratch)) {
+                    return WalkResult.VISIBLE;
                 }
 
                 current = neighbor;
@@ -140,14 +185,15 @@ public class InteractVisibilityUtil {
             if (!found) {
                 break;
             }
+            exhausted = steps == RAY_STEPS;
         }
 
-        return false;
+        return exhausted ? WalkResult.UNKNOWN : WalkResult.OCCLUDED;
     }
 
-    private static boolean walkEntityNeighbors(PlayerData player, double eyeX, double eyeY, double eyeZ, double eyeHeight,
-                                               Vector3i sourceBlock, SimpleCollisionBox targetBox,
-                                               SimpleCollisionBox[] collisionBoxes) {
+    private static WalkResult walkEntityNeighbors(PlayerData player, double eyeX, double eyeY, double eyeZ, double eyeHeight,
+                                                  Vector3i sourceBlock, SimpleCollisionBox targetBox,
+                                                  SimpleCollisionBox[] collisionBoxes, RaySegment.Scratch scratch) {
         final Set<Long> visited = new HashSet<>();
         final RichAxisData axisData = new RichAxisData(Axis.NONE, Direction.NONE);
         final Vector3i eyeBlock = new Vector3i(GrimMath.floor(eyeX), GrimMath.floor(eyeY), GrimMath.floor(eyeZ));
@@ -156,6 +202,7 @@ public class InteractVisibilityUtil {
         Vector3i current = sourceBlock;
         Vector3d direction = normalize(eyeX - current.getX(), eyeY - current.getY(), eyeZ - current.getZ());
         int steps = 0;
+        boolean exhausted = false;
 
         while (steps++ < RAY_STEPS) {
             boolean found = false;
@@ -167,13 +214,13 @@ public class InteractVisibilityUtil {
                     continue;
                 }
                 if (sameBlock(neighbor, eyeBlock)) {
-                    return true;
+                    return WalkResult.VISIBLE;
                 }
-                if (!canPassThrough(player, current, neighbor, direction, eyeX, eyeY, eyeZ, eyeHeight, sCollidingBox, eCollidingBox, false, axisData)) {
+                if (!canPassThrough(player, current, neighbor, direction, eyeX, eyeY, eyeZ, eyeHeight, sCollidingBox, eCollidingBox, false, axisData, scratch)) {
                     continue;
                 }
-                if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(neighbor), targetBox, collisionBoxes)) {
-                    return true;
+                if (!isRayBlocked(player, eyeX, eyeY, eyeZ, centerOf(neighbor), targetBox, collisionBoxes, scratch)) {
+                    return WalkResult.VISIBLE;
                 }
 
                 current = neighbor;
@@ -184,68 +231,41 @@ public class InteractVisibilityUtil {
             if (!found) {
                 break;
             }
+            exhausted = steps == RAY_STEPS;
         }
 
-        return false;
+        return exhausted ? WalkResult.UNKNOWN : WalkResult.OCCLUDED;
     }
 
     private static boolean isRayBlocked(PlayerData player, double eyeX, double eyeY, double eyeZ,
-                                        Vector3d target, SimpleCollisionBox targetBox, SimpleCollisionBox[] collisionBoxes) {
+                                        Vector3d target, SimpleCollisionBox targetBox, SimpleCollisionBox[] collisionBoxes,
+                                        RaySegment.Scratch scratch) {
         final int eyeBlockX = GrimMath.floor(eyeX);
         final int eyeBlockY = GrimMath.floor(eyeY);
         final int eyeBlockZ = GrimMath.floor(eyeZ);
         final Vector3d start = new Vector3d(eyeX, eyeY, eyeZ);
+        final RaySegment ray = new RaySegment(start, target);
 
-        HitData hit = WorldRayTrace.traverseBlocks(player, start, target, (state, pos) -> {
-            if (pos.getX() == eyeBlockX && pos.getY() == eyeBlockY && pos.getZ() == eyeBlockZ) {
-                return null;
+        return BlockTraversal.first(start, target, (x, y, z) -> {
+            if (x == eyeBlockX && y == eyeBlockY && z == eyeBlockZ || isInsideTarget(x, y, z, targetBox)) return null;
+            WrappedBlockState state = player.compensatedWorld.getBlock(x, y, z);
+            if (state.getType().isAir()) return null;
+            CollisionBox shape = player.movementSimulation.isUnified()
+                    ? MovementBlockShapes.selection(player, null, state, x, y, z)
+                    : CollisionData.getData(state.getType()).getMovementCollisionBox(player, player.getClientVersion(), state, x, y, z);
+            int size = shape.downCast(collisionBoxes);
+            for (int i = 0; i < size; i++) {
+                SimpleCollisionBox box = collisionBoxes[i];
+                if (!ray.startsInside(box) && Double.isFinite(scratch.intersectDistanceSquared(ray, box))) return Boolean.TRUE;
             }
-            if (isInsideTarget(pos, targetBox)) {
-                return null;
-            }
-            return checkBlockHit(player, state, pos, eyeX, eyeY, eyeZ, target.getX(), target.getY(), target.getZ(), collisionBoxes);
-        });
-
-        return hit != null;
-    }
-
-    private static HitData checkBlockHit(PlayerData player, WrappedBlockState state, Vector3i pos,
-                                         double startX, double startY, double startZ,
-                                         double endX, double endY, double endZ, SimpleCollisionBox[] collisionBoxes) {
-        if (state.getType().isAir()) {
             return null;
-        }
-
-        final CollisionBox collisionBox = player.movementSimulation.isUnified()
-                ? MovementBlockShapes.selection(player, null, state, pos.getX(), pos.getY(), pos.getZ())
-                : CollisionData.getData(state.getType()).getMovementCollisionBox(
-                player, player.getClientVersion(), state, pos.getX(), pos.getY(), pos.getZ());
-        if (collisionBox.isNull()) {
-            return null;
-        }
-
-        final int size = collisionBox.downCast(collisionBoxes);
-        final Vector3dm start = new Vector3dm(startX, startY, startZ);
-        final Vector3dm end = new Vector3dm(endX, endY, endZ);
-
-        for (int i = 0; i < size; i++) {
-            final SimpleCollisionBox box = collisionBoxes[i];
-            if (ReachUtils.isVecInside(box, start)) {
-                continue;
-            }
-            final Pair<Vector3dm, BlockFace> intercept = ReachUtils.calculateIntercept(box, start, end);
-            if (intercept.first() != null) {
-                return new HitData(pos, intercept.first(), intercept.second(), state);
-            }
-        }
-
-        return null;
+        }) != null;
     }
 
     private static boolean canPassThrough(PlayerData player, Vector3i lastBlock, Vector3i nextBlock, Vector3d direction,
                                           double eyeX, double eyeY, double eyeZ, double eyeHeight,
                                           Vector3i sCollidingBox, Vector3i eCollidingBox,
-                                          boolean mightEdgeInteraction, RichAxisData axisData) {
+                                          boolean mightEdgeInteraction, RichAxisData axisData, RaySegment.Scratch scratch) {
         final WrappedBlockState nextState = player.compensatedWorld.getBlock(nextBlock);
         final SimpleCollisionBox[] nextBoxes = getRelativeBoxes(player, nextState, nextBlock);
         if (nextBoxes.length == 0 || canPassThroughWorkAround(player, nextState, nextBlock, direction, eyeY, eyeHeight)) {
@@ -294,7 +314,7 @@ public class InteractVisibilityUtil {
         final double stepX = dx * 0.99D;
         final double stepY = dy * 0.99D;
         final double stepZ = dz * 0.99D;
-        final Axis collidingAxis = getCollidingAxis(lastBlock, nextBlock, stepX, stepY, stepZ, nextBoxes);
+        final Axis collidingAxis = getCollidingAxis(lastBlock, nextBlock, stepX, stepY, stepZ, nextBoxes, scratch);
         if (collidingAxis == null) {
             return true;
         }
@@ -375,32 +395,32 @@ public class InteractVisibilityUtil {
         return false;
     }
 
-    private static Axis getCollidingAxis(Vector3i lastBlock, Vector3i nextBlock, double stepX, double stepY, double stepZ, SimpleCollisionBox[] nextBoxes) {
-        final Vector3dm start = new Vector3dm(lastBlock.getX(), lastBlock.getY(), lastBlock.getZ());
-        final Vector3dm end = new Vector3dm(nextBlock.getX() + stepX, nextBlock.getY() + stepY, nextBlock.getZ() + stepZ);
-        Vector3dm bestHit = null;
-        BlockFace bestFace = null;
+    private static Axis getCollidingAxis(Vector3i lastBlock, Vector3i nextBlock, double stepX, double stepY, double stepZ,
+                                         SimpleCollisionBox[] nextBoxes, RaySegment.Scratch scratch) {
+        final Vector3d start = new Vector3d(lastBlock.getX(), lastBlock.getY(), lastBlock.getZ());
+        final Vector3d end = new Vector3d(nextBlock.getX() + stepX, nextBlock.getY() + stepY, nextBlock.getZ() + stepZ);
+        final RaySegment ray = new RaySegment(start, end);
+        RaySegment.Hit bestHit = null;
 
         for (SimpleCollisionBox box : nextBoxes) {
             final SimpleCollisionBox shifted = box.copy().offset(nextBlock.getX(), nextBlock.getY(), nextBlock.getZ());
-            if (ReachUtils.isVecInside(shifted, start)) {
+            if (ray.startsInside(shifted)) {
                 continue;
             }
-            final Pair<Vector3dm, BlockFace> intercept = ReachUtils.calculateIntercept(shifted, start, end);
-            if (intercept.first() == null) {
+            RaySegment.Hit hit = scratch.intersect(ray, shifted);
+            if (hit == null) {
                 continue;
             }
-            if (bestHit == null || start.distanceSquared(intercept.first()) < start.distanceSquared(bestHit)) {
-                bestHit = intercept.first();
-                bestFace = intercept.second();
+            if (bestHit == null || hit.t() < bestHit.t()) {
+                bestHit = hit;
             }
         }
 
-        if (bestFace == null) {
+        if (bestHit == null) {
             return null;
         }
 
-        return switch (bestFace) {
+        return switch (bestHit.face()) {
             case EAST, WEST -> Axis.X_AXIS;
             case UP, DOWN -> Axis.Y_AXIS;
             case NORTH, SOUTH -> Axis.Z_AXIS;
@@ -543,13 +563,10 @@ public class InteractVisibilityUtil {
         return correctDir(neighbor, block, eyeBlock);
     }
 
-    private static boolean isInsideTarget(Vector3i blockPos, SimpleCollisionBox targetBox) {
-        for (Vector3i targetPos : SimpleCollisionBox.betweenClosed(targetBox)) {
-            if (sameBlock(blockPos, targetPos)) {
-                return true;
-            }
-        }
-        return false;
+    static boolean isInsideTarget(int x, int y, int z, SimpleCollisionBox box) {
+        return x >= GrimMath.floor(box.minX) && x <= GrimMath.floor(box.maxX)
+                && y >= GrimMath.floor(box.minY) && y <= GrimMath.floor(box.maxY)
+                && z >= GrimMath.floor(box.minZ) && z <= GrimMath.floor(box.maxZ);
     }
 
     private static boolean isInsideAABBIncludeEdges(Vector3i pos, Vector3i min, Vector3i max) {
@@ -650,6 +667,12 @@ public class InteractVisibilityUtil {
         Y_AXIS,
         Z_AXIS,
         NONE
+    }
+
+    private enum WalkResult {
+        VISIBLE,
+        OCCLUDED,
+        UNKNOWN
     }
 
     private enum Direction {

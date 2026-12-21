@@ -50,7 +50,9 @@ public final class InteractB extends Check implements PacketCheck {
             return;
         }
 
-        if (InteractVisibilityUtil.isEntityVisible(player, entity.getPossibleCollisionBoxes())) {
+        InteractVisibilityUtil.Visibility visibility = InteractVisibilityUtil.attackVisibility(player, entity);
+        if (visibility == InteractVisibilityUtil.Visibility.UNKNOWN) return;
+        if (visibility == InteractVisibilityUtil.Visibility.VISIBLE) {
             reward();
             return;
         }

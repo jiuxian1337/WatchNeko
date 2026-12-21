@@ -64,7 +64,7 @@ public class AimE extends Check implements RotationCheck {
         if (rawRotations.size() >= RAW_ROTATIONS_THRESHOLD) {
             checkRotationData();
         }
-        // Any sizeable rotation feeds the limited window. Sensitivity is deliberately not gated here:
+        // Any sizeable rotation feeds the limited window. Sensitivity is not gated here:
         // low-sensitivity clients produce the same shapes and would otherwise go unchecked.
         if (Math.abs(delta.x()) > 1.35 || (Math.abs(delta.y()) > 1.35 && Math.abs(delta.x()) > 0.32)) {
             limitedRotations.add(delta);
@@ -185,8 +185,8 @@ public class AimE extends Check implements RotationCheck {
         double pearson = MathUtil.getPearsonCorrelation(yawChanges, pitchChanges);
         int spikeCount = MathUtil.getZScoreOutliers(yawChanges, 1.0f).size() + MathUtil.getZScoreOutliers(pitchChanges, 1.0f).size();
 
-        // Keep this branch for obviously synthetic distributions only.
-        // Legit high-sensitivity combat can naturally land in the old distinct/spike range.
+        // Restrict this branch to synthetic distributions; high-sensitivity combat can land in the
+        // distinct/spike range too.
         if (maxYawAbs > 12
                 && averageYawAbs > 3.25
                 && averagePitchAbs > 0.9

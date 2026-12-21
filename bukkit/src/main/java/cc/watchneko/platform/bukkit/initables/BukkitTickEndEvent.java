@@ -34,8 +34,8 @@ public class BukkitTickEndEvent extends AbstractTickEndEvent implements Listener
         }
         // this is necessary for folia
         if (WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA) {
-            // Folia has no connection list to inject into, so the event is the only route. Failing to
-            // register it used to be silent, which left `enable-post-packet` on with nothing behind it.
+            // Folia has no connection list to inject into, so the event is the only route. A failed
+            // registration is logged so `enable-post-packet` is not silently inactive.
             if (!PaperUtils.registerTickEndEvent(this, this::tickAllFoliaPlayers)) {
                 LogUtil.error("Failed to register the end-of-tick event on Folia; post-packet reach checking"
                         + " is inactive even though Reach.enable-post-packet is true");
@@ -118,8 +118,7 @@ public class BukkitTickEndEvent extends AbstractTickEndEvent implements Listener
             return false;
         } catch (RuntimeException e) {
             // Anything else — a field that moved, a mapping change, an Unsafe that refuses the write —
-            // used to escape start() entirely and skip the Paper-event fallback that exists for exactly
-            // this case. A failed injection is a reason to try the other route, not to give up.
+            // must fall back to the Paper event instead of escaping start().
             LogUtil.error("Failed to inject into the end of tick event via reflection", e);
             return false;
         }

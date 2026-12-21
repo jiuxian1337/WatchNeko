@@ -7,7 +7,7 @@ body:
             label: Describe the false positive and how to replicate it
             description: |
                 Video is always useful.
-                Use /grim verbose and /grim debug to get the simulation debug information.
+                Use /watchneko verbose and /watchneko debug to get the simulation debug information.
                 A minimally reproducible description is best.
             placeholder: |
                 Step 1. Do this
@@ -18,9 +18,9 @@ body:
 
     -   type: input
         attributes:
-            label: Grim Log
+            label: WatchNeko Log
             description: |
-                Provide the generated /grim log link.
+                Provide the generated /watchneko log link.
         validations:
             required: true
 

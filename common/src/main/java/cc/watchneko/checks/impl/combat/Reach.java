@@ -25,6 +25,7 @@ import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.dragon.PacketEntityEnderDragonPart;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.RaySegment;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -109,8 +110,23 @@ public class Reach extends Check implements PacketCheck {
             return;
         }
 
+        List<SimpleCollisionBox> boxes = new ArrayList<>(4);
+        if (!entity.collectMovementBoxes(boxes)) {
+            playerAttackQueue.remove(entityId);
+            return;
+        }
+        // Keep hits between discrete interpolation steps legal.
+        SimpleCollisionBox envelope;
+        if (entity.type == EntityTypes.END_CRYSTAL) {
+            Vector3d position = entity.trackedServerPosition.getPos();
+            envelope = new SimpleCollisionBox(position.subtract(1, 0, 1), position.add(1, 2, 1));
+        } else {
+            envelope = entity.getPossibleCollisionBoxes();
+        }
+        if (!boxes.get(0).sameBounds(envelope)) boxes.add(0, envelope);
+        for (SimpleCollisionBox box : boxes) expandTarget(box);
         AttackSnapshot attack = new AttackSnapshot(entity, new Vector3d(player.x, player.y, player.z),
-                getTargetBox(entity), player.getPossibleEyeHeights(),
+                boxes, player.getPossibleEyeHeights(),
                 player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE));
         playerAttackQueue.put(entityId, attack);
 
@@ -143,15 +159,7 @@ public class Reach extends Check implements PacketCheck {
         playerAttackQueue.clear();
     }
 
-    private SimpleCollisionBox getTargetBox(PacketEntity entity) {
-        SimpleCollisionBox targetBox;
-        if (entity.type == EntityTypes.END_CRYSTAL) {
-            Vector3d position = entity.trackedServerPosition.getPos();
-            targetBox = new SimpleCollisionBox(position.subtract(1, 0, 1), position.add(1, 2, 1));
-        } else {
-            targetBox = entity.getPossibleCollisionBoxes();
-        }
-
+    private void expandTarget(SimpleCollisionBox targetBox) {
         // Vanilla picking expands entity boxes on 1.7 and 1.8.
         if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
             targetBox.expand(0.1f);
@@ -163,7 +171,6 @@ public class Reach extends Check implements PacketCheck {
         if (!player.packetStateData.didLastMovementIncludePosition || player.canSkipTicks()) {
             targetBox.expand(player.getMovementThreshold());
         }
-        return targetBox;
     }
 
     private List<Vector3dm> getPossibleLookDirections() {
@@ -180,30 +187,36 @@ public class Reach extends Check implements PacketCheck {
         return possibleLookDirs;
     }
 
-    record AttackSnapshot(PacketEntity target, Vector3d from, SimpleCollisionBox targetBox, double[] eyeHeights, double maxReach) {
+    record AttackSnapshot(PacketEntity target, Vector3d from, List<SimpleCollisionBox> boxes, double[] eyeHeights, double maxReach) {
         AttackSnapshot {
+            boxes = List.copyOf(boxes);
             eyeHeights = eyeHeights.clone();
         }
 
         boolean isOutOfRange() {
-            return ReachUtils.getMinReachToBox(from, eyeHeights, targetBox) > maxReach;
+            if (eyeHeights.length == 0 || boxes.isEmpty()) return false;
+            for (SimpleCollisionBox box : boxes) {
+                if (ReachUtils.getMinReachToBox(from, eyeHeights, box) <= maxReach) return false;
+            }
+            return true;
         }
 
         CheckResult check(List<Vector3dm> possibleLookDirs) {
+            if (eyeHeights.length == 0 || boxes.isEmpty() || possibleLookDirs.isEmpty()) return NONE;
             double minDistance = Double.POSITIVE_INFINITY;
+            RaySegment.Scratch scratch = new RaySegment.Scratch();
             // Extend the ray beyond the limit to distinguish a miss from an out-of-range intersection.
             double rayLength = maxReach + 3;
             Vector3dm eyePos = new Vector3dm(from.getX(), 0, from.getZ());
             for (double eyeHeight : eyeHeights) {
                 eyePos.setY(from.getY() + eyeHeight);
-                if (ReachUtils.isVecInside(targetBox, eyePos)) return NONE;
-
+                for (SimpleCollisionBox box : boxes) {
+                    if (ReachUtils.isVecInside(box, eyePos)) return NONE;
+                }
                 for (Vector3dm look : possibleLookDirs) {
-                    Vector3dm end = eyePos.clone().add(new Vector3dm(
-                            look.getX() * rayLength, look.getY() * rayLength, look.getZ() * rayLength));
-                    Vector3dm intercept = ReachUtils.calculateIntercept(targetBox, eyePos, end).first();
-                    if (intercept != null) {
-                        double distance = eyePos.distance(intercept);
+                    RaySegment ray = RaySegment.from(eyePos, look, rayLength);
+                    for (SimpleCollisionBox box : boxes) {
+                        double distance = Math.sqrt(scratch.intersectDistanceSquared(ray, box));
                         if (distance <= maxReach) return NONE;
                         minDistance = Math.min(minDistance, distance);
                     }
