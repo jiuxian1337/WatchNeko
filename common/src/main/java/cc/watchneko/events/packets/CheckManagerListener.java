@@ -5,6 +5,7 @@ import cc.watchneko.checks.impl.analysis.AnalysisA;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
 import cc.watchneko.checks.impl.breaking.FastBreak;
 import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
+import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.checks.impl.packetorder.PacketOrderP;
 import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
 import cc.watchneko.cloud.RecordingSessions;
@@ -72,6 +73,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         HitData data = result.hit();
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), held, data, sequence);
+            if (!checkUseItemRayCast(player, blockPlace)) return;
 
             boolean didPlace = false;
 
@@ -101,6 +103,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                     player.inventory.inventory.setPlayerInventoryItem(Inventory.SLOT_OFFHAND, ItemStack.builder().type(ItemTypes.BUCKET).amount(1).build());
                 }
             }
+            finishUseItemRayCast(player, blockPlace);
         }
     }
 
@@ -298,6 +301,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         if (data != null) {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
             blockPlace.replaceClicked = true; // Replace the block clicked, not the block in the direction
+            if (!checkUseItemRayCast(player, blockPlace)) return;
 
             boolean placed = false;
             ItemType type = null;
@@ -345,6 +349,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.inventory.markSlotAsResyncing(blockPlace);
                 setPlayerItem(player, hand, type);
             }
+            finishUseItemRayCast(player, blockPlace);
         }
     }
 
@@ -384,6 +389,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
             blockPlace.replaceClicked = false; // Not possible with use item
 
+            if (!checkUseItemRayCast(player, blockPlace)) return;
             // We checked for a full fluid block below here.
             if (player.compensatedWorld.getWaterFluidLevelAt(data.position().getX(), data.position().getY(), data.position().getZ()) > 0
                     || data.state().getType() == StateTypes.ICE || data.state().getType() == StateTypes.FROSTED_ICE) {
@@ -400,8 +406,20 @@ public class CheckManagerListener extends PacketListenerAbstract {
                         player.inventory.getOffHand().setAmount(player.inventory.getOffHand().getAmount() - 1);
                     }
                 }
+                finishUseItemRayCast(player, blockPlace);
             }
         }
+    }
+
+    private static boolean checkUseItemRayCast(PlayerData player, BlockPlace place) {
+        BlockRayCast check = player.checkManager.getBlockPlaceCheck(BlockRayCast.class);
+        check.onBlockPlace(place);
+        return !place.isCancelled();
+    }
+
+    private static void finishUseItemRayCast(PlayerData player, BlockPlace place) {
+        BlockRayCast check = player.checkManager.getBlockPlaceCheck(BlockRayCast.class);
+        check.onPostFlyingBlockPlace(place);
     }
 
     private static boolean isMojangStupid(PlayerData player, PacketReceiveEvent event, WrapperPlayClientPlayerFlying flying) {

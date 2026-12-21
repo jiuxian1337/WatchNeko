@@ -101,6 +101,7 @@ public final class BlockRayCast extends BlockPlaceCheck {
     }
 
     private boolean check(String action, Vector3i pos, BlockFace face, BlockGeometry geometry, Visibility visibility, boolean miss, Runnable cancel) {
+        if (visibility == Visibility.UNKNOWN) return false;
         if (!geometry.far() && !geometry.hidden() && !miss && visibility != Visibility.OCCLUDED) {
             if (visibility == Visibility.VISIBLE && geometry.known()) reward();
             return false;
