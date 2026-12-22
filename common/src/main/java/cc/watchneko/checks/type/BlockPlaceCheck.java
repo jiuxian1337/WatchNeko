@@ -16,10 +16,6 @@ public class BlockPlaceCheck extends Check implements RotationCheck, BlockBreakC
     public void onBlockPlace(final BlockPlace place) {
     }
 
-    // Method called the flying packet after the block place
-    public void onPostFlyingBlockPlace(BlockPlace place) {
-    }
-
     @Override
     public void onReload(ConfigManager config) {
         this.cancelVL = config.getIntElse(getConfigName() + ".cancelvl", 5);

@@ -206,7 +206,7 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
                 player.checkManager.getPacketCheck(BadPacketsG.class).handleRespawn();
                 player.checkManager.getPacketCheck(BadPacketsM.class).handleRespawn();
-                player.raycastWindow.clear();
+                player.packetStateData.pendingRaycast = false;
                 player.checkManager.getPacketCheck(EntityActionProcessor.class).clearRaycasts();
                 player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onWorldChange();
                 player.placeUseItemPackets.clear();

@@ -63,9 +63,9 @@ public final class Raycast {
             return decision.definiteMatch() && block != null;
         }
 
-        public BlockHitResult afterReplay(RaycastDecision replay) {
-            if (replay == null || !replay.definiteMatch() && decision.definiteMatch()) return this;
-            return from(evidence, replay);
+        public BlockHitResult resolve(RaycastContext.Turn turn) {
+            var result = evidence.resolve(turn);
+            return result == decision ? this : from(evidence, result);
         }
 
         private static BlockHitResult from(BlockEvidence evidence, RaycastDecision decision) {
@@ -865,7 +865,8 @@ public final class Raycast {
         private final BlockFace face;
         private final BlockFace matchFace;
         private final RaycastDecision received;
-        private final Query replaySource;
+        private Query replaySource;
+        private RaycastDecision result;
 
         BlockEvidence(PickProfile profile, Vector3i target, BlockFace face, BlockFace matchFace, Query query) {
             this.profile = profile;
@@ -873,6 +874,7 @@ public final class Raycast {
             this.face = face;
             this.matchFace = matchFace;
             this.received = matchBlock(query, target, matchFace);
+            this.result = received;
             this.replaySource = query.canReplay(received) ? query : null;
         }
 
@@ -888,6 +890,20 @@ public final class Raycast {
             return received.context();
         }
 
+        public RaycastDecision result() {
+            return result;
+        }
+
+        // Prediction and the check share one action. An early prediction flush has no turn to consume.
+        public RaycastDecision resolve(RaycastContext.Turn turn) {
+            if (turn != null && canReplay() && !received.definiteMatch()) {
+                var replay = replay(turn.frame(), turn.client(), turn.look());
+                replaySource = null;
+                if (replay != null) result = replay;
+            }
+            return result;
+        }
+
         public RaycastDecision replay(RaycastContext.Frame boundary, ClientVersion client, RaycastContext.Look look) {
             var query = replaySource == null ? null : replaySource.replay(boundary, client, look, !profile.itemUse);
             if (query == null) return null;
@@ -899,11 +915,13 @@ public final class Raycast {
     public static final class EntityEvidence {
         private final Vector3d declaredPoint;
         private final RaycastDecision received;
-        private final Query replaySource;
+        private Query replaySource;
+        private RaycastDecision result;
 
         EntityEvidence(Query query, Vector3d declaredPoint) {
             this.declaredPoint = declaredPoint;
             received = matchEntity(query, query.entityTarget, declaredPoint);
+            result = received;
             replaySource = query.canReplay(received) ? query : null;
         }
 
@@ -913,6 +931,19 @@ public final class Raycast {
 
         public boolean canReplay() {
             return replaySource != null;
+        }
+
+        public RaycastDecision result() {
+            return result;
+        }
+
+        public RaycastDecision resolve(RaycastContext.Turn turn) {
+            if (turn != null && canReplay() && !received.definiteMatch()) {
+                var replay = replay(turn.frame(), turn.client(), turn.look());
+                replaySource = null;
+                if (replay != null) result = replay;
+            }
+            return result;
         }
 
         public RaycastDecision replay(RaycastContext.Frame boundary, ClientVersion client, RaycastContext.Look look) {
@@ -993,10 +1024,6 @@ public final class Raycast {
             var reasons = received.context().incomplete();
             if (observations.isEmpty() || world.failure != null
                     || context.profile().action() == RaycastContext.Action.CROSSHAIR) return false;
-            boolean legacyAdjacentLook = context.profile().usesLegacyCrosshair()
-                    && reasons.stream().allMatch(reason -> reason == RaycastCompleteness.ACTION_LOOK_UNOBSERVED
-                    || reason == RaycastCompleteness.UNREPORTED_POSITION);
-            if (legacyAdjacentLook) return true;
             return SHADOW_LOG || reasons.stream().allMatch(reason ->
                     reason == RaycastCompleteness.ACTION_LOOK_UNOBSERVED || reason == RaycastCompleteness.UNREPORTED_POSITION);
         }

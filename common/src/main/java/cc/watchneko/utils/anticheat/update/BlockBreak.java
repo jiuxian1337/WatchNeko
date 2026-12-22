@@ -1,7 +1,6 @@
 package cc.watchneko.utils.anticheat.update;
 
 import cc.watchneko.utils.nmsutil.raycast.Raycast;
-import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
@@ -19,7 +18,6 @@ public final class BlockBreak {
     @Getter
     private boolean cancelled;
     public Raycast.BlockEvidence raycastEvidence;
-    public RaycastDecision raycastReplay;
     public boolean instantPrediction;
 
     public BlockBreak(Vector3i position, BlockFace face, int faceId, DiggingAction action, int sequence, @Nullable WrappedBlockState block) {

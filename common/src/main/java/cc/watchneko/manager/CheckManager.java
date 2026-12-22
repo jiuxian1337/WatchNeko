@@ -564,27 +564,12 @@ public class CheckManager {
         }
     }
 
-    public void onPostFlyingBlockPlace(final BlockPlace place) {
-        for (BlockPlaceCheck check : blockPlaceChecks.values()) {
-            check.onPostFlyingBlockPlace(place);
-        }
-    }
-
     public void onBlockBreak(final BlockBreak blockBreak) {
         for (BlockBreakCheck check : blockBreakChecks.values()) {
             check.onBlockBreak(blockBreak);
         }
         for (BlockPlaceCheck check : blockPlaceChecks.values()) {
             check.onBlockBreak(blockBreak);
-        }
-    }
-
-    public void onPostFlyingBlockBreak(final BlockBreak blockBreak) {
-        for (BlockBreakCheck check : blockBreakChecks.values()) {
-            check.onPostFlyingBlockBreak(blockBreak);
-        }
-        for (BlockPlaceCheck check : blockPlaceChecks.values()) {
-            check.onPostFlyingBlockBreak(blockBreak);
         }
     }
 

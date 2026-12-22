@@ -39,7 +39,6 @@ import cc.watchneko.utils.nmsutil.BlockProperties;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
-import cc.watchneko.utils.nmsutil.raycast.RaycastWindow;
 import cc.watchneko.utils.reflection.ViaVersionUtil;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
@@ -130,7 +129,6 @@ public class PlayerData implements GrimUser {
     public final PointThreeEstimator pointThreeEstimator;
     public final TrigHandler trigHandler = new TrigHandler(this);
     public final PacketStateData packetStateData = new PacketStateData();
-    public final RaycastWindow raycastWindow = new RaycastWindow(look -> CheckManagerListener.finishRaycasts(this, look));
     public final AtomicInteger cancelledPackets = new AtomicInteger(0);
     // possibleEyeHeights[0] = Standing eye heights, [1] = Sneaking. [2] = Elytra, Swimming, and Riptide Trident which only exists in 1.9+
     public final double[][] possibleEyeHeights = new double[3][];
@@ -486,13 +484,6 @@ public class PlayerData implements GrimUser {
                 playerClockAtLeast = data.second();
             } while (data.first() != id);
 
-            // Without a tick-end packet, a skipped movement can leave the batch open.
-            if (canSkipTicks()) {
-                raycastWindow.endTick();
-            } else {
-                CheckManagerListener.handleQueuedPlaces(this);
-                CheckManagerListener.handleQueuedBreaks(this);
-            }
             latencyUtils.handleNettySyncTransaction(lastTransactionReceived.get());
         }
 

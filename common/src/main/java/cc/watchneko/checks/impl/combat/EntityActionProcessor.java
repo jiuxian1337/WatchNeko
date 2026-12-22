@@ -9,7 +9,6 @@ import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import cc.watchneko.utils.nmsutil.raycast.RaycastContext.Action;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
-import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAttack;
@@ -38,7 +37,7 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
         pending.clear();
     }
 
-    public void onLookBoundary(RaycastContext.Frame boundary, ClientVersion client, RaycastContext.Look look) {
+    public void finishRaycasts(RaycastContext.Turn turn) {
         if (pending.isEmpty()) return;
         if (player.compensatedWorld.isReplacingWorld()) {
             pending.clear();
@@ -46,7 +45,7 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
         }
         PendingRaycast action;
         while ((action = pending.poll()) != null) {
-            var result = look == null ? action.evidence().received() : action.evidence().replay(boundary, client, look);
+            var result = action.evidence().resolve(turn);
             if (result != null && (result.definiteMatch() || result.definiteFailure()))
                 rayCast.onAction(action.id(), action.entityType(), action.action(), result, true);
         }

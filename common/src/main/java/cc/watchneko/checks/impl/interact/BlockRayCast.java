@@ -8,7 +8,6 @@ import cc.watchneko.utils.anticheat.update.BlockPlace;
 import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
 import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
-import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
@@ -43,36 +42,24 @@ public final class BlockRayCast extends BlockPlaceCheck {
         pending.clear();
     }
 
-    public void onLookBoundary(RaycastContext.Frame boundary, ClientVersion client, RaycastContext.Look look) {
+    public void finishRaycasts(RaycastContext.Turn turn) {
         if (!active()) {
             pending.clear();
             return;
         }
         while (!pending.isEmpty()) {
             Pending action = pending.removeFirst();
-            var result = look == null ? action.evidence().received() : action.evidence().replay(boundary, client, look);
-            if (Raycast.SHADOW_LOG && result != null) Raycast.log(action.evidence(), result, "post");
-            evaluatePending(action, result);
-        }
-    }
-
-    private void finishPending(Raycast.BlockEvidence evidence, RaycastDecision replay) {
-        if (evidence == null) return;
-        var iterator = pending.iterator();
-        while (iterator.hasNext()) {
-            Pending action = iterator.next();
-            if (action.evidence() == evidence) {
-                iterator.remove();
-                evaluatePending(action, replay == null ? evidence.received() : replay);
-                return;
-            }
+            var result = action.evidence().resolve(turn);
+            if (Raycast.SHADOW_LOG) Raycast.log(action.evidence(), result, "post");
+            if (result.definiteFailure()) flagAndAlert(message(action.action(), action.position(), action.face(), result));
+            else if (result.definiteMatch()) reward();
         }
     }
 
     @Override
     public void onBlockPlace(BlockPlace place) {
         if (!active() || place.isCancelled() || place.raycastEvidence == null) return;
-        RaycastDecision decision = place.raycastEvidence.received();
+        RaycastDecision decision = place.raycastEvidence.result();
         if (Raycast.SHADOW_LOG) Raycast.log(place.raycastEvidence);
         if (place.raycastEvidence.canReplay() && !decision.definiteMatch()) {
             defer(new Pending("place", place.position, place.getFace(), place.raycastEvidence));
@@ -97,7 +84,6 @@ public final class BlockRayCast extends BlockPlaceCheck {
                     && previous.block != null && dig.block != null
                     && previous.block.getGlobalId() == dig.block.getGlobalId()) {
                 dig.raycastEvidence = previous.raycastEvidence;
-                dig.raycastReplay = previous.raycastReplay;
             }
             return;
         }
@@ -114,22 +100,6 @@ public final class BlockRayCast extends BlockPlaceCheck {
             start = dig;
             startTeleport = player.lastServerTeleport;
         }
-    }
-
-    @Override
-    public void onPostFlyingBlockPlace(BlockPlace place) {
-        finishPending(place.raycastEvidence, place.raycastReplay);
-    }
-
-    @Override
-    public void onPostFlyingBlockBreak(BlockBreak dig) {
-        if (dig.action == DiggingAction.START_DIGGING) finishPending(dig.raycastEvidence, dig.raycastReplay);
-    }
-
-    private void evaluatePending(Pending action, RaycastDecision result) {
-        if (result == null || !active()) return;
-        if (result.definiteFailure()) flagAndAlert(message(action.action(), action.position(), action.face(), result));
-        else if (result.definiteMatch()) reward();
     }
 
     private void evaluateBreak(BlockBreak dig, RaycastDecision decision) {

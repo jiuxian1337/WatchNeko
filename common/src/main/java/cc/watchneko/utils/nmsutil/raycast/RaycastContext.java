@@ -91,6 +91,13 @@ public record RaycastContext(Profile profile, Frame frame, InteractionHand hand,
         }
     }
 
+    public record Turn(Frame frame, ClientVersion client, Look look) {
+        public static Turn fromMovement(PlayerData player, boolean hasLook, float yaw, float pitch) {
+            if (!hasLook || yaw == player.xRot && pitch == player.yRot) return null;
+            return new Turn(Frame.of(player), player.getClientVersion(), new Look(yaw, pitch));
+        }
+    }
+
     static RaycastContext capture(PlayerData player, Profile profile, InteractionHand hand, StateType heldItem, double range, double blockRange,
                                   Set<RaycastCompleteness> incomplete, Vector3d origin, double[] eyeHeights,
                                   Frame frame, List<Look> actionLooks) {

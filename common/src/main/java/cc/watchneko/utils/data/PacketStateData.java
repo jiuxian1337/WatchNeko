@@ -10,6 +10,7 @@ import lombok.Getter;
 // Helps clean up the player class and makes devs aware they are sync'd to the netty thread
 public class PacketStateData {
     public long inboundOrder;
+    public boolean pendingRaycast;
     // True only while forwarding an inbound packet whose original movement input was already read.
     public boolean preViaMovementInput;
     public Vector3i lastDigWebLoc = null;

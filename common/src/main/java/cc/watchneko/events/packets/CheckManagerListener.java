@@ -24,8 +24,7 @@ import cc.watchneko.utils.latency.PlayerPickPositions;
 import cc.watchneko.utils.math.VectorUtils;
 import cc.watchneko.utils.nmsutil.*;
 import cc.watchneko.utils.nmsutil.raycast.Raycast;
-import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
-import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
+import cc.watchneko.utils.nmsutil.raycast.RaycastContext.Turn;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -122,7 +121,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         handleQueuedPlaces(player, null);
     }
 
-    private static void handleQueuedPlaces(PlayerData player, LookBoundary boundary) {
+    private static void handleQueuedPlaces(PlayerData player, Turn turn) {
         // Handle queue'd block places
         BlockPlaceSnapshot snapshot;
         while ((snapshot = player.placeUseItemPackets.poll()) != null) {
@@ -145,16 +144,14 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.z = posFromVehicle.getZ();
             }
 
-            if (boundary != null && boundary.look() != null) {
-                player.xRot = boundary.look().yaw();
-                player.yRot = boundary.look().pitch();
+            if (turn != null) {
+                player.xRot = turn.look().yaw();
+                player.yRot = turn.look().pitch();
             }
 
             player.compensatedWorld.startPredicting();
             try {
-                var evidence = snapshot.pick() == null ? null : snapshot.pick().evidence();
-                var replay = boundary == null || evidence == null ? null : boundary.replay(evidence);
-                handleBlockPlaceOrUseItem(snapshot, player, replay);
+                handleBlockPlaceOrUseItem(snapshot, player, turn);
             } finally {
                 player.x = lastX;
                 player.y = lastY;
@@ -171,25 +168,13 @@ public class CheckManagerListener extends PacketListenerAbstract {
         handleQueuedBreaks(player, null);
     }
 
-    private static void handleQueuedBreaks(PlayerData player, LookBoundary boundary) {
+    private static void handleQueuedBreaks(PlayerData player, Turn turn) {
         BlockBreak blockBreak;
         while ((blockBreak = player.queuedBreaks.poll()) != null) {
             var evidence = blockBreak.raycastEvidence;
-            if (blockBreak.action == DiggingAction.START_DIGGING && evidence != null) {
-                var replay = boundary == null ? null : boundary.replay(evidence);
-                blockBreak.raycastReplay = replay == null ? evidence.received() : replay;
-            }
-            player.checkManager.onPostFlyingBlockBreak(blockBreak);
-            if (blockBreak.instantPrediction && (blockBreak.raycastReplay != null && blockBreak.raycastReplay.definiteMatch()
-                    || evidence != null && evidence.received().definiteMatch())) {
-                predictInstantBreak(player, blockBreak);
-            }
-        }
-    }
-
-    private record LookBoundary(RaycastContext.Frame frame, ClientVersion client, RaycastContext.Look look) {
-        RaycastDecision replay(Raycast.BlockEvidence evidence) {
-            return look == null ? null : evidence.replay(frame, client, look);
+            if (evidence == null) continue;
+            var result = evidence.resolve(turn);
+            if (blockBreak.instantPrediction && result.definiteMatch()) predictInstantBreak(player, blockBreak);
         }
     }
 
@@ -234,35 +219,27 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
     }
 
-    private static void handleBlockPlaceOrUseItem(BlockPlaceSnapshot snapshot, PlayerData player, RaycastDecision replay) {
-        if (Raycast.SHADOW_LOG && replay != null) Raycast.log(snapshot.pick().evidence(), replay, "post");
+    private static void handleBlockPlaceOrUseItem(BlockPlaceSnapshot snapshot, PlayerData player, Turn turn) {
+        var picked = snapshot.pick() == null ? null : snapshot.pick().resolve(turn);
         var click = snapshot.click();
         if (click == null) {
-            var pick = snapshot.pick();
-            handleUseItem(player, snapshot, snapshot.hand(), snapshot.sequence(),
-                    pick == null ? null : pick.afterReplay(replay));
+            handleUseItem(player, snapshot, snapshot.hand(), snapshot.sequence(), picked);
             return;
         }
 
         ItemStack placedWith = snapshot.item();
-        var received = snapshot.pick();
-        var picked = received.afterReplay(replay);
         BlockPlace blockPlace = new BlockPlace(player, snapshot.hand(), click.position(), click.faceId(),
                 click.face(), placedWith, picked, snapshot.sequence(), click.cursor());
-        blockPlace.raycastReplay = replay;
         blockPlace.isInside = click.inside();
-        player.checkManager.onPostFlyingBlockPlace(blockPlace);
         if (!player.compensatedWorld.canPredictSequence(snapshot.sequence()) || !blockPlace.hasPlacementPosition()
                 || blockPlace.clickedStateId != click.stateId()
                 || snapshot.hand() == InteractionHand.MAIN_HAND && snapshot.slot() != player.packetStateData.lastSlotSelected
                 || !placedWith.equals(player.inventory.getItemInHand(snapshot.hand()))) return;
 
-        if (picked.block() == null || !picked.block().position().equals(click.position())
-                || picked.block().stateId() != blockPlace.clickedStateId) {
-            if (!received.known() || !received.block().position().equals(click.position())
-                    || received.block().stateId() != blockPlace.clickedStateId) return;
-            picked = received;
-        }
+        boolean matchesClick = picked.block() != null && picked.block().position().equals(click.position())
+                && picked.block().stateId() == blockPlace.clickedStateId;
+        // An incomplete ray read cannot disprove the packet's click; keep placement prediction and other checks running.
+        if (!matchesClick && (picked.decision().definiteMatch() || picked.decision().definiteFailure())) return;
 
         if ((!player.isSneaking || snapshot.emptyHands()) && snapshot.hand() == InteractionHand.MAIN_HAND) {
             StateType placedAgainst = blockPlace.getPlacedAgainstMaterial();
@@ -461,8 +438,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         if (player.packetStateData.lastPacketWasTeleport || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
             discardLookBoundary(player);
-        } else {
-            player.raycastWindow.movement(hasLook, yaw, pitch, player.xRot, player.yRot);
+        } else if (player.packetStateData.pendingRaycast) {
+            finishRaycasts(player, Turn.fromMovement(player, hasLook, yaw, pitch));
         }
 
         // We can set the new pos after the places
@@ -565,18 +542,19 @@ public class CheckManagerListener extends PacketListenerAbstract {
         player.packetStateData.horseInteractCausedForcedRotation = false;
     }
 
-    public static void finishRaycasts(PlayerData player, RaycastContext.Look look) {
-        var boundary = new LookBoundary(look == null ? null : RaycastContext.Frame.of(player), player.getClientVersion(), look);
-        player.checkManager.getPacketCheck(EntityActionProcessor.class).onLookBoundary(boundary.frame(), boundary.client(), look);
-        handleQueuedPlaces(player, boundary);
-        handleQueuedBreaks(player, boundary);
-        player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onLookBoundary(boundary.frame(), boundary.client(), look);
+    public static void finishRaycasts(PlayerData player, Turn turn) {
+        if (!player.packetStateData.pendingRaycast) return;
+        player.packetStateData.pendingRaycast = false;
+        player.checkManager.getPacketCheck(EntityActionProcessor.class).finishRaycasts(turn);
+        handleQueuedPlaces(player, turn);
+        handleQueuedBreaks(player, turn);
+        player.checkManager.getBlockPlaceCheck(BlockRayCast.class).finishRaycasts(turn);
     }
 
     private static void discardLookBoundary(PlayerData player) {
         player.checkManager.getPacketCheck(EntityActionProcessor.class).clearRaycasts();
         player.checkManager.getBlockPlaceCheck(BlockRayCast.class).clearPendingRaycasts();
-        player.raycastWindow.endTick();
+        finishRaycasts(player, null);
     }
 
     private static void handleDigging(PlayerData player, PacketReceiveEvent event) {
@@ -661,9 +639,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 // start-to-finish interval to check, so return before applying the reported block change.
                 return;
             }
-            var prior = blockBreak.raycastReplay != null ? blockBreak.raycastReplay
-                    : blockBreak.raycastEvidence != null ? blockBreak.raycastEvidence.received() : null;
-            if (prior != null && prior.definiteMatch()) {
+            if (blockBreak.raycastEvidence != null && blockBreak.raycastEvidence.result().definiteMatch()) {
                 event.getPostTasks().add(() -> {
                     if (event.isCancelled() || !world.canPredictSequence(blockBreak.sequence) || !sameBlock(world, blockBreak)) return;
                     world.startPredicting();
@@ -689,13 +665,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
             }
             if (blockType == StateTypes.COBWEB) player.packetStateData.lastDigWebLoc = blockBreak.position;
             else if (blockType == null) player.packetStateData.lastDigWebLoc = null;
+            event.getPostTasks().add(() -> {
+                if (!event.isCancelled() && !player.compensatedWorld.isReplacingWorld()) player.queuedBreaks.add(blockBreak);
+            });
         } else if (action == DiggingAction.FINISHED_DIGGING && blockType == null) {
             player.packetStateData.lastDigWebLoc = null;
         }
-
-        event.getPostTasks().add(() -> {
-            if (!event.isCancelled() && !player.compensatedWorld.isReplacingWorld()) player.queuedBreaks.add(blockBreak);
-        });
         world.handleBlockBreakPrediction(packet);
     }
 
@@ -916,7 +891,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         var type = event.getPacketType();
         if (type == PacketType.Play.Client.PLAYER_DIGGING || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.INTERACT_ENTITY
-                || type == PacketType.Play.Client.ATTACK) player.raycastWindow.open();
+                || type == PacketType.Play.Client.ATTACK) player.packetStateData.pendingRaycast = true;
 
         if (type == PacketType.Play.Client.PLAYER_DIGGING) {
             handleDigging(player, event);
@@ -994,7 +969,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         if (type == PacketType.Play.Client.CLIENT_TICK_END && player.supportsEndTick()) {
             if (event.isCancelled()) discardLookBoundary(player);
-            else player.raycastWindow.endTick();
+            else finishRaycasts(player, null);
         }
 
         // Call the packet checks last as they can modify the contents of the packet

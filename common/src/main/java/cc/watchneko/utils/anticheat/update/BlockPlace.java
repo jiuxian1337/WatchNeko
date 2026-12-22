@@ -9,7 +9,6 @@ import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.nmsutil.raycast.Raycast;
-import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import cc.watchneko.utils.data.HitData;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.latency.CompensatedWorld;
@@ -63,7 +62,6 @@ public class BlockPlace {
     @Getter
     private boolean isCancelled;
     public final Raycast.BlockEvidence raycastEvidence;
-    public RaycastDecision raycastReplay;
     @Getter
     private int faceId;
     @Getter
