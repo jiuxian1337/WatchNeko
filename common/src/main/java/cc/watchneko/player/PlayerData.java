@@ -484,6 +484,8 @@ public class PlayerData implements GrimUser {
                 playerClockAtLeast = data.second();
             } while (data.first() != id);
 
+            CheckManagerListener.handleQueuedPlaces(this);
+            CheckManagerListener.handleQueuedBreaks(this);
             latencyUtils.handleNettySyncTransaction(lastTransactionReceived.get());
         }
 
