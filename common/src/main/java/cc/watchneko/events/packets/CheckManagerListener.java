@@ -5,6 +5,7 @@ import cc.watchneko.checks.impl.analysis.AnalysisA;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
 import cc.watchneko.checks.impl.breaking.FastBreak;
 import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
+import cc.watchneko.checks.impl.combat.EntityActionProcessor;
 import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.checks.impl.packetorder.PacketOrderP;
 import cc.watchneko.checks.impl.scaffolding.ScaffoldProcessor;
@@ -19,10 +20,12 @@ import cc.watchneko.utils.change.BlockModification;
 import cc.watchneko.utils.data.*;
 import cc.watchneko.utils.inventory.Inventory;
 import cc.watchneko.utils.latency.CompensatedWorld;
+import cc.watchneko.utils.latency.PlayerPickPositions;
 import cc.watchneko.utils.math.VectorUtils;
 import cc.watchneko.utils.nmsutil.*;
-import cc.watchneko.utils.nmsutil.WorldRayTrace.PickProfile;
-import cc.watchneko.utils.nmsutil.WorldRayTrace.BlockHitResult;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
+import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
+import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -48,7 +51,6 @@ import com.github.retrooper.packetevents.protocol.world.states.type.StateValue;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3f;
 import com.github.retrooper.packetevents.util.Vector3i;
-import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.client.*;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerAcknowledgeBlockChanges;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetSlot;
@@ -67,12 +69,20 @@ public class CheckManagerListener extends PacketListenerAbstract {
         super(PacketListenerPriority.LOW);
     }
 
-    private static void placeWaterLavaSnowBucket(PlayerData player, ItemStack held, StateType toPlace, InteractionHand hand, int sequence) {
-        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.POUR_BUCKET);
-        if (!result.known()) return;
+    private static Vector3f placementCursor(PlayerData player, WrapperPlayClientPlayerBlockPlacement packet) {
+        Vector3f cursor = packet.getCursorPosition();
+        if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_11)
+                && player.getClientVersion().isOlderThan(ClientVersion.V_1_11)
+                && cursor.getX() * 15 % 1 == 0 && cursor.getY() * 15 % 1 == 0 && cursor.getZ() * 15 % 1 == 0) {
+            return new Vector3f((int) (cursor.getX() * 15) / 16f, (int) (cursor.getY() * 15) / 16f, (int) (cursor.getZ() * 15) / 16f);
+        }
+        return cursor;
+    }
+
+    private static void pourBucket(PlayerData player, ItemStack held, StateType toPlace, InteractionHand hand, int sequence, Raycast.BlockHitResult result) {
         HitData data = result.hit();
         if (data != null) {
-            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), held, data, sequence);
+            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), held, result, sequence);
             if (!checkUseItemRayCast(player, blockPlace)) return;
 
             boolean didPlace = false;
@@ -90,9 +100,11 @@ public class CheckManagerListener extends PacketListenerAbstract {
             }
 
             if (!didPlace) {
-                // Powder snow, lava, and water all behave like placing normal blocks after checking for waterlogging (replace clicked always false though)
                 blockPlace.replaceClicked = false;
-                blockPlace.set(toPlace);
+                if (toPlace == StateTypes.WATER && player.dimensionType != null && player.dimensionType.isUltraWarm()) {
+                    if (!player.compensatedWorld.withCurrentBlockRead(read ->
+                            blockPlace.getExistingBlockData().getType().isAir() && read.getFailure() == null)) return;
+                } else if (!blockPlace.set(toPlace)) return;
             }
 
             if (player.gamemode != GameMode.CREATIVE) {
@@ -103,23 +115,27 @@ public class CheckManagerListener extends PacketListenerAbstract {
                     player.inventory.inventory.setPlayerInventoryItem(Inventory.SLOT_OFFHAND, ItemStack.builder().type(ItemTypes.BUCKET).amount(1).build());
                 }
             }
-            finishUseItemRayCast(player, blockPlace);
         }
     }
 
-    public static void handleQueuedPlaces(PlayerData player, boolean hasLook, float pitch, float yaw, long now) {
+    public static void handleQueuedPlaces(PlayerData player) {
+        handleQueuedPlaces(player, null);
+    }
+
+    private static void handleQueuedPlaces(PlayerData player, LookBoundary boundary) {
         // Handle queue'd block places
         BlockPlaceSnapshot snapshot;
         while ((snapshot = player.placeUseItemPackets.poll()) != null) {
             double lastX = player.x;
             double lastY = player.y;
             double lastZ = player.z;
+            float lastYaw = player.xRot;
+            float lastPitch = player.yRot;
+            boolean lastSneaking = player.isSneaking;
 
             player.x = player.packetStateData.lastClaimedPosition.getX();
             player.y = player.packetStateData.lastClaimedPosition.getY();
             player.z = player.packetStateData.lastClaimedPosition.getZ();
-
-            boolean lastSneaking = player.isSneaking;
             player.isSneaking = snapshot.sneaking();
 
             if (player.inVehicle()) {
@@ -129,227 +145,174 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.z = posFromVehicle.getZ();
             }
 
-            // Less than 15 milliseconds ago means this is likely (fix all look vectors being a tick behind server sided)
-            // Or mojang had the idle packet... for the 1.7/1.8 clients
-            // No idle packet on 1.9+
-            if ((now - player.lastBlockPlaceUseItem < 15 || player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) && hasLook) {
-                player.xRot = yaw;
-                player.yRot = pitch;
+            if (boundary != null && boundary.look() != null) {
+                player.xRot = boundary.look().yaw();
+                player.yRot = boundary.look().pitch();
             }
 
             player.compensatedWorld.startPredicting();
-            handleBlockPlaceOrUseItem(snapshot, player);
-            player.compensatedWorld.stopPredicting(snapshot.wrapper());
-
-            player.x = lastX;
-            player.y = lastY;
-            player.z = lastZ;
-            player.isSneaking = lastSneaking;
+            try {
+                var evidence = snapshot.pick() == null ? null : snapshot.pick().evidence();
+                var replay = boundary == null || evidence == null ? null : boundary.replay(evidence);
+                handleBlockPlaceOrUseItem(snapshot, player, replay);
+            } finally {
+                player.x = lastX;
+                player.y = lastY;
+                player.z = lastZ;
+                player.xRot = lastYaw;
+                player.yRot = lastPitch;
+                player.isSneaking = lastSneaking;
+                player.compensatedWorld.stopPredicting(snapshot.sequence());
+            }
         }
     }
 
-    public static void handleQueuedBreaks(PlayerData player, boolean hasLook, float pitch, float yaw, long now) {
+    public static void handleQueuedBreaks(PlayerData player) {
+        handleQueuedBreaks(player, null);
+    }
+
+    private static void handleQueuedBreaks(PlayerData player, LookBoundary boundary) {
         BlockBreak blockBreak;
         while ((blockBreak = player.queuedBreaks.poll()) != null) {
-            double lastX = player.x;
-            double lastY = player.y;
-            double lastZ = player.z;
-
-            player.x = player.packetStateData.lastClaimedPosition.getX();
-            player.y = player.packetStateData.lastClaimedPosition.getY();
-            player.z = player.packetStateData.lastClaimedPosition.getZ();
-
-            if (player.inVehicle()) {
-                Vector3d posFromVehicle = BoundingBoxSize.getRidingOffsetFromVehicle(player.compensatedEntities.self.getRiding(), player);
-                player.x = posFromVehicle.getX();
-                player.y = posFromVehicle.getY();
-                player.z = posFromVehicle.getZ();
+            var evidence = blockBreak.raycastEvidence;
+            if (blockBreak.action == DiggingAction.START_DIGGING && evidence != null) {
+                var replay = boundary == null ? null : boundary.replay(evidence);
+                blockBreak.raycastReplay = replay == null ? evidence.received() : replay;
             }
-
-            // Less than 15 milliseconds ago means this is likely (fix all look vectors being a tick behind server sided)
-            // Or mojang had the idle packet... for the 1.7/1.8 clients
-            // No idle packet on 1.9+
-            if ((now - player.lastBlockBreak < 15 || player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) && hasLook) {
-                player.xRot = yaw;
-                player.yRot = pitch;
-            }
-
             player.checkManager.onPostFlyingBlockBreak(blockBreak);
-
-            player.x = lastX;
-            player.y = lastY;
-            player.z = lastZ;
+            if (blockBreak.instantPrediction && (blockBreak.raycastReplay != null && blockBreak.raycastReplay.definiteMatch()
+                    || evidence != null && evidence.received().definiteMatch())) {
+                predictInstantBreak(player, blockBreak);
+            }
         }
     }
 
-    private static void handleUseItem(PlayerData player, ItemStack placedWith, InteractionHand hand, int sequence) {
-        // Lilypads are USE_ITEM (THIS CAN DESYNC, WTF MOJANG)
-        if (placedWith.getType() == ItemTypes.LILY_PAD) {
-            placeLilypad(player, hand, sequence); // Pass a block place because lily pads have a hitbox
+    private record LookBoundary(RaycastContext.Frame frame, ClientVersion client, RaycastContext.Look look) {
+        RaycastDecision replay(Raycast.BlockEvidence evidence) {
+            return look == null ? null : evidence.replay(frame, client, look);
+        }
+    }
+
+    private static BlockPlaceSnapshot captureUseItem(PlayerData player, InteractionHand hand, int sequence) {
+        var held = player.inventory.getItemInHand(hand);
+        var type = held.getType();
+        var profile = type == ItemTypes.LILY_PAD ? Raycast.PickProfile.LILY_PAD
+                : type == ItemTypes.BUCKET ? Raycast.PickProfile.FILL_BUCKET
+                : Materials.transformBucketMaterial(type) != null ? Raycast.PickProfile.POUR_BUCKET : null;
+        var pick = profile == null ? null : Raycast.pickBlock(player, profile, hand, profile == Raycast.PickProfile.POUR_BUCKET
+                ? StateTypes.AIR : type.getPlacedType(), null, null);
+        if (Raycast.SHADOW_LOG && pick != null) Raycast.log(pick.evidence());
+        return new BlockPlaceSnapshot(hand, sequence, player.isSneaking, held, false,
+                player.packetStateData.lastSlotSelected, pick, null);
+    }
+
+    private static void queuePlace(PlayerData player, PacketReceiveEvent event, BlockPlaceSnapshot snapshot) {
+        event.getPostTasks().add(() -> {
+            if (!event.isCancelled() && !player.compensatedWorld.isReplacingWorld()) player.placeUseItemPackets.add(snapshot);
+        });
+    }
+
+    private static void handleUseItem(PlayerData player, BlockPlaceSnapshot snapshot, InteractionHand hand, int sequence,
+                                      Raycast.BlockHitResult pick) {
+        if (pick == null || !pick.known() || pick.block() == null
+                || !player.compensatedWorld.canPredictSequence(sequence)
+                || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE) return;
+        // The queued prediction must still refer to the same hand and owner before it applies side effects.
+        var held = snapshot.item();
+        if (hand == InteractionHand.MAIN_HAND && snapshot.slot() != player.packetStateData.lastSlotSelected
+                || !held.equals(player.inventory.getItemInHand(hand))
+                || !player.compensatedWorld.withCurrentBlockRead(read -> {
+                    int state = player.compensatedWorld.getBlock(pick.block().position()).getGlobalId();
+                    return read.getFailure() == null && state == pick.block().stateId();
+                })) return;
+        if (held.getType() == ItemTypes.LILY_PAD) {
+            placeLilypad(player, hand, sequence, pick);
+        } else if (held.getType() == ItemTypes.BUCKET) {
+            placeBucket(player, hand, sequence, pick);
+        } else {
+            pourBucket(player, held, Materials.transformBucketMaterial(held.getType()), hand, sequence, pick);
+        }
+    }
+
+    private static void handleBlockPlaceOrUseItem(BlockPlaceSnapshot snapshot, PlayerData player, RaycastDecision replay) {
+        if (Raycast.SHADOW_LOG && replay != null) Raycast.log(snapshot.pick().evidence(), replay, "post");
+        var click = snapshot.click();
+        if (click == null) {
+            var pick = snapshot.pick();
+            handleUseItem(player, snapshot, snapshot.hand(), snapshot.sequence(),
+                    pick == null ? null : pick.afterReplay(replay));
             return;
         }
 
-        StateType toBucketMat = Materials.transformBucketMaterial(placedWith.getType());
-        if (toBucketMat != null) {
-            placeWaterLavaSnowBucket(player, placedWith, toBucketMat, hand, sequence);
+        ItemStack placedWith = snapshot.item();
+        var received = snapshot.pick();
+        var picked = received.afterReplay(replay);
+        BlockPlace blockPlace = new BlockPlace(player, snapshot.hand(), click.position(), click.faceId(),
+                click.face(), placedWith, picked, snapshot.sequence(), click.cursor());
+        blockPlace.raycastReplay = replay;
+        blockPlace.isInside = click.inside();
+        player.checkManager.onPostFlyingBlockPlace(blockPlace);
+        if (!player.compensatedWorld.canPredictSequence(snapshot.sequence()) || !blockPlace.hasPlacementPosition()
+                || blockPlace.clickedStateId != click.stateId()
+                || snapshot.hand() == InteractionHand.MAIN_HAND && snapshot.slot() != player.packetStateData.lastSlotSelected
+                || !placedWith.equals(player.inventory.getItemInHand(snapshot.hand()))) return;
+
+        if (picked.block() == null || !picked.block().position().equals(click.position())
+                || picked.block().stateId() != blockPlace.clickedStateId) {
+            if (!received.known() || !received.block().position().equals(click.position())
+                    || received.block().stateId() != blockPlace.clickedStateId) return;
+            picked = received;
         }
 
-        if (placedWith.getType() == ItemTypes.BUCKET) {
-            placeBucket(player, hand, sequence);
+        if ((!player.isSneaking || snapshot.emptyHands()) && snapshot.hand() == InteractionHand.MAIN_HAND) {
+            StateType placedAgainst = blockPlace.getPlacedAgainstMaterial();
+            if (player.getClientVersion().isOlderThan(ClientVersion.V_1_11) && (placedAgainst == StateTypes.IRON_TRAPDOOR
+                    || placedAgainst == StateTypes.IRON_DOOR || BlockTags.FENCES.contains(placedAgainst))
+                    || player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8) && BlockTags.CAULDRONS.contains(placedAgainst)
+                    || Materials.isClientSideInteractable(placedAgainst)) {
+                Vector3i location = blockPlace.position;
+                player.compensatedWorld.tickOpenable(location.x, location.y, location.z);
+                return;
+            }
+            if (ConsumesBlockPlace.consumesPlace(player, player.compensatedWorld.getBlock(blockPlace.position), blockPlace)) {
+                return;
+            }
+        }
+        if (player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE) return;
+
+        if (placedWith.getType().getPlacedType() != null || placedWith.getType() == ItemTypes.FLINT_AND_STEEL
+                || placedWith.getType() == ItemTypes.FIRE_CHARGE) {
+            BlockPlaceResult.getMaterialData(placedWith.getType()).applyBlockPlaceToWorld(player, blockPlace);
         }
     }
 
-    private static void handleBlockPlaceOrUseItem(BlockPlaceSnapshot snapshot, PlayerData player) {
-        PacketWrapper<?> packet = snapshot.wrapper();
-        // Legacy "use item" packet
-        if (packet instanceof WrapperPlayClientPlayerBlockPlacement place &&
-                PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
-
-            if (player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE)
-                return;
-
-            if (place.getFace() == BlockFace.OTHER) {
-                ItemStack placedWith = player.inventory.getHeldItem();
-                if (place.getHand() == InteractionHand.OFF_HAND) {
-                    placedWith = player.inventory.getOffHand();
-                }
-
-                handleUseItem(player, placedWith, place.getHand(), place.getSequence());
-                return;
-            }
-        }
-
-        if (packet instanceof WrapperPlayClientUseItem place) {
-            if (player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE)
-                return;
-
-            ItemStack placedWith = player.inventory.getHeldItem();
-            if (place.getHand() == InteractionHand.OFF_HAND) {
-                placedWith = player.inventory.getOffHand();
-            }
-
-            handleUseItem(player, placedWith, place.getHand(), place.getSequence());
-        }
-
-        // Check for interactable first (door, etc)
-        if (packet instanceof WrapperPlayClientPlayerBlockPlacement place) {
-            ItemStack placedWith = player.inventory.getHeldItem();
-            ItemStack offhand = player.inventory.getOffHand();
-
-            boolean onlyAir = placedWith.isEmpty() && offhand.isEmpty();
-
-            // The offhand is unable to interact with blocks like this... try to stop some desync points before they happen
-            if ((!player.isSneaking || onlyAir) && place.getHand() == InteractionHand.MAIN_HAND) {
-                Vector3i blockPosition = place.getBlockPosition();
-                BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), place.getFace(), placedWith,
-                        WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), place.getSequence());
-
-                blockPlace.rotation = snapshot.rotation();
-
-                // Right-clicking a trapdoor/door/etc.
-                StateType placedAgainst = blockPlace.getPlacedAgainstMaterial();
-                if (player.getClientVersion().isOlderThan(ClientVersion.V_1_11) && (placedAgainst == StateTypes.IRON_TRAPDOOR
-                        || placedAgainst == StateTypes.IRON_DOOR || BlockTags.FENCES.contains(placedAgainst))
-                        || player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8) && BlockTags.CAULDRONS.contains(placedAgainst)
-                        || Materials.isClientSideInteractable(placedAgainst)) {
-                    player.checkManager.onPostFlyingBlockPlace(blockPlace);
-                    Vector3i location = blockPlace.position;
-                    player.compensatedWorld.tickOpenable(location.x, location.y, location.z);
-                    return;
-                }
-
-                // This also has side effects
-                // This method is for when the block doesn't always consume the click
-                // This causes a ton of desync's but mojang doesn't seem to care...
-                if (ConsumesBlockPlace.consumesPlace(player, player.compensatedWorld.getBlock(blockPlace.position), blockPlace)) {
-                    player.checkManager.onPostFlyingBlockPlace(blockPlace);
-                    return;
-                }
-            }
-        }
-
-        if (packet instanceof WrapperPlayClientPlayerBlockPlacement place) {
-            if (player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE)
-                return;
-
-            Vector3i blockPosition = place.getBlockPosition();
-            BlockFace face = place.getFace();
-            ItemStack placedWith = player.inventory.getHeldItem();
-            if (place.getHand() == InteractionHand.OFF_HAND) {
-                placedWith = player.inventory.getOffHand();
-            }
-
-            BlockPlace blockPlace = new BlockPlace(player, place.getHand(), blockPosition, place.getFaceId(), face, placedWith,
-                    WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), place.getSequence());
-            blockPlace.rotation = snapshot.rotation();
-            // At this point, it is too late to cancel, so we can only flag, and cancel subsequent block places more aggressively
-            player.checkManager.onPostFlyingBlockPlace(blockPlace);
-
-            blockPlace.isInside = place.getInsideBlock().orElse(false);
-
-            if (placedWith.getType().getPlacedType() != null || placedWith.getType() == ItemTypes.FLINT_AND_STEEL || placedWith.getType() == ItemTypes.FIRE_CHARGE) {
-                BlockPlaceResult.getMaterialData(placedWith.getType()).applyBlockPlaceToWorld(player, blockPlace);
-            }
-        }
-    }
-
-    private static void placeBucket(PlayerData player, InteractionHand hand, int sequence) {
-        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.FILL_BUCKET);
-        if (!result.known()) return;
+    private static void placeBucket(PlayerData player, InteractionHand hand, int sequence, Raycast.BlockHitResult result) {
         HitData data = result.hit();
 
         if (data != null) {
-            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
+            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, result, sequence);
             blockPlace.replaceClicked = true; // Replace the block clicked, not the block in the direction
             if (!checkUseItemRayCast(player, blockPlace)) return;
 
-            boolean placed = false;
-            ItemType type = null;
-
-            if (data.state().getType() == StateTypes.POWDER_SNOW) {
-                blockPlace.set(StateTypes.AIR);
+            var state = data.state();
+            ItemType type;
+            boolean changed;
+            if (state.getType() == StateTypes.POWDER_SNOW) {
                 type = ItemTypes.POWDER_SNOW_BUCKET;
-                placed = true;
-            }
-
-            if (data.state().getType() == StateTypes.LAVA) {
-                blockPlace.set(StateTypes.AIR);
-                type = ItemTypes.LAVA_BUCKET;
-                placed = true;
-            }
-
-            // We didn't hit fluid source
-            if (!placed && !player.compensatedWorld.isWaterSourceBlock(data.position().getX(), data.position().getY(), data.position().getZ()))
-                return;
-
-            // We can't replace plants with a water bucket
-            if (data.state().getType() == StateTypes.KELP || data.state().getType() == StateTypes.SEAGRASS || data.state().getType() == StateTypes.TALL_SEAGRASS) {
-                return;
-            }
-
-            if (!placed) {
+                changed = blockPlace.set(StateTypes.AIR);
+            } else if ((state.getType() == StateTypes.LAVA || state.getType() == StateTypes.WATER) && state.getLevel() == 0) {
+                type = state.getType() == StateTypes.LAVA ? ItemTypes.LAVA_BUCKET : ItemTypes.WATER_BUCKET;
+                changed = blockPlace.set(StateTypes.AIR);
+            } else if (Materials.isWaterlogged(result.evidence().context().profile().client(), state)) {
                 type = ItemTypes.WATER_BUCKET;
-            }
+                state.setWaterlogged(false);
+                changed = blockPlace.set(state);
+            } else return;
 
-            if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_13)) {
-                WrappedBlockState existing = blockPlace.getExistingBlockData();
-                if (existing.getInternalData().containsKey(StateValue.WATERLOGGED)) { // waterloggable
-                    existing.setWaterlogged(false);
-                    blockPlace.set(existing);
-                    placed = true;
-                }
-            }
-
-            // Therefore, not waterlogged and is a fluid, and is therefore a source block
-            if (!placed) {
-                blockPlace.set(StateTypes.AIR);
-            }
-
-            if (player.gamemode != GameMode.CREATIVE) {
+            if (changed && player.gamemode != GameMode.CREATIVE) {
                 player.inventory.markSlotAsResyncing(blockPlace);
                 setPlayerItem(player, hand, type);
             }
-            finishUseItemRayCast(player, blockPlace);
         }
     }
 
@@ -376,29 +339,23 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
     }
 
-    private static void placeLilypad(PlayerData player, InteractionHand hand, int sequence) {
-        BlockHitResult result = WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.LILY_PAD);
-        if (!result.known()) return;
+    private static void placeLilypad(PlayerData player, InteractionHand hand, int sequence, Raycast.BlockHitResult result) {
         HitData data = result.hit();
 
         if (data != null) {
-            // A lilypad cannot replace a fluid
-            if (player.compensatedWorld.getFluidLevelAt(data.position().getX(), data.position().getY() + 1, data.position().getZ()) > 0)
-                return;
+            var pos = data.position().add(0, 1, 0);
+            if (!player.compensatedWorld.withCurrentBlockRead(read ->
+                    player.compensatedWorld.getBlock(pos).getType().isAir() && read.getFailure() == null)) return;
 
-            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, data, sequence);
+            BlockPlace blockPlace = new BlockPlace(player, hand, data.position(), data.closestDirection().getFaceValue(), data.closestDirection(), ItemStack.EMPTY, result, sequence);
             blockPlace.replaceClicked = false; // Not possible with use item
-
             if (!checkUseItemRayCast(player, blockPlace)) return;
+
             // We checked for a full fluid block below here.
-            if (player.compensatedWorld.getWaterFluidLevelAt(data.position().getX(), data.position().getY(), data.position().getZ()) > 0
+            if (Materials.isWater(result.evidence().context().profile().client(), data.state())
                     || data.state().getType() == StateTypes.ICE || data.state().getType() == StateTypes.FROSTED_ICE) {
-                Vector3i pos = data.position();
-                pos = pos.add(0, 1, 0);
-
-                blockPlace.set(pos, StateTypes.LILY_PAD.createBlockState(CompensatedWorld.blockVersion));
-
-                if (player.gamemode != GameMode.CREATIVE) {
+                if (blockPlace.set(pos, StateTypes.LILY_PAD.createBlockState(CompensatedWorld.blockVersion))
+                        && player.gamemode != GameMode.CREATIVE) {
                     player.inventory.markSlotAsResyncing(blockPlace);
                     if (hand == InteractionHand.MAIN_HAND) {
                         player.inventory.inventory.getHeldItem().setAmount(player.inventory.inventory.getHeldItem().getAmount() - 1);
@@ -406,20 +363,13 @@ public class CheckManagerListener extends PacketListenerAbstract {
                         player.inventory.getOffHand().setAmount(player.inventory.getOffHand().getAmount() - 1);
                     }
                 }
-                finishUseItemRayCast(player, blockPlace);
             }
         }
     }
 
-    private static boolean checkUseItemRayCast(PlayerData player, BlockPlace place) {
-        BlockRayCast check = player.checkManager.getBlockPlaceCheck(BlockRayCast.class);
-        check.onBlockPlace(place);
-        return !place.isCancelled();
-    }
-
-    private static void finishUseItemRayCast(PlayerData player, BlockPlace place) {
-        BlockRayCast check = player.checkManager.getBlockPlaceCheck(BlockRayCast.class);
-        check.onPostFlyingBlockPlace(place);
+    private static boolean checkUseItemRayCast(PlayerData player, BlockPlace blockPlace) {
+        player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onBlockPlace(blockPlace);
+        return !blockPlace.isCancelled();
     }
 
     private static boolean isMojangStupid(PlayerData player, PacketReceiveEvent event, WrapperPlayClientPlayerFlying flying) {
@@ -493,8 +443,6 @@ public class CheckManagerListener extends PacketListenerAbstract {
     }
 
     private static void handleFlying(PlayerData player, double x, double y, double z, float yaw, float pitch, boolean hasPosition, boolean hasLook, boolean onGround, TeleportAcceptData teleportData, PacketReceiveEvent event) {
-        long now = System.currentTimeMillis();
-
         if (!hasPosition) {
             // This may need to be secured later, although nothing that is very important relies on this
             // 1.8 ghost clients can't abuse this anyway
@@ -511,8 +459,11 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.lastYRot = player.yRot;
         }
 
-        CheckManagerListener.handleQueuedPlaces(player, hasLook, pitch, yaw, now);
-        CheckManagerListener.handleQueuedBreaks(player, hasLook, pitch, yaw, now);
+        if (player.packetStateData.lastPacketWasTeleport || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
+            discardLookBoundary(player);
+        } else {
+            player.raycastWindow.movement(hasLook, yaw, pitch, player.xRot, player.yRot);
+        }
 
         // We can set the new pos after the places
         if (hasPosition) {
@@ -614,6 +565,20 @@ public class CheckManagerListener extends PacketListenerAbstract {
         player.packetStateData.horseInteractCausedForcedRotation = false;
     }
 
+    public static void finishRaycasts(PlayerData player, RaycastContext.Look look) {
+        var boundary = new LookBoundary(look == null ? null : RaycastContext.Frame.of(player), player.getClientVersion(), look);
+        player.checkManager.getPacketCheck(EntityActionProcessor.class).onLookBoundary(boundary.frame(), boundary.client(), look);
+        handleQueuedPlaces(player, boundary);
+        handleQueuedBreaks(player, boundary);
+        player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onLookBoundary(boundary.frame(), boundary.client(), look);
+    }
+
+    private static void discardLookBoundary(PlayerData player) {
+        player.checkManager.getPacketCheck(EntityActionProcessor.class).clearRaycasts();
+        player.checkManager.getBlockPlaceCheck(BlockRayCast.class).clearPendingRaycasts();
+        player.raycastWindow.endTick();
+    }
+
     private static void handleDigging(PlayerData player, PacketReceiveEvent event) {
         player.lastBlockBreak = System.currentTimeMillis();
 
@@ -626,8 +591,17 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        final BlockBreak blockBreak = new BlockBreak(packet.getBlockPosition(), packet.getBlockFace(), packet.getBlockFaceId(), action, packet.getSequence(), player.compensatedWorld.getBlock(packet.getBlockPosition()));
+        var world = player.compensatedWorld;
+        var state = world.getKnownBlock(packet.getBlockPosition());
+        var blockType = state == null ? null : state.getType();
+        final BlockBreak blockBreak = new BlockBreak(packet.getBlockPosition(), packet.getBlockFace(), packet.getBlockFaceId(),
+                action, packet.getSequence(), state);
 
+        if (action == DiggingAction.START_DIGGING) {
+            blockBreak.raycastEvidence = Raycast.captureDiggingStart(player, player.inventory.getHeldItem().getType().getPlacedType(),
+                    blockBreak.position, blockBreak.face);
+            if (Raycast.SHADOW_LOG) Raycast.log(blockBreak.raycastEvidence);
+        }
         player.checkManager.onBlockBreak(blockBreak);
 
         var baritone = player.checkManager.getBaritone();
@@ -637,7 +611,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         boolean recordCadence = miningCadence.isConfiguredEnabled();
         boolean recordLegacyTiming = legacyFastBreak.isConfiguredEnabled();
         if (recordBaritone || recordCadence || recordLegacyTiming) {
-            boolean breakable = action != DiggingAction.START_DIGGING || BREAKABLE.apply(blockBreak.block.getType());
+            boolean breakable = blockType != null && (action != DiggingAction.START_DIGGING || BREAKABLE.apply(blockType));
             boolean nonInstant = (recordCadence || recordLegacyTiming)
                     && player.checkManager.getCheck(FastBreak.class).tracksNonInstantBreak(blockBreak);
             long receivedAt = System.nanoTime();
@@ -654,8 +628,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         if (xRaySettings != null && xRaySettings.enabled()) {
             long receivedAt = System.nanoTime();
             var xRay = player.checkManager.getXRay();
-            boolean enclosed = action == DiggingAction.START_DIGGING && !event.isCancelled() && !blockBreak.isCancelled()
-                    && xRay.isEnclosedTarget(xRaySettings, blockBreak.position, blockBreak.block);
+            boolean enclosed = action == DiggingAction.START_DIGGING && state != null && !event.isCancelled()
+                    && !blockBreak.isCancelled() && xRay.isEnclosedTarget(xRaySettings, blockBreak.position, state);
             event.getPostTasks().add(() -> xRay.onDig(xRaySettings, blockBreak.position, action,
                     !event.isCancelled() && !blockBreak.isCancelled(), receivedAt, enclosed));
         }
@@ -667,23 +641,18 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        player.queuedBreaks.add(blockBreak);
-
-        if (action == DiggingAction.CANCELLED_DIGGING && player.isBreakExploitFix()) {
-            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
-            if (type.getType() == StateTypes.COBWEB
-                    && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
-                player.packetStateData.lastDigWebLoc = null;
-            }
+        if (action == DiggingAction.CANCELLED_DIGGING && player.isBreakExploitFix()
+                && (blockType == StateTypes.COBWEB || blockType == null && blockBreak.position.equals(player.packetStateData.lastDigWebLoc))
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
+            player.packetStateData.lastDigWebLoc = null;
         }
 
-        if (action == DiggingAction.FINISHED_DIGGING && BREAKABLE.apply(blockBreak.block.getType())) {
+        if (action == DiggingAction.FINISHED_DIGGING && blockType != null && BREAKABLE.apply(blockType)) {
             // TODO: Move this handling into a dedicated check.
-            final WrappedBlockState type = player.compensatedWorld.getBlock(packet.getBlockPosition());
             // Restrict the exception to cobwebs: protected blocks and high latency can produce different start
             // and finish positions, and vanilla clients may send ABORT_DIGGING unexpectedly.
             if (player.isBreakExploitFix() &&
-                    type.getType() == StateTypes.COBWEB
+                    blockType == StateTypes.COBWEB
                     && player.packetStateData.lastDigWebLoc != null
                     && !player.packetStateData.lastDigWebLoc.equals(packet.getBlockPosition())
                     && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5)) {
@@ -692,42 +661,63 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 // start-to-finish interval to check, so return before applying the reported block change.
                 return;
             }
-            player.compensatedWorld.startPredicting();
-            player.compensatedWorld.updateBlock(blockBreak.position.x, blockBreak.position.y, blockBreak.position.z, 0);
-            player.compensatedWorld.stopPredicting(packet);
+            var prior = blockBreak.raycastReplay != null ? blockBreak.raycastReplay
+                    : blockBreak.raycastEvidence != null ? blockBreak.raycastEvidence.received() : null;
+            if (prior != null && prior.definiteMatch()) {
+                event.getPostTasks().add(() -> {
+                    if (event.isCancelled() || !world.canPredictSequence(blockBreak.sequence) || !sameBlock(world, blockBreak)) return;
+                    world.startPredicting();
+                    try {
+                        world.updateBlock(blockBreak.position.x, blockBreak.position.y, blockBreak.position.z, 0);
+                    } finally {
+                        world.stopPredicting(blockBreak.sequence);
+                    }
+                });
+            }
             player.packetStateData.lastDigWebLoc = null;
         }
 
         if (action == DiggingAction.START_DIGGING) {
-            double damage = BlockBreakSpeed.getBlockDamage(player, blockBreak.block);
-
-            // Instant breaking, no damage means it is unbreakable by creative players (with swords)
-            if (damage >= 1) {
-                player.compensatedWorld.startPredicting();
-                player.blockHistory.add(
-                        new BlockModification(
-                                player.compensatedWorld.getBlock(blockBreak.position),
-                                WrappedBlockState.getByGlobalId(0),
-                                blockBreak.position,
-                                WatchNekoAPI.INSTANCE.getTickManager().currentTick,
-                                BlockModification.Cause.START_DIGGING
-                        )
-                );
-                if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_13) && Materials.isWaterSource(player.getClientVersion(), blockBreak.block)) {
-                    // Vanilla uses a method to grab water flowing, but as you can't break flowing water
-                    // We can simply treat all waterlogged blocks or source blocks as source blocks
-                    player.compensatedWorld.updateBlock(blockBreak.position, StateTypes.WATER.createBlockState(CompensatedWorld.blockVersion));
+            if (state != null && BlockBreakSpeed.getBlockDamage(player, state) >= 1) {
+                if (blockBreak.raycastEvidence.received().definiteMatch()) {
+                    event.getPostTasks().add(() -> {
+                        if (!event.isCancelled()) predictInstantBreak(player, blockBreak);
+                    });
                 } else {
-                    player.compensatedWorld.updateBlock(blockBreak.position.x, blockBreak.position.y, blockBreak.position.z, 0);
+                    blockBreak.instantPrediction = true;
                 }
-                player.compensatedWorld.stopPredicting(packet);
             }
-            if (player.compensatedWorld.getBlock(packet.getBlockPosition()).getType() == StateTypes.COBWEB) {
-                player.packetStateData.lastDigWebLoc = packet.getBlockPosition();
-            }
+            if (blockType == StateTypes.COBWEB) player.packetStateData.lastDigWebLoc = blockBreak.position;
+            else if (blockType == null) player.packetStateData.lastDigWebLoc = null;
+        } else if (action == DiggingAction.FINISHED_DIGGING && blockType == null) {
+            player.packetStateData.lastDigWebLoc = null;
         }
 
-        player.compensatedWorld.handleBlockBreakPrediction(packet);
+        event.getPostTasks().add(() -> {
+            if (!event.isCancelled() && !player.compensatedWorld.isReplacingWorld()) player.queuedBreaks.add(blockBreak);
+        });
+        world.handleBlockBreakPrediction(packet);
+    }
+
+    private static boolean sameBlock(CompensatedWorld world, BlockBreak dig) {
+        var state = world.getKnownBlock(dig.position);
+        return state != null && dig.block != null && state.getGlobalId() == dig.block.getGlobalId();
+    }
+
+    private static void predictInstantBreak(PlayerData player, BlockBreak dig) {
+        var world = player.compensatedWorld;
+        if (!world.canPredictSequence(dig.sequence) || !sameBlock(world, dig)) return;
+        var version = player.getClientVersion();
+        var replacement = version.isNewerThanOrEquals(ClientVersion.V_1_13) && Materials.isWaterSource(version, dig.block)
+                ? StateTypes.WATER.createBlockState(CompensatedWorld.blockVersion) : WrappedBlockState.getByGlobalId(0);
+        world.startPredicting();
+        try {
+            player.blockHistory.add(new BlockModification(dig.block, replacement, dig.position,
+                    WatchNekoAPI.INSTANCE.getTickManager().currentTick, BlockModification.Cause.START_DIGGING));
+            world.updateBlock(dig.position, replacement);
+        } finally {
+            world.stopPredicting(dig.sequence);
+        }
     }
 
     @Override
@@ -735,6 +725,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
         if (player.checkManager.wasRejectedByExperimentalCrash(event)) {
+            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())
+                    || event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) discardLookBoundary(player);
             if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()))
                 player.checkManager.onUncertainAimTick();
             return;
@@ -779,6 +771,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
                 || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
                 && WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
+            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())
+                    || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
+                    || event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) discardLookBoundary(player);
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
             player.checkManager.onUncertainAimTick();
             return;
@@ -880,6 +875,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         // The player flagged crasher or timer checks, therefore we must protect predictions against these attacks
         if (event.isCancelled() && (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
+            discardLookBoundary(player);
             player.packetStateData.cancelDuplicatePacket = false;
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
             player.checkManager.onUncertainAimTick();
@@ -917,11 +913,16 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.receivedSteerVehicle = false;
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
+        var type = event.getPacketType();
+        if (type == PacketType.Play.Client.PLAYER_DIGGING || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
+                || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.INTERACT_ENTITY
+                || type == PacketType.Play.Client.ATTACK) player.raycastWindow.open();
+
+        if (type == PacketType.Play.Client.PLAYER_DIGGING) {
             handleDigging(player, event);
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
+        if (type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
             WrapperPlayClientPlayerBlockPlacement packet = new WrapperPlayClientPlayerBlockPlacement(event);
             player.lastBlockPlaceUseItem = System.currentTimeMillis();
 
@@ -932,25 +933,18 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
             // This is the use item packet
             if (packet.getFace() == BlockFace.OTHER && PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
-                player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
+                queuePlace(player, event, captureUseItem(player, packet.getHand(), packet.getSequence()));
             } else {
-                // Anti-air place
-                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(), packet.getFaceId(), packet.getFace(), placedWith,
-                        WorldRayTrace.getNearestBlockHitResultDetailed(player, PickProfile.PLACE), packet.getSequence());
-                blockPlace.cursor = packet.getCursorPosition();
-
-                if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_11) && player.getClientVersion().isOlderThan(ClientVersion.V_1_11)) {
-                    // ViaRewind is stupid and divides the byte by 15 to get the float
-                    // We must undo this to get the correct block place... why?
-                    if (packet.getCursorPosition().getX() * 15 % 1 == 0 && packet.getCursorPosition().getY() * 15 % 1 == 0 && packet.getCursorPosition().getZ() * 15 % 1 == 0) {
-                        // This is impossible to occur without ViaRewind, fix their stupidity
-                        int trueByteX = (int) (packet.getCursorPosition().getX() * 15);
-                        int trueByteY = (int) (packet.getCursorPosition().getY() * 15);
-                        int trueByteZ = (int) (packet.getCursorPosition().getZ() * 15);
-
-                        blockPlace.cursor = new Vector3f(trueByteX / 16f, trueByteY / 16f, trueByteZ / 16f);
-                    }
-                }
+                StateType held = placedWith.getType().getPlacedType();
+                var profile = held == StateTypes.SCAFFOLDING ? Raycast.PickProfile.SCAFFOLD_PLACE
+                        : held == null ? Raycast.PickProfile.BLOCK_USE : Raycast.PickProfile.PLACE;
+                Raycast.BlockHitResult pick = Raycast.pickBlock(player, profile, packet.getHand(), held,
+                        packet.getBlockPosition(), packet.getFace());
+                BlockPlace blockPlace = new BlockPlace(player, packet.getHand(), packet.getBlockPosition(),
+                        packet.getFaceId(), packet.getFace(), placedWith, pick, packet.getSequence(), placementCursor(player, packet));
+                blockPlace.isInside = packet.getInsideBlock().orElse(false);
+                var click = new BlockPlaceSnapshot.Click(blockPlace.position, blockPlace.getFace(), blockPlace.getFaceId(),
+                        blockPlace.cursor, blockPlace.isInside, blockPlace.clickedStateId);
 
                 player.checkManager.onBlockPlace(blockPlace);
 
@@ -985,15 +979,22 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 } else { // Legit place
                     player.checkManager.getBaritone().onPlaceRequest(blockPlace);
                     player.checkManager.getBlockPlaceCheck(ScaffoldProcessor.class).onPlaceRequest(blockPlace);
-                    player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking, blockPlace.rotation));
+                    queuePlace(player, event, new BlockPlaceSnapshot(packet.getHand(), packet.getSequence(), player.isSneaking, placedWith,
+                            player.inventory.getHeldItem().isEmpty() && player.inventory.getOffHand().isEmpty(),
+                            player.packetStateData.lastSlotSelected, pick, click));
                 }
             }
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
+        if (type == PacketType.Play.Client.USE_ITEM) {
             WrapperPlayClientUseItem packet = new WrapperPlayClientUseItem(event);
-            player.placeUseItemPackets.add(new BlockPlaceSnapshot(packet, player.isSneaking));
+            queuePlace(player, event, captureUseItem(player, packet.getHand(), packet.getSequence()));
             player.lastBlockPlaceUseItem = System.currentTimeMillis();
+        }
+
+        if (type == PacketType.Play.Client.CLIENT_TICK_END && player.supportsEndTick()) {
+            if (event.isCancelled()) discardLookBoundary(player);
+            else player.raycastWindow.endTick();
         }
 
         // Call the packet checks last as they can modify the contents of the packet
@@ -1012,6 +1013,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) {
+            if (!event.isCancelled() && PlayerPickPositions.enabled(player))
+                player.compensatedEntities.playerPickPositions.finishClientTick();
             resetAfterTickEnd(player);
         }
 
@@ -1029,6 +1032,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.didLastMovementIncludePosition = false;
         }
         player.packetStateData.didSendMovementBeforeTickEnd = false;
+        player.packetStateData.selectedSlotChangedThisTick = false;
     }
 
     @Override

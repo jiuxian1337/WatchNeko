@@ -101,7 +101,7 @@ public class ConsumesBlockPlace {
 
     private static boolean goodBellHit(@NotNull WrappedBlockState bell, @NotNull BlockPlace place) {
         BlockFace direction = place.getFace();
-        return place.hitData != null && isProperHit(bell, direction, place.hitData.getRelativeBlockHitLocation().getY());
+        return isProperHit(bell, direction, place.getClickedLocation().getY());
     }
 
     private static boolean isProperHit(@NotNull WrappedBlockState bell, @NotNull BlockFace direction, double p_49742_) {

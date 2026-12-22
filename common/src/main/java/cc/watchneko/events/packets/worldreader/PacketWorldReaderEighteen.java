@@ -23,7 +23,8 @@ public class PacketWorldReaderEighteen extends BasePacketWorldReader {
     // Mojang decided to include lighting in this packet.  It's inefficient to read it, so we replace PacketEvents logic.
     @Override
     public void handleMapChunk(PlayerData player, PacketSendEvent event) {
-        PacketWrapper<?> wrapper = new PacketWrapper<>(event);
+        // Inspect the original bytes without replacing another listener's encoding wrapper.
+        PacketWrapper<?> wrapper = new PacketWrapper<>(event, false);
 
         int x = wrapper.readInt();
         int z = wrapper.readInt();
@@ -39,7 +40,6 @@ public class PacketWorldReaderEighteen extends BasePacketWorldReader {
             BaseChunk[] shared = readSharedSections(event, wrapper);
             if (shared != null) {
                 addChunkToCache(event, player, shared, true, x, z);
-                event.setLastUsedWrapper(null);
                 return;
             }
             ((ByteBuf) wrapper.getBuffer()).readerIndex(start);
@@ -54,8 +54,6 @@ public class PacketWorldReaderEighteen extends BasePacketWorldReader {
         );
 
         addChunkToCache(event, player, chunks, true, x, z);
-
-        event.setLastUsedWrapper(null); // Prevent PacketEvents from using this incomplete wrapper later
     }
 
     private BaseChunk[] readSharedSections(PacketSendEvent event, PacketWrapper<?> wrapper) {

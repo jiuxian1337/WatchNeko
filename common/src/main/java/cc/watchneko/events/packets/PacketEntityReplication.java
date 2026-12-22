@@ -12,6 +12,7 @@ import cc.watchneko.utils.data.TrackerData;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.PacketEntityHook;
 import cc.watchneko.utils.data.packetentity.PacketEntityTrackXRot;
+import cc.watchneko.utils.latency.PlayerPickPositions;
 import cc.watchneko.utils.reflection.ViaVersionUtil;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
@@ -27,6 +28,7 @@ import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.protocol.potion.PotionType;
 import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.*;
 
 import java.util.ArrayList;
@@ -92,29 +94,36 @@ public class PacketEntityReplication extends Check implements PacketCheck {
     @Override
     public void onPacketSend(PacketSendEvent event) {
         if (event.isCancelled()) return;
+        boolean priorRewrite = event.needsReEncode() && event.getLastUsedWrapper() != null;
         // ensure grim is the one that sent the transaction
         if ((event.getPacketType() == PacketType.Play.Server.PING || event.getPacketType() == PacketType.Play.Server.WINDOW_CONFIRMATION) && player.packetStateData.lastServerTransWasValid) {
             despawnedEntitiesThisTransaction.clear();
         } else if (event.getPacketType() == PacketType.Play.Server.SPAWN_LIVING_ENTITY) {
             WrapperPlayServerSpawnLivingEntity packetOutEntity = new WrapperPlayServerSpawnLivingEntity(event);
-            addEntity(event, packetOutEntity.getEntityId(), packetOutEntity.getEntityUUID(), packetOutEntity.getEntityType(), packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), packetOutEntity.getEntityMetadata(), 0);
+            trackEntityPick(event, packetOutEntity, priorRewrite);
+            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getEntityUUID(), packetOutEntity.getEntityType(), packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), packetOutEntity.getEntityMetadata(), 0);
         } else if (event.getPacketType() == PacketType.Play.Server.SPAWN_ENTITY) {
             WrapperPlayServerSpawnEntity packetOutEntity = new WrapperPlayServerSpawnEntity(event);
-            addEntity(event, packetOutEntity.getEntityId(), packetOutEntity.getUUID().orElse(null), packetOutEntity.getEntityType(), packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), null, packetOutEntity.getData());
+            if (packetOutEntity.getEntityType() != EntityTypes.INTERACTION || tracksNativePicks())
+                trackEntityPick(event, packetOutEntity, priorRewrite);
+            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID().orElse(null), packetOutEntity.getEntityType(), packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), null, packetOutEntity.getData());
         } else if (event.getPacketType() == PacketType.Play.Server.SPAWN_PLAYER) {
             WrapperPlayServerSpawnPlayer packetOutEntity = new WrapperPlayServerSpawnPlayer(event);
-            addEntity(event, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PLAYER, packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), packetOutEntity.getEntityMetadata(), 0);
+            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PLAYER, packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), packetOutEntity.getEntityMetadata(), 0);
         } else if (event.getPacketType() == PacketType.Play.Server.SPAWN_PAINTING) {
             WrapperPlayServerSpawnPainting packetOutEntity = new WrapperPlayServerSpawnPainting(event);
-            addEntity(event, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PAINTING, packetOutEntity.getPosition().toVector3d(), 0, 0f, null, packetOutEntity.getDirection().getHorizontalIndex());
+            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PAINTING, packetOutEntity.getPosition().toVector3d(), 0, 0f, null, packetOutEntity.getDirection().getHorizontalIndex());
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_RELATIVE_MOVE) {
             WrapperPlayServerEntityRelativeMove move = new WrapperPlayServerEntityRelativeMove(event);
+            trackEntityPick(event, move, priorRewrite);
             handleMoveEntity(event, move.getEntityId(), move.getDeltaX(), move.getDeltaY(), move.getDeltaZ(), null, null, true, true);
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_RELATIVE_MOVE_AND_ROTATION) {
             WrapperPlayServerEntityRelativeMoveAndRotation move = new WrapperPlayServerEntityRelativeMoveAndRotation(event);
+            trackEntityPick(event, move, priorRewrite);
             handleMoveEntity(event, move.getEntityId(), move.getDeltaX(), move.getDeltaY(), move.getDeltaZ(), move.getYaw() * 0.7111111F, move.getPitch() * 0.7111111F, true, true);
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_TELEPORT) {
             WrapperPlayServerEntityTeleport move = new WrapperPlayServerEntityTeleport(event);
+            trackEntityPick(event, move, priorRewrite);
             Vector3d pos = move.getPosition();
             if (player.movementSimulation.isUnified()) {
                 TrackerData tracked = player.compensatedEntities.getTrackedEntity(move.getEntityId());
@@ -129,6 +138,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_POSITION_SYNC) {
             // ENTITY_TELEPORT but without relative flags
             WrapperPlayServerEntityPositionSync move = new WrapperPlayServerEntityPositionSync(event);
+            trackEntityPick(event, move, priorRewrite);
             final EntityPositionData values = move.getValues();
             final Vector3d pos = values.getPosition();
             // TODO this isn't technically correct
@@ -136,20 +146,37 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             handleMoveEntity(event, move.getId(), pos.getX(), pos.getY(), pos.getZ(), values.getYaw(), values.getPitch(), false, true);
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_ROTATION) { // Affects interpolation
             WrapperPlayServerEntityRotation move = new WrapperPlayServerEntityRotation(event);
+            if (tracksNativePicks())
+                player.compensatedEntities.playerPickPositions.onPacket(event, move, player.movementReceipts, priorRewrite);
             handleMoveEntity(event, move.getEntityId(), 0, 0, 0, move.getYaw() * 0.7111111F, move.getPitch() * 0.7111111F, true, false);
+        } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_VELOCITY && tracksNativePicks()) {
+            trackEntityPick(event, new WrapperPlayServerEntityVelocity(event), priorRewrite);
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_METADATA) {
             WrapperPlayServerEntityMetadata entityMetadata = new WrapperPlayServerEntityMetadata(event);
+            trackEntityPick(event, entityMetadata, priorRewrite);
             scheduleEntityUpdate(event, player.lastTransactionSent.get(), () ->
                     player.compensatedEntities.updateEntityMetadata(entityMetadata.getEntityId(), entityMetadata.getEntityMetadata()));
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_EQUIPMENT) {
             WrapperPlayServerEntityEquipment equipment = new WrapperPlayServerEntityEquipment(event);
             scheduleEntityUpdate(event, player.lastTransactionSent.get(), () ->
                     player.compensatedEntities.updateEntityEquipment(equipment.getEntityId(), equipment.getEquipment()));
+        } else if (event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_POSITION
+                || event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_DISTANCE
+                || event.getPacketType() == PacketType.Play.Server.TICKING_STATE) {
+            if (tracksNativePicks()) {
+                PacketWrapper<?> control = event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_POSITION
+                        ? new WrapperPlayServerUpdateViewPosition(event)
+                        : event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_DISTANCE
+                        ? new WrapperPlayServerUpdateViewDistance(event)
+                        : new WrapperPlayServerTickingState(event);
+                player.compensatedEntities.playerPickPositions.onPacket(event, control, player.movementReceipts, priorRewrite);
+            }
         }
 
         // 1.19.3+
         else if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO_UPDATE) {
             WrapperPlayServerPlayerInfoUpdate info = new WrapperPlayServerPlayerInfoUpdate(event);
+            if (tracksNativePicks()) player.compensatedEntities.playerPicks.onInfo(event, info, player.movementReceipts);
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
                 for (WrapperPlayServerPlayerInfoUpdate.PlayerInfo entry : info.getEntries()) {
                     final UserProfile gameProfile = entry.getGameProfile();
@@ -159,6 +186,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             });
         } else if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO_REMOVE) {
             WrapperPlayServerPlayerInfoRemove remove = new WrapperPlayServerPlayerInfoRemove(event);
+            if (tracksNativePicks()) player.compensatedEntities.playerPicks.onRemove(event, remove, player.movementReceipts);
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> remove.getProfileIds().forEach(player.compensatedEntities.profiles::remove));
         } else if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO) {
             WrapperPlayServerPlayerInfo info = new WrapperPlayServerPlayerInfo(event);
@@ -221,6 +249,10 @@ public class PacketEntityReplication extends Check implements PacketCheck {
         } else if (event.getPacketType() == PacketType.Play.Server.UPDATE_ATTRIBUTES) {
             WrapperPlayServerUpdateAttributes attributes = new WrapperPlayServerUpdateAttributes(event);
 
+            if (tracksNativePicks())
+                player.compensatedEntities.playerPickPositions.onPacket(event, attributes, player.movementReceipts, priorRewrite);
+            if (tracksNativePicks())
+                player.compensatedEntities.entityPickPositions.onPacket(event, attributes, player.movementReceipts, priorRewrite);
             int entityID = attributes.getEntityId();
 
             // The attributes for this entity is active, currently
@@ -228,8 +260,14 @@ public class PacketEntityReplication extends Check implements PacketCheck {
                 player.sendTransaction();
             }
 
-            scheduleEntityUpdate(event, player.lastTransactionSent.get(),
-                    () -> player.compensatedEntities.updateAttributes(entityID, attributes.getProperties()));
+            Runnable update = () -> player.compensatedEntities.updateAttributes(entityID, attributes.getProperties());
+            if (player.movementSimulation.isUnified() && (entityID == player.entityID
+                    || player.compensatedEntities.getEntity(entityID) != null
+                    && player.compensatedEntities.getEntity(entityID).type == EntityTypes.PLAYER)) {
+                player.movementReceipts.afterPickAttributes(event, update);
+            } else {
+                scheduleEntityUpdate(event, player.lastTransactionSent.get(), update);
+            }
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_STATUS) {
             WrapperPlayServerEntityStatus status = new WrapperPlayServerEntityStatus(event);
             // This hasn't changed from 1.7.2 to 1.17
@@ -331,6 +369,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get() + 1, () -> player.packetStateData.setSlowedByUsingItem(false));
         } else if (event.getPacketType() == PacketType.Play.Server.SET_PASSENGERS) {
             WrapperPlayServerSetPassengers mount = new WrapperPlayServerSetPassengers(event);
+            trackEntityPick(event, mount, priorRewrite);
 
             int vehicleID = mount.getEntityId();
             int[] passengers = mount.getPassengers();
@@ -367,10 +406,14 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             }
         } else if (event.getPacketType() == PacketType.Play.Server.DESTROY_ENTITIES) {
             WrapperPlayServerDestroyEntities destroy = new WrapperPlayServerDestroyEntities(event);
+            trackEntityPick(event, destroy, priorRewrite);
 
             int[] destroyEntityIds = destroy.getEntityIds();
             FairReach fairReach = player.checkManager.getCheck(FairReach.class);
 
+            if (tracksNativePicks()) player.movementReceipts.after(event, () -> {
+                for (int id : destroyEntityIds) player.compensatedEntities.playerPicks.removeEntity(id);
+            }, receipt -> {});
             for (int entityID : destroyEntityIds) {
                 despawnedEntitiesThisTransaction.add(entityID);
                 player.compensatedEntities.serverPositionsMap.remove(entityID);
@@ -382,7 +425,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             }
 
             final int destroyTransaction = player.lastTransactionSent.get() + 1;
-            scheduleEntityUpdate(event, destroyTransaction, () -> {
+            scheduleEntityMembership(event, destroyTransaction, priorRewrite, () -> {
                 for (int integer : destroyEntityIds) {
                     player.compensatedEntities.removeEntity(integer);
                     player.fireworks.removeFirework(integer);
@@ -539,20 +582,45 @@ public class PacketEntityReplication extends Check implements PacketCheck {
         });
     }
 
-    private void addEntity(PacketSendEvent event, int entityID, UUID uuid, EntityType type, Vector3d position, float xRot, float yRot, List<EntityData<?>> entityMetadata, int extraData) {
+    private void addEntity(PacketSendEvent event, boolean priorRewrite, int entityID, UUID uuid, EntityType type,
+                           Vector3d position, float xRot, float yRot, List<EntityData<?>> entityMetadata, int extraData) {
         player.checkManager.getCheck(FairReach.class).forgetTarget(entityID);
         if (!player.movementSimulation.isUnified() && despawnedEntitiesThisTransaction.contains(entityID)) {
             player.sendTransaction();
         }
 
-        player.compensatedEntities.serverPositionsMap.put(entityID, new TrackerData(position.getX(), position.getY(), position.getZ(), xRot, yRot, type, player.lastTransactionSent.get()));
+        var tracker = new TrackerData(position.getX(), position.getY(), position.getZ(), xRot, yRot, type, player.lastTransactionSent.get());
+        player.compensatedEntities.serverPositionsMap.put(entityID, tracker);
 
-        scheduleEntityUpdate(event, player.lastTransactionSent.get(), () -> {
+        if (type == EntityTypes.PLAYER && tracksNativePicks())
+            player.compensatedEntities.playerPicks.onSpawn(event, entityID, uuid, player.movementReceipts);
+        scheduleEntityMembership(event, player.lastTransactionSent.get(), priorRewrite, () -> {
             player.compensatedEntities.addEntity(entityID, uuid, type, position, xRot, extraData);
+            tracker.setSpawnConfirmed(true);
             if (entityMetadata != null) {
                 player.compensatedEntities.updateEntityMetadata(entityID, entityMetadata);
             }
         });
+    }
+
+    private boolean tracksNativePicks() {
+        return PlayerPickPositions.enabled(player);
+    }
+
+    private void trackEntityPick(PacketSendEvent event, PacketWrapper<?> packet, boolean priorRewrite) {
+        player.compensatedEntities.interactionPicks.onPacket(event, packet, player.movementReceipts);
+        if (tracksNativePicks()) {
+            player.compensatedEntities.playerPickPositions.onPacket(event, packet, player.movementReceipts, priorRewrite);
+            player.compensatedEntities.entityPickPositions.onPacket(event, packet, player.movementReceipts, priorRewrite);
+        }
+    }
+
+    private void scheduleEntityMembership(PacketSendEvent event, int legacyTransaction, boolean priorRewrite, Runnable update) {
+        if (tracksNativePicks()) {
+            player.movementReceipts.afterEntityMembership(event, priorRewrite, update);
+        } else {
+            scheduleEntityUpdate(event, legacyTransaction, update);
+        }
     }
 
     private void scheduleEntityUpdate(PacketSendEvent event, int legacyTransaction, Runnable update) {

@@ -59,7 +59,8 @@ public class AirLiquidPlace extends BlockPlaceCheck {
         if (player.gamemode == GameMode.CREATIVE) return;
 
         Vector3i blockPos = place.position;
-        StateType placeAgainst = player.compensatedWorld.getBlockType(blockPos.getX(), blockPos.getY(), blockPos.getZ());
+        StateType placeAgainst = place.clickedMaterial;
+        if (placeAgainst == null || !placeAgainst.isAir() && !Materials.isNoPlaceLiquid(placeAgainst)) return;
 
         int currentTick = WatchNekoAPI.INSTANCE.getTickManager().currentTick;
         // this is actual more lenient than we need to be, We can check up to 1 ticks for all changes at location sand up to 0 ticks for first change
@@ -77,10 +78,8 @@ public class AirLiquidPlace extends BlockPlaceCheck {
             }
         }
 
-        if (placeAgainst.isAir() || Materials.isNoPlaceLiquid(placeAgainst)) { // fail
-            if (flagAndAlert() && shouldModifyPackets() && shouldCancel()) {
-                place.resync();
-            }
+        if (flagAndAlert() && shouldModifyPackets() && shouldCancel()) {
+            place.resync();
         }
     }
 

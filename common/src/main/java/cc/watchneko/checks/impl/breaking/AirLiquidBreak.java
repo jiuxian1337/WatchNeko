@@ -12,16 +12,14 @@ import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.util.Vector3i;
-import org.checkerframework.checker.nullness.qual.NonNull;
 
 @CheckData(name = "AirLiquidBreak", description = "Breaking a block that cannot be broken")
 public class AirLiquidBreak extends Check implements BlockBreakCheck {
     public final boolean noFireHitbox = player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_15_2);
     private int lastTick;
     private boolean didLastFlag;
-    // Initialize to non-null values to prevent NPE when checking for blockType properties and if position equals old position
-    private @NonNull Vector3i lastBreakLoc = new Vector3i();
-    private @NonNull StateType lastBlockType = StateTypes.AIR;
+    private Vector3i lastBreakLoc;
+    private StateType lastBlockType;
 
     public AirLiquidBreak(PlayerData player) {
         super(player);
@@ -32,6 +30,10 @@ public class AirLiquidBreak extends Check implements BlockBreakCheck {
         if (blockBreak.action != DiggingAction.START_DIGGING && blockBreak.action != DiggingAction.FINISHED_DIGGING)
             return;
 
+        if (blockBreak.block == null) {
+            lastBreakLoc = null;
+            return;
+        }
         final StateType block = blockBreak.block.getType();
 
         // Fixes false from breaking kelp underwater
@@ -40,7 +42,7 @@ public class AirLiquidBreak extends Check implements BlockBreakCheck {
         // Keep the exception limited to this same-tick duplicate; other zero-hardness blocks should remain checked.
         int newTick = WatchNekoAPI.INSTANCE.getTickManager().currentTick;
         if (lastTick == newTick
-                && lastBreakLoc.equals(blockBreak.position)
+                && blockBreak.position.equals(lastBreakLoc)
                 && !didLastFlag
                 && lastBlockType.getHardness() == 0.0F
                 && lastBlockType.getBlastResistance() == 0.0F

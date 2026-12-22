@@ -21,13 +21,14 @@ public final class ScaffoldD extends ScaffoldCheck {
 
     @Override
     public void onBlockPlace(final BlockPlace place) {
-        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || place.replaceClicked || place.position.y >= player.y) return;
+        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || !place.hasPlacementPosition()
+                || place.replaceClicked || place.position.y >= player.y) return;
 
         if (!continuesBridge(place, WatchNekoAPI.INSTANCE.getTickManager().currentTick)) buffer = 0;
         final BlockFace face = place.getFace();
         final var input = getInferredInput(player);
         if (input != null && input.getX() == 0 && input.getZ() < 0 && outsideDiagonal(player.xRot)
-                && face != BlockFace.OTHER && face != BlockFace.UP && face != BlockFace.DOWN) {
+                && face != BlockFace.UP && face != BlockFace.DOWN) {
             if (!player.isSneaking && !player.isJumping && player.onGround) {
                 buffer++;
             } else {

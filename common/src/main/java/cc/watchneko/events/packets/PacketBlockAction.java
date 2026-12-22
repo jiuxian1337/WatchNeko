@@ -3,6 +3,7 @@ package cc.watchneko.events.packets;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.data.ShulkerData;
+import cc.watchneko.utils.latency.PlayerPickPositions;
 import cc.watchneko.utils.nmsutil.Materials;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -12,6 +13,7 @@ import com.github.retrooper.packetevents.protocol.world.blockentity.BlockEntityT
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockAction;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockEntityData;
 
@@ -31,7 +33,9 @@ public class PacketBlockAction extends PacketListenerAbstract {
         if (event.getPacketType() == PacketType.Play.Server.BLOCK_ENTITY_DATA) {
             PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
             if (player != null && player.movementSimulation.isUnified()) {
+                boolean priorRewrite = event.needsReEncode() && event.getLastUsedWrapper() != null;
                 var data = new WrapperPlayServerBlockEntityData(event);
+                trackDisplacement(player, event, data, priorRewrite);
                 if (data.getBlockEntityType() == BlockEntityTypes.PISTON) {
                     player.movementReceipts.after(event, () -> {}, receipt ->
                             player.compensatedWorld.blockMotion.blockEntityData(data.getPosition(), data.getNBT()));
@@ -43,9 +47,11 @@ public class PacketBlockAction extends PacketListenerAbstract {
             PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
             if (player == null) return;
 
+            boolean priorRewrite = event.needsReEncode() && event.getLastUsedWrapper() != null;
             WrapperPlayServerBlockAction blockAction = new WrapperPlayServerBlockAction(event);
             Vector3i blockPos = blockAction.getBlockPosition();
             if (player.movementSimulation.isUnified()) {
+                trackDisplacement(player, event, blockAction, priorRewrite);
                 var type = blockAction.getStateType();
                 if (Materials.isShulker(type) || type == StateTypes.PISTON || type == StateTypes.STICKY_PISTON) {
                     player.movementReceipts.after(event, () -> {}, receipt -> player.compensatedWorld.blockMotion.blockAction(
@@ -73,5 +79,36 @@ public class PacketBlockAction extends PacketListenerAbstract {
                 }
             });
         }
+    }
+
+    private static void trackDisplacement(PlayerData player, PacketSendEvent event, PacketWrapper<?> original, boolean priorRewrite) {
+        if (!PlayerPickPositions.enabled(player)) return;
+        event.getTasksAfterSend().add(() -> {
+            if (event.isCancelled()) return;
+            var encoded = event.getLastUsedWrapper();
+            var sent = encoded == null ? original : encoded;
+            var tracker = player.compensatedEntities.playerPickPositions;
+            if (encoded == null && priorRewrite || sent.getClass() != original.getClass()) {
+                player.movementReceipts.packetWritten(() -> {
+                    tracker.invalidateDisplacement();
+                    player.compensatedEntities.entityPickPositions.invalidateAll();
+                }, receipt -> {});
+                return;
+            }
+            Vector3i pos;
+            if (sent instanceof WrapperPlayServerBlockAction action) {
+                var type = action.getStateType();
+                if (!Materials.isShulker(type) && type != StateTypes.PISTON && type != StateTypes.STICKY_PISTON) return;
+                pos = action.getBlockPosition();
+            } else {
+                var data = (WrapperPlayServerBlockEntityData) sent;
+                if (data.getBlockEntityType() != BlockEntityTypes.PISTON) return;
+                pos = data.getPosition();
+            }
+            player.movementReceipts.packetWritten(() -> {
+                tracker.recordDisplacementColumn(pos.x >> 4, pos.z >> 4);
+                player.compensatedEntities.entityPickPositions.invalidateAll();
+            }, receipt -> {});
+        });
     }
 }

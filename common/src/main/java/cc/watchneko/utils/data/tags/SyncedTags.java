@@ -2,7 +2,10 @@ package cc.watchneko.utils.data.tags;
 
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.world.states.defaulttags.BlockTags;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
@@ -11,7 +14,9 @@ import com.github.retrooper.packetevents.resources.ResourceLocation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTags;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -30,8 +35,15 @@ public final class SyncedTags {
     public static final ResourceLocation SWORD_EFFICIENT = ResourceLocation.minecraft("sword_efficient");
     private static final ServerVersion VERSION = PacketEvents.getAPI().getServerManager().getVersion();
     private static final ResourceLocation BLOCK = VERSION.isNewerThanOrEquals(ServerVersion.V_1_21) ? ResourceLocation.minecraft("block") : ResourceLocation.minecraft("blocks");
+    private static final ResourceLocation ENTITY_TYPE = ResourceLocation.minecraft("entity_type");
+    private static final ResourceLocation REDIRECTABLE_PROJECTILE = ResourceLocation.minecraft("redirectable_projectile");
     private final PlayerData player;
     private final Map<ResourceLocation, Map<ResourceLocation, SyncedTag<?>>> synced;
+    private ProjectileTag projectilePickTag = new ProjectileTag();
+
+    private static final class ProjectileTag {
+        Set<EntityType> confirmed;
+    }
 
     public SyncedTags(PlayerData player) {
         this.player = player;
@@ -64,6 +76,43 @@ public final class SyncedTags {
     public SyncedTag<StateType> block(ResourceLocation tag) {
         final Map<ResourceLocation, SyncedTag<?>> blockTags = synced.get(BLOCK);
         return (SyncedTag<StateType>) blockTags.get(tag);
+    }
+
+    public boolean excludesFromProjectilePick(EntityType type) {
+        var projectiles = projectilePickTag.confirmed;
+        return projectiles != null && !projectiles.contains(type);
+    }
+
+    public void trackProjectilePickTag(PacketSendEvent event, WrapperPlayServerTags original, boolean play) {
+        event.getTasksAfterSend().add(() -> {
+            if (event.isCancelled()) return;
+            var sent = !event.needsReEncode() ? original
+                    : event.getLastUsedWrapper() instanceof WrapperPlayServerTags wrapper ? wrapper : null;
+            if (sent != null && !sent.getTagMap().containsKey(ENTITY_TYPE)) return;
+            var contents = projectileTag(sent, player.getClientVersion());
+            var update = new ProjectileTag();
+            if (!play) {
+                update.confirmed = contents;
+                projectilePickTag = update;
+                return;
+            }
+            player.movementReceipts.packetWritten(() -> projectilePickTag = update, receipt -> update.confirmed = contents);
+        });
+    }
+
+    private static Set<EntityType> projectileTag(WrapperPlayServerTags sent, ClientVersion client) {
+        if (sent == null) return null;
+        for (var tag : sent.getTagMap().get(ENTITY_TYPE)) {
+            if (!tag.getKey().equals(REDIRECTABLE_PROJECTILE)) continue;
+            var entities = new HashSet<EntityType>();
+            for (int id : tag.getValues()) {
+                var type = EntityTypes.getById(client, id);
+                if (type == null) return null;
+                entities.add(type);
+            }
+            return Set.copyOf(entities);
+        }
+        return null;
     }
 
     public void handleTagSync(WrapperPlayServerTags tags) {

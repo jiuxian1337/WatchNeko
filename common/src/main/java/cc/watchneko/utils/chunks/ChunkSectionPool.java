@@ -26,6 +26,13 @@ public final class ChunkSectionPool {
         return sections;
     }
 
+    public static boolean mayContainMovingPiston(BaseChunk[] sections) {
+        for (var section : sections)
+            if (section != null && (!(section instanceof SharedChunkSection shared) || shared.mayContainMovingPiston()))
+                return true;
+        return false;
+    }
+
     // The 1.8 reader already has the decoded palette, so it can skip repacking the block IDs.
     public static BaseChunk shareLegacyPalette(ClientVersion version, DataPalette data, int blockCount) {
         return share(new SharedChunkSection(version, data, blockCount, 0, blockCount == 0));

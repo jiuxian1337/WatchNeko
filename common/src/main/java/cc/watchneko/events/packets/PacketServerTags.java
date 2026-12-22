@@ -2,6 +2,7 @@ package cc.watchneko.events.packets;
 
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -17,6 +18,9 @@ public class PacketServerTags extends PacketListenerAbstract {
 
             WrapperPlayServerTags tags = new WrapperPlayServerTags(event);
             final boolean isPlay = event.getPacketType() == PacketType.Play.Server.TAGS;
+            if (RaycastContext.Profile.of(player, RaycastContext.Action.CROSSHAIR).nativeModern()) {
+                player.tagManager.trackProjectilePickTag(event, tags, isPlay);
+            }
             if (isPlay) {
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> player.tagManager.handleTagSync(tags));
             } else {

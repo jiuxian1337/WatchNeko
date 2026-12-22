@@ -126,7 +126,7 @@ public final class Baritone extends Check {
     }
 
     public void onPlaceRequest(BlockPlace block) {
-        if (!updateContext() || !block.isBlock) {
+        if (!updateContext() || !block.isBlock || !block.hasPlacementPosition()) {
             return;
         }
         BlockFace face = block.getFace();

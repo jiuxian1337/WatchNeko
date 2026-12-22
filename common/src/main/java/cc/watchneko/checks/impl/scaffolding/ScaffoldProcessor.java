@@ -78,7 +78,7 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
     }
 
     public void onPlaceRequest(BlockPlace place) {
-        if (!place.isBlock || !updatePlacementContext()) {
+        if (!place.isBlock || !updatePlacementContext() || !place.hasPlacementPosition()) {
             return;
         }
         long now = System.nanoTime();

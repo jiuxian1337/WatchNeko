@@ -41,6 +41,10 @@ public class CompensatedEntities {
     public final IntArraySet entitiesRemovedThisTick = new IntArraySet();
     public final Int2ObjectOpenHashMap<TrackerData> serverPositionsMap = new Int2ObjectOpenHashMap<>(40, 0.7f);
     public final Object2ObjectOpenHashMap<UUID, UserProfile> profiles = new Object2ObjectOpenHashMap<>();
+    public final PlayerPickState playerPicks = new PlayerPickState();
+    public final PlayerPickPositions playerPickPositions = new PlayerPickPositions();
+    public final InteractionPickState interactionPicks = new InteractionPickState();
+    public final EntityPickPositions entityPickPositions = new EntityPickPositions();
     private final PlayerData player;
     public Integer serverPlayerVehicle = null;
     private long nextClientTickOrder;

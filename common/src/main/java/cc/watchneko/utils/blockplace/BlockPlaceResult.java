@@ -1075,8 +1075,7 @@ public enum BlockPlaceResult {
             ItemTypes.SHORT_GRASS),
 
     POWDER_SNOW_BUCKET((player, place) -> {
-        place.set();
-        CheckManagerListener.setPlayerItem(player, place.hand, ItemTypes.BUCKET);
+        if (place.set()) CheckManagerListener.setPlayerItem(player, place.hand, ItemTypes.BUCKET);
     }, ItemTypes.POWDER_SNOW_BUCKET),
 
     GAME_MASTER((player, place) -> {

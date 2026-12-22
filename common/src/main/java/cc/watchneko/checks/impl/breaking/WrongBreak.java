@@ -10,6 +10,7 @@ import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.util.Vector3i;
+import org.jetbrains.annotations.Nullable;
 
 import static cc.watchneko.utils.nmsutil.BlockBreakSpeed.getBlockDamage;
 
@@ -24,7 +25,7 @@ public class WrongBreak extends Check implements BlockBreakCheck {
     }
 
     // The client sometimes sends a wierd cancel packet
-    private boolean shouldExempt(final WrappedBlockState block, int yPos) {
+    private boolean shouldExempt(final @Nullable WrappedBlockState block, int yPos) {
         // lastLastBlock is always null when this happens, and lastBlock isn't
         if (lastLastBlock != null || lastBlock == null)
             return false;
@@ -34,7 +35,7 @@ public class WrongBreak extends Check implements BlockBreakCheck {
             return false;
 
         // and if this block is not an instant break
-        return player.getClientVersion().isOlderThan(ClientVersion.V_1_14_4) || getBlockDamage(player, block) < 1;
+        return player.getClientVersion().isOlderThan(ClientVersion.V_1_14_4) || block == null || getBlockDamage(player, block) < 1;
     }
 
     @Override
@@ -42,7 +43,7 @@ public class WrongBreak extends Check implements BlockBreakCheck {
         if (blockBreak.action == DiggingAction.START_DIGGING) {
             final Vector3i pos = blockBreak.position;
 
-            lastBlockWasInstantBreak = getBlockDamage(player, blockBreak.block) >= 1;
+            lastBlockWasInstantBreak = blockBreak.block == null || getBlockDamage(player, blockBreak.block) >= 1;
             lastCancelledBlock = null;
             lastLastBlock = lastBlock;
             lastBlock = pos;

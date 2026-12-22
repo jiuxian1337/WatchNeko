@@ -20,6 +20,9 @@ public final class MovementReceipts {
     private List<Update> bundle;
     private long world;
     private int requiredReceipt;
+    private int pendingPickAttributes;
+    private int pendingEntityMembership;
+    private boolean unknownEntityMembership;
     private boolean scheduled;
 
     public MovementReceipts(PlayerData player) {
@@ -75,8 +78,44 @@ public final class MovementReceipts {
 
     public void beginWorld() {
         world++;
+        pendingPickAttributes = 0;
+        pendingEntityMembership = 0;
+        unknownEntityMembership = false;
         if (bundle != null) bundle.clear();
         requiredReceipt = lastSent.getAsInt();
+    }
+
+    public void afterPickAttributes(PacketSendEvent event, Runnable update) {
+        after(event, () -> pendingPickAttributes++, receipt -> {
+            update.run();
+            pendingPickAttributes--;
+        });
+    }
+
+    public boolean hasPendingPickAttributes() {
+        return pendingPickAttributes != 0;
+    }
+
+    public void afterEntityMembership(PacketSendEvent event, boolean priorRewrite, Runnable update) {
+        event.getTasksAfterSend().add(() -> {
+            if (event.isCancelled()) return;
+            // Replication received the original spawn or removal; a rewrite can change which IDs exist.
+            trackEntityMembership(priorRewrite, update);
+        });
+    }
+
+    void trackEntityMembership(boolean rewritten, Runnable update) {
+        packetWritten(() -> {
+            pendingEntityMembership++;
+            unknownEntityMembership |= rewritten;
+        }, receipt -> {
+            update.run();
+            pendingEntityMembership--;
+        });
+    }
+
+    public boolean hasUnconfirmedEntityMembership() {
+        return pendingEntityMembership != 0 || unknownEntityMembership;
     }
 
     private void queue(Update update, int receipt) {

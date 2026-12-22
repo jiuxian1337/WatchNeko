@@ -19,7 +19,8 @@ public class FabricatedPlace extends BlockPlaceCheck {
         Vector3f cursor = place.cursor;
         if (cursor == null) return;
 
-        double allowed = Materials.isShapeExceedsCube(place.getPlacedAgainstMaterial()) || place.getPlacedAgainstMaterial() == StateTypes.LECTERN ? 1.5 : 1;
+        var clicked = place.clickedMaterial;
+        double allowed = clicked == null || Materials.isShapeExceedsCube(clicked) || clicked == StateTypes.LECTERN ? 1.5 : 1;
         double minAllowed = 1 - allowed;
 
         if (cursor.getX() < minAllowed || cursor.getY() < minAllowed || cursor.getZ() < minAllowed || cursor.getX() > allowed || cursor.getY() > allowed || cursor.getZ() > allowed) {

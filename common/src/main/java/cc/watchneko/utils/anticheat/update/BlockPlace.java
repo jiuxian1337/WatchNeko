@@ -8,7 +8,8 @@ import cc.watchneko.utils.collisions.blocks.DoorHandler;
 import cc.watchneko.utils.collisions.datatypes.CollisionBox;
 import cc.watchneko.utils.collisions.datatypes.ComplexCollisionBox;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
-import cc.watchneko.utils.nmsutil.raycast.RotationRaycast;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
+import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import cc.watchneko.utils.data.HitData;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.latency.CompensatedWorld;
@@ -17,9 +18,7 @@ import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.BoundingBoxSize;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
-import cc.watchneko.utils.nmsutil.ReachUtils;
-import cc.watchneko.utils.nmsutil.raycast.RaySegment;
-import cc.watchneko.utils.nmsutil.WorldRayTrace.BlockHitResult;
+import cc.watchneko.utils.nmsutil.raycast.Raycast.BlockHitResult;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
@@ -50,29 +49,33 @@ public class BlockPlace {
     public final ItemStack itemStack;
     public final StateType material;
     public final @Nullable HitData hitData;
-    public final boolean predictionUnknown;
+    public final @Nullable StateType clickedMaterial;
+    public final int clickedStateId;
     public final int sequence;
     // Allocated once instead of in functions to reduce new[] calls that need to be made. Since per-instance BlockPlace is always dealt with on the same thread we can use 1 buffer array
     private final SimpleCollisionBox[] collisions = new SimpleCollisionBox[ComplexCollisionBox.DEFAULT_MAX_COLLISION_BOX_SIZE];
     private final PlayerData player;
+    private boolean inventoryUpdated;
     public Vector3i position;
     public boolean replaceClicked;
     public boolean isInside;
     public Vector3f cursor;
     @Getter
     private boolean isCancelled;
-    public RotationRaycast rotation;
+    public final Raycast.BlockEvidence raycastEvidence;
+    public RaycastDecision raycastReplay;
     @Getter
     private int faceId;
     @Getter
     private BlockFace face;
 
-    public BlockPlace(PlayerData player, InteractionHand hand, Vector3i position, int faceId, BlockFace face, ItemStack itemStack, @Nullable HitData hitData, int sequence) {
-        this(player, hand, position, faceId, face, itemStack, new BlockHitResult(hitData, null), sequence);
+    public BlockPlace(PlayerData player, InteractionHand hand, Vector3i position, int faceId, BlockFace face,
+                      ItemStack itemStack, BlockHitResult hitResult, int sequence) {
+        this(player, hand, position, faceId, face, itemStack, hitResult, sequence, null);
     }
 
     public BlockPlace(PlayerData player, InteractionHand hand, Vector3i position, int faceId, BlockFace face,
-                      ItemStack itemStack, BlockHitResult hitResult, int sequence) {
+                      ItemStack itemStack, BlockHitResult hitResult, int sequence, Vector3f cursor) {
         this.player = player;
         this.hand = hand;
         this.position = position;
@@ -86,12 +89,20 @@ public class BlockPlace {
             this.material = itemStack.getType().getPlacedType();
             this.isBlock = true;
         }
-        this.hitData = hitResult.hit();
-        this.predictionUnknown = !hitResult.known();
+        this.cursor = cursor;
+        HitData hit = hitResult.hit();
+        this.hitData = hit != null && hit.position().equals(position) ? hit : null;
+        var clicked = player.compensatedWorld.getKnownBlock(position);
+        this.clickedMaterial = clicked == null ? null : clicked.getType();
+        this.clickedStateId = clicked == null ? -1 : clicked.getGlobalId();
+        this.raycastEvidence = hitResult.evidence();
 
-        WrappedBlockState state = player.compensatedWorld.getBlock(position);
-        this.replaceClicked = canBeReplaced(material, state, face);
+        this.replaceClicked = hasPlacementPosition() && canBeReplaced(material, clicked, face);
         this.sequence = sequence;
+    }
+
+    public boolean hasPlacementPosition() {
+        return clickedMaterial != null && face != BlockFace.OTHER && (cursor != null || hitData != null);
     }
 
     public WrappedBlockState getExistingBlockData() {
@@ -535,8 +546,8 @@ public class BlockPlace {
         };
     }
 
-    public void set(StateType material) {
-        set(material.createBlockState(CompensatedWorld.blockVersion));
+    public boolean set(StateType material) {
+        return set(material.createBlockState(CompensatedWorld.blockVersion));
     }
 
     public void set(BlockFace face, WrappedBlockState state) {
@@ -544,8 +555,14 @@ public class BlockPlace {
         set(blockPos, state);
     }
 
-    public void set(Vector3i position, WrappedBlockState state) {
-        if (predictionUnknown) return;
+    public boolean set(Vector3i position, WrappedBlockState state) {
+        if (!hasPlacementPosition()) return false;
+        if (player.compensatedWorld.getMaxHeight() <= position.getY() || position.getY() < player.compensatedWorld.getMinHeight()) {
+            return false;
+        }
+        WrappedBlockState existingState = player.compensatedWorld.getKnownBlock(position);
+        if (existingState == null || !replaceClicked && !canBeReplaced(material, existingState, face)) return false;
+
         // Hack for scaffolding to be the correct bounding box
         CollisionBox box = CollisionData.getData(state.getType()).getMovementCollisionBox(player, player.getClientVersion(), state, position.getX(), position.getY(), position.getZ());
 
@@ -557,7 +574,7 @@ public class BlockPlace {
             // 0.03 can desync quite easily
             // 0.002 desync must be done with teleports, it is very difficult to do with slightly moving.
             if (box.isIntersected(player.boundingBox)) {
-                return;
+                return false;
             }
 
             // Other entities can also block block-placing
@@ -584,21 +601,10 @@ public class BlockPlace {
                     }
 
                     if (box.isIntersected(interpBox)) {
-                        return; // Blocking the block placement
+                        return false;
                     }
                 }
             }
-        }
-
-        // If a block already exists here, then we can't override it.
-        WrappedBlockState existingState = player.compensatedWorld.getBlock(position);
-        if (!replaceClicked && !canBeReplaced(material, existingState, face)) {
-            return;
-        }
-
-        // Check for min and max bounds of world
-        if (player.compensatedWorld.getMaxHeight() <= position.getY() || position.getY() < player.compensatedWorld.getMinHeight()) {
-            return;
         }
 
         // Check for waterlogged
@@ -608,9 +614,13 @@ public class BlockPlace {
             }
         }
 
-        player.inventory.onBlockPlace(this);
+        if (!inventoryUpdated && (cursor != null || hitData != null)) {
+            player.inventory.onBlockPlace(this);
+            inventoryUpdated = true;
+        }
         player.checkManager.getKnockbackHandler().interacted = true;
         player.compensatedWorld.updateBlock(position.getX(), position.getY(), position.getZ(), state.getGlobalId());
+        return true;
     }
 
     public boolean isZAxis() {
@@ -629,49 +639,19 @@ public class BlockPlace {
 
     }
 
-    public void set(WrappedBlockState state) {
-        if (predictionUnknown) return;
-        set(getPlacedBlockPos(), state);
+    public boolean set(WrappedBlockState state) {
+        return set(getPlacedBlockPos(), state);
     }
 
     public void resync() {
         isCancelled = true;
     }
 
-    public boolean isPredictionUnknown() {
-        return predictionUnknown;
-    }
-
-    // All method with rants about mojang must go below this line
-
-    // MOJANG??? Why did you remove this from the damn packet.  YOU DON'T DO BLOCK PLACING RIGHT!
-    // You use last tick vector on the server and current tick on the client...
-    // You also have 0.03 for FIVE YEARS which will mess this up.  nice one mojang
-    // * 0.0004 as of 2/24/2022
-    // Fix your damn netcode
-    //
-    // You also have the desync caused by eye height as apparently tracking the player's ticks wasn't important to you
-    // No mojang, you really do need to track client ticks to get their accurate eye height.
-    // another damn desync added... maybe next decade it will get fixed and double the amount of issues.
     public Vector3dm getClickedLocation() {
-        SimpleCollisionBox box = new SimpleCollisionBox(position);
-        Vector3dm look = ReachUtils.getLook(player, player.xRot, player.yRot);
-
-        final double distance = player.compensatedEntities.self.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) + 3;
-        Vector3dm eyePos = new Vector3dm(player.x, player.y + player.getEyeHeight(), player.z);
-        RaySegment.Hit hit = new RaySegment.Scratch().intersect(RaySegment.from(eyePos, look, distance), box);
-
-        // Bring this back to relative to the block
-        // The player didn't even click the block... (we should force resync BEFORE we get here!)
-        if (hit == null) return new Vector3dm();
-
-        Vector3d point = hit.point();
-        Vector3dm intercept = new Vector3dm(point.x, point.y, point.z);
-        intercept.setX(intercept.getX() - box.minX);
-        intercept.setY(intercept.getY() - box.minY);
-        intercept.setZ(intercept.getZ() - box.minZ);
-
-        return intercept;
+        if (cursor != null) return new Vector3dm(cursor.getX(), cursor.getY(), cursor.getZ());
+        if (hitData == null || !hitData.position().equals(position)) return new Vector3dm();
+        Vector3d point = hitData.getRelativeBlockHitLocation();
+        return new Vector3dm(point.x, point.y, point.z);
     }
 
     // Remember to use the next tick's look, which we handle elsewhere
@@ -679,12 +659,12 @@ public class BlockPlace {
         return BY_2D[GrimMath.floor(player.xRot / 90.0D + 0.5D) & 3];
     }
 
-    public void set() {
+    public boolean set() {
         if (material == null) {
             LogUtil.warn("Material " + null + " has no placed type!");
-            return;
+            return false;
         }
-        set(material);
+        return set(material);
     }
 
     public void setAbove() {

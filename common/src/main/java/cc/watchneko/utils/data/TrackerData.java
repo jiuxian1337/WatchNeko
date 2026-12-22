@@ -8,6 +8,7 @@ public class TrackerData {
     private double x, y, z;
     private float xRot, yRot;
     private EntityType entityType;
+    private boolean spawnConfirmed;
     private int lastTransactionHung;
     private int legacyPointEightMountedUpon;
 

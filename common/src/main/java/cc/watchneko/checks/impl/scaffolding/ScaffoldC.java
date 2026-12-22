@@ -51,11 +51,12 @@ public final class ScaffoldC extends ScaffoldCheck {
 
     @Override
     public void onBlockPlace(final BlockPlace place) {
-        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || place.replaceClicked || place.position.y >= player.y) {
+        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || !place.hasPlacementPosition()
+                || place.replaceClicked || place.position.y >= player.y) {
             return;
         }
         final BlockFace face = place.getFace();
-        if (face == BlockFace.OTHER || face == BlockFace.UP || face == BlockFace.DOWN) return;
+        if (face == BlockFace.UP || face == BlockFace.DOWN) return;
 
 
         final int tick = WatchNekoAPI.INSTANCE.getTickManager().currentTick;

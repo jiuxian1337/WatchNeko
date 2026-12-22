@@ -24,7 +24,7 @@ public class DynamicHitboxWall extends DynamicConnecting implements HitBoxFactor
         if (version.isNewerThanOrEquals(ClientVersion.V_1_13)) {
             return getModernHitBox(north, south, west, east, up);
         } else {
-            return getLegacyHitBox(north, south, west, east);
+            return getLegacyHitBox(north != 0, south != 0, west != 0, east != 0);
         }
     }
 
@@ -32,11 +32,10 @@ public class DynamicHitboxWall extends DynamicConnecting implements HitBoxFactor
         int north, south, west, east, up;
 
         if (isModernServer()) {
-            boolean sixteen = PacketEvents.getAPI().getServerManager().getVersion().isNewerThan(ServerVersion.V_1_16);
-            north = getConnectionValue(state.getNorth(), sixteen);
-            east = getConnectionValue(state.getEast(), sixteen);
-            south = getConnectionValue(state.getSouth(), sixteen);
-            west = getConnectionValue(state.getWest(), sixteen);
+            north = getConnectionValue(state.getNorth());
+            east = getConnectionValue(state.getEast());
+            south = getConnectionValue(state.getSouth());
+            west = getConnectionValue(state.getWest());
             up = state.isUp() ? 1 : 0;
         } else {
             north = connectsTo(player, version, x, y, z, BlockFace.NORTH) ? 1 : 0;
@@ -53,11 +52,12 @@ public class DynamicHitboxWall extends DynamicConnecting implements HitBoxFactor
         return PacketEvents.getAPI().getServerManager().getVersion().isNewerThan(ServerVersion.V_1_12_2);
     }
 
-    private int getConnectionValue(Enum<?> direction, boolean sixteen) {
-        if (direction == North.NONE || direction == East.NONE || direction == South.NONE || direction == West.NONE) {
+    private int getConnectionValue(Enum<?> direction) {
+        if (direction == North.NONE || direction == East.NONE || direction == South.NONE || direction == West.NONE
+                || direction == North.FALSE || direction == East.FALSE || direction == South.FALSE || direction == West.FALSE) {
             return 0;
         }
-        return (direction == North.LOW || direction == East.LOW || direction == South.LOW || direction == West.LOW || sixteen) ? 1 : 2;
+        return direction == North.TALL || direction == East.TALL || direction == South.TALL || direction == West.TALL ? 2 : 1;
     }
 
     private CollisionBox getModernHitBox(int north, int south, int west, int east, int up) {
@@ -82,20 +82,20 @@ public class DynamicHitboxWall extends DynamicConnecting implements HitBoxFactor
         }
     }
 
-    private CollisionBox getLegacyHitBox(int north, int south, int west, int east) {
+    private CollisionBox getLegacyHitBox(boolean north, boolean south, boolean west, boolean east) {
         float minX = 0.25F, maxX = 0.75F, minZ = 0.25F, maxZ = 0.75F;
         float maxY = 1.0F;
 
-        if (north == 1) minZ = 0.0F;
-        if (south == 1) maxZ = 1.0F;
-        if (west == 1) minX = 0.0F;
-        if (east == 1) maxX = 1.0F;
+        if (north) minZ = 0.0F;
+        if (south) maxZ = 1.0F;
+        if (west) minX = 0.0F;
+        if (east) maxX = 1.0F;
 
-        if (north == 1 && south == 1 && west == 0 && east == 0) {
+        if (north && south && !west && !east) {
             maxY = 0.8125F;
             minX = 0.3125F;
             maxX = 0.6875F;
-        } else if (west == 1 && east == 1 && north == 0 && south == 0) {
+        } else if (west && east && !north && !south) {
             maxY = 0.8125F;
             minZ = 0.3125F;
             maxZ = 0.6875F;

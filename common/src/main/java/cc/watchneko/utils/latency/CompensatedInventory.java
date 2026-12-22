@@ -342,9 +342,10 @@ public class CompensatedInventory extends Check implements PacketCheck {
     }
 
     public void onBlockPlace(BlockPlace place) {
-        if (player.gamemode != GameMode.CREATIVE && place.itemStack.getType() != ItemTypes.POWDER_SNOW_BUCKET) {
+        if (player.gamemode != GameMode.CREATIVE && !place.itemStack.isEmpty() && place.itemStack.getType() != ItemTypes.POWDER_SNOW_BUCKET) {
             markSlotAsResyncing(place);
-            place.itemStack.setAmount(place.itemStack.getAmount() - 1);
+            ItemStack held = getItemInHand(place.hand);
+            held.setAmount(held.getAmount() - 1);
         }
     }
 

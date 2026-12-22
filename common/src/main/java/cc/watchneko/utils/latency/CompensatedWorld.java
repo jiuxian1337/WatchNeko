@@ -2,8 +2,8 @@ package cc.watchneko.utils.latency;
 
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.player.PlayerData;
-import com.github.retrooper.packetevents.event.PacketSendEvent;
 import cc.watchneko.utils.change.BlockModification;
+import cc.watchneko.utils.chunks.ChunkSectionPool;
 import cc.watchneko.utils.chunks.Column;
 import cc.watchneko.utils.collisions.CollisionData;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
@@ -42,10 +42,7 @@ import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateValue;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3i;
-import com.github.retrooper.packetevents.wrapper.PacketWrapper;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -53,6 +50,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import lombok.Getter;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
@@ -65,10 +63,12 @@ public class CompensatedWorld {
     public final Long2ObjectMap<Column> chunks;
     private final Long2ObjectOpenHashMap<SentBlock> sentBlocks = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<Object> pendingColumns = new Long2ObjectOpenHashMap<>();
+    private final Map<Long, Long> unknownOutboundColumns = new HashMap<>();
     private final Long2IntOpenHashMap selectionBeforePrediction = new Long2IntOpenHashMap();
     private boolean readSelectionSnapshot;
     private RayRead rayRead;
     private boolean replacingWorld;
+    private long outboundBlockRevision;
     private DimensionType sentDimension;
     private String sentWorldName;
     private final java.util.LinkedHashMap<DirtySection, Long> sectionsToShare = new java.util.LinkedHashMap<>();
@@ -81,6 +81,7 @@ public class CompensatedWorld {
     // The owning list is so that this info can be removed when the final list is processed
     private final Long2ObjectOpenHashMap<BlockPrediction> originalServerBlocks = new Long2ObjectOpenHashMap<>();
     private final Int2ObjectMap<List<Vector3i>> serverIsCurrentlyProcessingThesePredictions = new Int2ObjectAVLTreeMap<>();
+    private int confirmedPredictionSequence = -1;
     private final Object2ObjectLinkedOpenHashMap<Pair<Vector3i, DiggingAction>, Vector3d> unackedActions = new Object2ObjectLinkedOpenHashMap<>();
     private final boolean noNegativeBlocks;
     public boolean isRaining = false;
@@ -120,6 +121,7 @@ public class CompensatedWorld {
     }
 
     public void handlePredictionConfirmation(int prediction) {
+        confirmedPredictionSequence = Math.max(confirmedPredictionSequence, prediction);
         for (Iterator<Int2ObjectMap.Entry<List<Vector3i>>> it = serverIsCurrentlyProcessingThesePredictions.int2ObjectEntrySet().iterator(); it.hasNext(); ) {
             Map.Entry<Integer, List<Vector3i>> iter = it.next();
             if (iter.getKey() <= prediction) {
@@ -130,6 +132,10 @@ public class CompensatedWorld {
                 break;
             }
         }
+    }
+
+    public boolean canPredictSequence(int sequence) {
+        return !replacingWorld && (confirmedPredictionSequence < 0 || sequence > confirmedPredictionSequence);
     }
 
     public void handleBlockBreakAck(Vector3i blockPos, int blockState, DiggingAction action, boolean accepted) {
@@ -210,7 +216,7 @@ public class CompensatedWorld {
         }
     }
 
-    public void stopPredicting(PacketWrapper<?> wrapper) {
+    public void stopPredicting(int confirmationId) {
         if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_18_2))
             return; // No predictions
         this.isCurrentlyPredicting = false; // We aren't in a block place or use item
@@ -222,16 +228,6 @@ public class CompensatedWorld {
 
         // We don't need to simulate any packets, it is native to the version we are on
         if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_19)) {
-            // Pull the confirmation ID out of the packet
-            int confirmationId = 0;
-            if (wrapper instanceof WrapperPlayClientPlayerBlockPlacement) {
-                confirmationId = ((WrapperPlayClientPlayerBlockPlacement) wrapper).getSequence();
-            } else if (wrapper instanceof WrapperPlayClientUseItem) {
-                confirmationId = ((WrapperPlayClientUseItem) wrapper).getSequence();
-            } else if (wrapper instanceof WrapperPlayClientPlayerDigging) {
-                confirmationId = ((WrapperPlayClientPlayerDigging) wrapper).getSequence();
-            }
-
             serverIsCurrentlyProcessingThesePredictions.put(confirmationId, toApplyBlocks);
         } else {
             // ViaVersion is updated and runs tasks with bukkit which is correct
@@ -485,15 +481,19 @@ public class CompensatedWorld {
             if (replacingWorld) return rayRead.missing(RaycastCompleteness.WORLD_REPLACEMENT);
             if (y < minHeight || y >= maxHeight || noNegativeBlocks && y < 0) return airData;
             long key = chunkPositionToLong(x >> 4, z >> 4);
+            if (unknownOutboundColumns.containsKey(key)) return rayRead.missing(RaycastCompleteness.WORLD_PACKET_UNVERIFIED);
             if (pendingColumns.containsKey(key)) return rayRead.missing(RaycastCompleteness.PENDING_COLUMN);
             Column column = chunks.get(key);
             if (column == null) return rayRead.missing(RaycastCompleteness.UNLOADED_CHUNK);
             int index = (y - minHeight) >> 4;
-            if (index < column.chunks().length) section = column.chunks()[index];
-            if (section == null) return rayRead.missing(RaycastCompleteness.MISSING_SECTION);
+            if (index >= column.chunks().length) return rayRead.missing(RaycastCompleteness.MISSING_SECTION);
+            section = column.chunks()[index];
             if (!sentBlocks.isEmpty() && sentBlocks.containsKey(new Vector3i(x, y, z).getSerializedPosition())) {
                 return rayRead.missing(RaycastCompleteness.PENDING_BLOCK);
             }
+            // Full 1.8 columns omit all-air sections. Partial packets only merge into cached columns.
+            if (section == null) return blockVersion == ClientVersion.V_1_8 ? airData
+                    : rayRead.missing(RaycastCompleteness.MISSING_SECTION);
         }
         if (noNegativeBlocks && y < 0) return airData;
         if (readSelectionSnapshot && !selectionBeforePrediction.isEmpty()) {
@@ -674,12 +674,30 @@ public class CompensatedWorld {
     }
 
     public <T> T withRayRead(java.util.function.Function<RayRead, T> query) {
+        return withBlockRead(player.movementSimulation.isUnified(), query);
+    }
+
+    public <T> T withCurrentBlockRead(java.util.function.Function<RayRead, T> query) {
+        return withBlockRead(false, query);
+    }
+
+    public @Nullable WrappedBlockState getKnownBlock(Vector3i position) {
+        return withCurrentBlockRead(read -> {
+            var state = getBlock(position);
+            return read.getFailure() == null ? state : null;
+        });
+    }
+
+    private <T> T withBlockRead(boolean selection, java.util.function.Function<RayRead, T> query) {
         RayRead previous = rayRead;
+        boolean previousSelection = readSelectionSnapshot;
         rayRead = new RayRead();
+        readSelectionSnapshot = selection;
         try {
-            return withSelectionSnapshot(() -> query.apply(rayRead));
+            return query.apply(rayRead);
         } finally {
             rayRead = previous;
+            readSelectionSnapshot = previousSelection;
         }
     }
 
@@ -688,9 +706,26 @@ public class CompensatedWorld {
         player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> chunks.put(chunkPosition, chunk));
     }
 
-    public void trackServerBlocks(PacketSendEvent event, List<SentBlock> updates) {
-        player.movementReceipts.after(event, () -> {
-            for (SentBlock update : updates) sentBlocks.put(update.position.getSerializedPosition(), update);
+    public void invalidateOutboundBlockEvidence(int chunkX, int chunkZ) {
+        long position = chunkPositionToLong(chunkX, chunkZ);
+        player.movementReceipts.packetWritten(() -> {
+            unknownOutboundColumns.put(position, ++outboundBlockRevision);
+            player.compensatedEntities.playerPickPositions.invalidateDisplacement();
+            player.compensatedEntities.entityPickPositions.invalidateAll();
+        }, receipt -> {});
+    }
+
+    public void trackServerBlocks(List<SentBlock> updates) {
+        boolean trackDisplacement = PlayerPickPositions.enabled(player);
+        player.movementReceipts.packetWritten(() -> {
+            for (SentBlock update : updates) {
+                sentBlocks.put(update.position.getSerializedPosition(), update);
+                if (trackDisplacement && update.stateId != 0
+                        && WrappedBlockState.getByGlobalId(blockVersion, update.stateId, false).getType() == StateTypes.MOVING_PISTON) {
+                    player.compensatedEntities.playerPickPositions.recordDisplacementColumn(update.position.x >> 4, update.position.z >> 4);
+                    player.compensatedEntities.entityPickPositions.invalidateAll();
+                }
+            }
         }, receipt -> {
             for (SentBlock update : updates) {
                 long key = update.position.getSerializedPosition();
@@ -700,11 +735,28 @@ public class CompensatedWorld {
         });
     }
 
-    public void trackServerColumn(PacketSendEvent event, int x, int z, BaseChunk[] sections, boolean full) {
+    public void trackServerColumn(int x, int z, BaseChunk[] sections, boolean full) {
         long position = chunkPositionToLong(x, z);
         Object pending = new Object();
-        player.movementReceipts.after(event, () -> pendingColumns.put(position, pending), receipt -> {
+        boolean nativePick = PlayerPickPositions.enabled(player);
+        var picks = player.compensatedEntities.playerPickPositions;
+        var columnReceipt = nativePick && full ? new PlayerPickPositions.ColumnReceipt[1] : null;
+        var unknownRevision = new Long[1];
+        boolean possibleDisplacement = sections != null && nativePick && ChunkSectionPool.mayContainMovingPiston(sections);
+        player.movementReceipts.packetWritten(() -> {
+            pendingColumns.put(position, pending);
+            unknownRevision[0] = unknownOutboundColumns.get(position);
+            if (possibleDisplacement) {
+                picks.recordDisplacementColumn(x, z);
+                player.compensatedEntities.entityPickPositions.invalidateAll();
+            }
+            if (columnReceipt != null) columnReceipt[0] = picks.columnWritten(x, z, sections != null);
+        }, receipt -> {
             pendingColumns.remove(position, pending);
+            if (columnReceipt != null) picks.columnConfirmed(columnReceipt[0]);
+            if (full
+                    && Objects.equals(unknownOutboundColumns.get(position), unknownRevision[0]))
+                unknownOutboundColumns.remove(position);
             sectionsToShare.keySet().removeIf(section -> section.position == position
                     && (full || (section.index < sections.length && sections[section.index] != null)));
             if (sections == null) {
@@ -722,23 +774,15 @@ public class CompensatedWorld {
 
     /** Latest server state suitable for a correction, or -1 during unloading or world replacement. */
     public int getServerSentBlockId(int x, int y, int z) {
-        if (replacingWorld || (noNegativeBlocks && y < 0) || y < minHeight || y >= maxHeight || !isChunkLoaded(x >> 4, z >> 4)
-                || pendingColumns.containsKey(chunkPositionToLong(x >> 4, z >> 4))) return -1;
+        long column = chunkPositionToLong(x >> 4, z >> 4);
+        if (replacingWorld || unknownOutboundColumns.containsKey(column) || (noNegativeBlocks && y < 0)
+                || y < minHeight || y >= maxHeight || !isChunkLoaded(x >> 4, z >> 4)
+                || pendingColumns.containsKey(column)) return -1;
         long key = new Vector3i(x, y, z).getSerializedPosition();
         SentBlock sent = sentBlocks.get(key);
         if (sent != null) return sent.stateId;
         BlockPrediction predicted = originalServerBlocks.get(key);
         return predicted == null ? getMovementBlock(x, y, z).getGlobalId() : predicted.getOriginalBlockId();
-    }
-
-    public <T> T withSelectionSnapshot(java.util.function.Supplier<T> query) {
-        boolean previous = readSelectionSnapshot;
-        readSelectionSnapshot = player.movementSimulation.isUnified();
-        try {
-            return query.get();
-        } finally {
-            readSelectionSnapshot = previous;
-        }
     }
 
     public void endSelectionTick() {
@@ -763,10 +807,17 @@ public class CompensatedWorld {
 
     public void beginWorldReplacement() {
         replacingWorld = true;
+        unknownOutboundColumns.clear();
+        player.placeUseItemPackets.clear();
+        player.queuedBreaks.clear();
         sentBlocks.clear();
         pendingColumns.clear();
         endSelectionTick();
         player.movementReceipts.beginWorld();
+        player.compensatedEntities.playerPicks.beginWorld();
+        player.compensatedEntities.playerPickPositions.beginWorld();
+        player.compensatedEntities.interactionPicks.beginWorld();
+        player.compensatedEntities.entityPickPositions.beginWorld();
     }
 
     public boolean isReplacingWorld() {
@@ -790,6 +841,7 @@ public class CompensatedWorld {
         replacingWorld = false;
         originalServerBlocks.clear();
         serverIsCurrentlyProcessingThesePredictions.clear();
+        confirmedPredictionSequence = -1;
         unackedActions.clear();
         currentlyChangedBlocks.clear();
         sectionsToShare.clear();

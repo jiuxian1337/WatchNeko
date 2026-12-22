@@ -50,6 +50,10 @@ public class FastBreak extends Check implements BlockBreakCheck {
 
     @Override
     public void onBlockBreak(BlockBreak blockBreak) {
+        if (blockBreak.block == null) {
+            targetBlockPosition = null;
+            return;
+        }
         if (blockBreak.action == DiggingAction.START_DIGGING) {
             if (!ViaVersionUtil.isAvailable) {
                 // Exempt all blocks that do not exist in the player version
@@ -116,7 +120,9 @@ public class FastBreak extends Check implements BlockBreakCheck {
         // Find the most optimal block damage using the animation packet, which is sent at least once a tick when breaking blocks
         // On 1.8 clients, via screws with this packet meaning we must fall back to the 1.8 idle flying packet
         if ((player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? event.getPacketType() == PacketType.Play.Client.ANIMATION : WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) && targetBlockPosition != null) {
-            maximumBlockDamage = Math.max(maximumBlockDamage, BlockBreakSpeed.getBlockDamage(player, player.compensatedWorld.getBlock(targetBlockPosition)));
+            var state = player.compensatedWorld.getKnownBlock(targetBlockPosition);
+            if (state == null) targetBlockPosition = null;
+            else maximumBlockDamage = Math.max(maximumBlockDamage, BlockBreakSpeed.getBlockDamage(player, state));
         }
     }
 

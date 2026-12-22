@@ -14,6 +14,8 @@ import com.github.retrooper.packetevents.protocol.world.chunk.palette.SingletonP
 import com.github.retrooper.packetevents.protocol.world.chunk.storage.BaseStorage;
 import com.github.retrooper.packetevents.protocol.world.chunk.storage.BitStorage;
 import com.github.retrooper.packetevents.protocol.world.chunk.storage.LegacyFlexibleStorage;
+import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
+import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 
 import java.util.Arrays;
 
@@ -30,6 +32,7 @@ final class SharedChunkSection implements BaseChunk {
     private final BaseStorage storage;
     private final int hash;
     private final ContentKey contentKey;
+    private volatile Boolean movingPiston;
 
     SharedChunkSection(ClientVersion version, DataPalette data, int blockCount, int fluidCount, boolean empty) {
         this.version = version;
@@ -89,6 +92,23 @@ final class SharedChunkSection implements BaseChunk {
         int id = storage == null ? 0 : storage.get(index);
         if (states == null) return id;
         return id >= 0 && id < states.length ? states[id] : 0;
+    }
+
+    boolean mayContainMovingPiston() {
+        Boolean cached = movingPiston;
+        if (cached != null) return cached;
+        if (states != null) {
+            for (int id : states)
+                if (isMovingPiston(id)) return movingPiston = true;
+        } else {
+            for (int i = 0; i < BLOCKS_PER_SECTION; i++)
+                if (isMovingPiston(stateAt(i))) return movingPiston = true;
+        }
+        return movingPiston = false;
+    }
+
+    private boolean isMovingPiston(int id) {
+        return id != 0 && WrappedBlockState.getByGlobalId(version, id, false).getType() == StateTypes.MOVING_PISTON;
     }
 
     ContentKey contentKey() {

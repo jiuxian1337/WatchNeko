@@ -30,12 +30,12 @@ public final class ScaffoldA extends ScaffoldCheck {
 
     @Override
     public void onBlockPlace(final BlockPlace place) {
-        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || place.replaceClicked || place.position.y >= player.y) {
+        if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || !place.hasPlacementPosition()
+                || place.replaceClicked || place.position.y >= player.y) {
             return;
         }
 
         final BlockFace face = place.getFace();
-        if (face == BlockFace.OTHER) return;
 
         if (!continuesBridge(place, WatchNekoAPI.INSTANCE.getTickManager().currentTick)
                 || now() - lastPlacementPacketAt > (player.onGround ? 500 : 2000)) {

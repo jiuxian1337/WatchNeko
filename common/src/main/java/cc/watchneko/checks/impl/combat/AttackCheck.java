@@ -24,8 +24,9 @@ import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.dragon.PacketEntityEnderDragonPart;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
+import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
 import cc.watchneko.utils.nmsutil.raycast.RaySegment;
-import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
@@ -68,7 +69,7 @@ abstract class AttackCheck extends Check {
         return packetType == PacketType.Play.Client.CLIENT_TICK_END || (!duplicateMovement && isFlying(packetType));
     }
 
-    boolean onAttack(int entityId) {
+    boolean onAttack(int entityId, Raycast.EntityFrame frame) {
         if (!isDetectionEnabled() || player.packetStateData.lastPacketWasTeleport) return false;
         if (player.getSetbackTeleportUtil().shouldBlockMovement()) return blocksInvalidAttacks();
 
@@ -80,15 +81,15 @@ abstract class AttackCheck extends Check {
 
         if (entity.isDead || entity.riding != null || player.inVehicle()) return false;
         if (player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR) return false;
-        if (entity.type == EntityTypes.ARMOR_STAND && player.getClientVersion().isOlderThan(ClientVersion.V_1_8)) return false;
+        if (entity.type == EntityTypes.ARMOR_STAND && frame.client().isOlderThan(ClientVersion.V_1_8)) return false;
         if (entity.type != EntityTypes.END_CRYSTAL
                 && (!entity.isLivingEntity || entity.type == EntityTypes.BOAT
                 || entity.type == EntityTypes.CHEST_BOAT || entity.type == EntityTypes.SHULKER)) return false;
 
         if (playerAttackQueue.size() > 10) return blocksInvalidAttacks();
 
-        List<SimpleCollisionBox> boxes = new ArrayList<>(4);
-        if (!entity.collectMovementBoxes(boxes)) {
+        List<SimpleCollisionBox> boxes = new ArrayList<>(frame.boxes());
+        if (boxes.isEmpty()) {
             playerAttackQueue.remove(entityId);
             return false;
         }
@@ -98,13 +99,17 @@ abstract class AttackCheck extends Check {
             Vector3d position = entity.trackedServerPosition.getPos();
             envelope = new SimpleCollisionBox(position.subtract(1, 0, 1), position.add(1, 2, 1));
         } else {
-            envelope = entity.getPossibleCollisionBoxes();
+            envelope = frame.envelope();
         }
         if (!boxes.get(0).sameBounds(envelope)) boxes.add(0, envelope);
-        for (SimpleCollisionBox box : boxes) expandTarget(box);
-        AttackSnapshot attack = new AttackSnapshot(player.packetStateData.inboundOrder, entity, new Vector3d(player.x, player.y, player.z),
-                boxes, player.getPossibleEyeHeights(),
-                player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE));
+        for (SimpleCollisionBox box : boxes) expandTarget(box, frame);
+        List<LookDirection> looks = new ArrayList<>(3);
+        for (var look : reachLooks(frame.client(), frame.looks())) {
+            var vector = ReachUtils.getLook(player, look.yaw(), look.pitch());
+            looks.add(new LookDirection(vector.getX(), vector.getY(), vector.getZ()));
+        }
+        AttackSnapshot attack = new AttackSnapshot(frame.order(), entity, frame.origin(), boxes,
+                frame.eyeHeights(), frame.range(), looks, frame.client());
         playerAttackQueue.put(entityId, attack);
 
         return cancelAttack(attack);
@@ -119,15 +124,14 @@ abstract class AttackCheck extends Check {
     }
 
     private void checkPendingAttacks() {
-        List<Vector3dm> possibleLookDirs = getPossibleLookDirections();
         for (Int2ObjectMap.Entry<AttackSnapshot> entry : playerAttackQueue.int2ObjectEntrySet()) {
             AttackSnapshot attack = entry.getValue();
             PacketEntity target = attack.target();
             if (player.compensatedEntities.entityMap.get(entry.getIntKey()) != target) continue;
 
-            CheckResult result = attack.check(possibleLookDirs);
-            if (EntityActionProcessor.SHADOW_LOG) LogUtil.info("Raycast actionId=" + attack.order() + " profile=" + getCheckName()
-                    + " client=" + player.getClientVersion() + " entity=" + entry.getIntKey() + " result=" + result.type());
+            CheckResult result = attack.check();
+            if (Raycast.SHADOW_LOG) LogUtil.info("Raycast actionId=" + attack.order() + " profile=" + getCheckName()
+                    + " client=" + attack.client() + " entity=" + entry.getIntKey() + " result=" + result.type());
             if (result.type() == violation) {
                 String type = "type=" + target.type.getName().getKey();
                 flagAndAlert(result.verbose().isEmpty() ? type : result.verbose() + ", " + type);
@@ -137,38 +141,40 @@ abstract class AttackCheck extends Check {
         playerAttackQueue.clear();
     }
 
-    private void expandTarget(SimpleCollisionBox targetBox) {
+    private void expandTarget(SimpleCollisionBox targetBox, Raycast.EntityFrame frame) {
         // Vanilla picking expands entity boxes on 1.7 and 1.8.
-        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
+        if (frame.client().isOlderThan(ClientVersion.V_1_9)) {
             targetBox.expand(0.1f);
         }
 
         targetBox.expand(threshold);
 
         // At attack time the last movement packet describes the origin captured for the attack.
-        if (!player.packetStateData.didLastMovementIncludePosition || player.canSkipTicks()) {
-            targetBox.expand(player.getMovementThreshold());
+        if (!frame.positionReported() || frame.canSkipTicks()) {
+            targetBox.expand(frame.movementThreshold());
         }
     }
 
-    private List<Vector3dm> getPossibleLookDirections() {
-        List<Vector3dm> possibleLookDirs = new ArrayList<>(3);
-        possibleLookDirs.add(ReachUtils.getLook(player, player.xRot, player.yRot));
-        ClientVersion version = player.getClientVersion();
-        if (version.isNewerThanOrEquals(ClientVersion.V_1_8)) {
-            // https://bugs.mojang.com/browse/MC-67665
-            possibleLookDirs.add(ReachUtils.getLook(player, player.lastXRot, player.yRot));
-        }
-        if (version.isNewerThanOrEquals(ClientVersion.V_1_9)) {
-            possibleLookDirs.add(ReachUtils.getLook(player, player.lastXRot, player.lastYRot));
-        }
-        return possibleLookDirs;
+    record LookDirection(double x, double y, double z) {}
+
+    static List<RaycastContext.Look> reachLooks(ClientVersion client, List<RaycastContext.Look> observed) {
+        if (observed.isEmpty()) return List.of();
+        var current = observed.get(0);
+        var previous = observed.size() > 1 ? observed.get(1) : current;
+        var looks = new ArrayList<RaycastContext.Look>(3);
+        looks.add(current);
+        if (client.isNewerThanOrEquals(ClientVersion.V_1_8))
+            looks.add(new RaycastContext.Look(previous.yaw(), current.pitch()));
+        if (client.isNewerThanOrEquals(ClientVersion.V_1_9)) looks.add(previous);
+        return List.copyOf(looks);
     }
 
-    record AttackSnapshot(long order, PacketEntity target, Vector3d from, List<SimpleCollisionBox> boxes, double[] eyeHeights, double maxReach) {
+    record AttackSnapshot(long order, PacketEntity target, Vector3d from, List<SimpleCollisionBox> boxes,
+                          double[] eyeHeights, double maxReach, List<LookDirection> looks, ClientVersion client) {
         AttackSnapshot {
             boxes = List.copyOf(boxes);
             eyeHeights = eyeHeights.clone();
+            looks = List.copyOf(looks);
         }
 
         boolean isOutOfRange() {
@@ -179,8 +185,8 @@ abstract class AttackCheck extends Check {
             return true;
         }
 
-        CheckResult check(List<Vector3dm> possibleLookDirs) {
-            if (eyeHeights.length == 0 || boxes.isEmpty() || possibleLookDirs.isEmpty()) return NONE;
+        CheckResult check() {
+            if (eyeHeights.length == 0 || boxes.isEmpty() || looks.isEmpty()) return NONE;
             double minDistance = Double.POSITIVE_INFINITY;
             RaySegment.Scratch scratch = new RaySegment.Scratch();
             // Extend the ray beyond the limit to distinguish a miss from an out-of-range intersection.
@@ -191,7 +197,8 @@ abstract class AttackCheck extends Check {
                 for (SimpleCollisionBox box : boxes) {
                     if (ReachUtils.isVecInside(box, eyePos)) return NONE;
                 }
-                for (Vector3dm look : possibleLookDirs) {
+                for (var direction : looks) {
+                    var look = new Vector3dm(direction.x(), direction.y(), direction.z());
                     RaySegment ray = RaySegment.from(eyePos, look, rayLength);
                     for (SimpleCollisionBox box : boxes) {
                         double distance = Math.sqrt(scratch.intersectDistanceSquared(ray, box));

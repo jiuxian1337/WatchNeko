@@ -204,7 +204,7 @@ public final class ScaffoldB extends ScaffoldCheck {
     }
 
     private BlockFace getPlacedFace(BlockPlace place) {
-        if (place.replaceClicked || place.getFace() == BlockFace.OTHER) {
+        if (!place.hasPlacementPosition() || place.replaceClicked) {
             return null;
         }
         return place.getFace().getOppositeFace();

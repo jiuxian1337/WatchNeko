@@ -39,6 +39,7 @@ import cc.watchneko.utils.nmsutil.BlockProperties;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
+import cc.watchneko.utils.nmsutil.raycast.RaycastWindow;
 import cc.watchneko.utils.reflection.ViaVersionUtil;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
@@ -129,6 +130,7 @@ public class PlayerData implements GrimUser {
     public final PointThreeEstimator pointThreeEstimator;
     public final TrigHandler trigHandler = new TrigHandler(this);
     public final PacketStateData packetStateData = new PacketStateData();
+    public final RaycastWindow raycastWindow = new RaycastWindow(look -> CheckManagerListener.finishRaycasts(this, look));
     public final AtomicInteger cancelledPackets = new AtomicInteger(0);
     // possibleEyeHeights[0] = Standing eye heights, [1] = Sneaking. [2] = Elytra, Swimming, and Riptide Trident which only exists in 1.9+
     public final double[][] possibleEyeHeights = new double[3][];
@@ -484,9 +486,13 @@ public class PlayerData implements GrimUser {
                 playerClockAtLeast = data.second();
             } while (data.first() != id);
 
-            // A transaction means a new tick, so handle any block interactions
-            CheckManagerListener.handleQueuedPlaces(this, false, 0, 0, System.currentTimeMillis());
-            CheckManagerListener.handleQueuedBreaks(this, false, 0, 0, System.currentTimeMillis());
+            // Without a tick-end packet, a skipped movement can leave the batch open.
+            if (canSkipTicks()) {
+                raycastWindow.endTick();
+            } else {
+                CheckManagerListener.handleQueuedPlaces(this);
+                CheckManagerListener.handleQueuedBreaks(this);
+            }
             latencyUtils.handleNettySyncTransaction(lastTransactionReceived.get());
         }
 
@@ -1127,26 +1133,32 @@ public class PlayerData implements GrimUser {
     }
 
     public int getViaTranslatedClientBlockID(int blockStateId) {
-        if (this.viaUserConnection == null) {
-            return blockStateId;
-        }
+        int translated = getVerifiedClientBlockStateId(blockStateId);
+        return translated < 0 ? blockStateId : translated;
+    }
 
-        final ProtocolVersion clientVersion = this.viaUserConnection.getProtocolInfo().protocolVersion();
-        final ProtocolVersion serverVersion = this.viaUserConnection.getProtocolInfo().serverProtocolVersion();
+    public int getVerifiedClientBlockStateId(int blockStateId) {
+        ClientVersion client = getClientVersion();
+        ClientVersion server = PacketEvents.getAPI().getServerManager().getVersion().toClientVersion();
+        if (client == server) return blockStateId;
+        if (viaUserConnection == null) return -1;
 
-        final List<ProtocolPathEntry> protocolPath = Via.getManager().getProtocolManager().getProtocolPath(clientVersion, serverVersion);
-        if (protocolPath == null) {
-            return blockStateId;
-        }
+        final ProtocolVersion clientProtocol = viaUserConnection.getProtocolInfo().protocolVersion();
+        final ProtocolVersion serverProtocol = viaUserConnection.getProtocolInfo().serverProtocolVersion();
+        final List<ProtocolPathEntry> protocolPath = Via.getManager().getProtocolManager().getProtocolPath(clientProtocol, serverProtocol);
+        if (protocolPath == null) return -1;
 
+        int translated = blockStateId;
+        boolean mapped = blockStateId == 0;
         for (int i = protocolPath.size() - 1; i >= 0; i--) {
             final Protocol<?, ?, ?, ?> protocol = protocolPath.get(i).protocol();
             if (protocol.getMappingData() != null && protocol.getMappingData().getBlockStateMappings() != null) {
-                blockStateId = protocol.getMappingData().getNewBlockStateId(blockStateId);
+                mapped = true;
+                translated = protocol.getMappingData().getNewBlockStateId(translated);
+                if (translated < 0) return -1;
             }
         }
-
-        return blockStateId;
+        return mapped ? translated : -1;
     }
 
     public record Movement(Vector3d from, Vector3d to, boolean axisIndependant) {

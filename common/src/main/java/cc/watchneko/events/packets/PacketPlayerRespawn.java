@@ -6,7 +6,9 @@ import cc.watchneko.checks.impl.badpackets.BadPacketsF;
 import cc.watchneko.checks.impl.badpackets.BadPacketsG;
 import cc.watchneko.checks.impl.badpackets.BadPacketsH;
 import cc.watchneko.checks.impl.badpackets.BadPacketsM;
+import cc.watchneko.checks.impl.combat.EntityActionProcessor;
 import cc.watchneko.checks.impl.elytra.ElytraC;
+import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.data.KnownInput;
 import cc.watchneko.utils.data.TrackerData;
@@ -204,9 +206,11 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
                 player.checkManager.getPacketCheck(BadPacketsG.class).handleRespawn();
                 player.checkManager.getPacketCheck(BadPacketsM.class).handleRespawn();
-                // The client drops any camera attachment on respawn.
-                player.cameraEntity.reset();
-
+                player.raycastWindow.clear();
+                player.checkManager.getPacketCheck(EntityActionProcessor.class).clearRaycasts();
+                player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onWorldChange();
+                player.placeUseItemPackets.clear();
+                player.queuedBreaks.clear();
                 // compensate for immediate respawn gamerule
                 if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_15)) {
                     player.checkManager.getPacketCheck(BadPacketsF.class).exemptNext = true;
@@ -232,6 +236,7 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                     player.compensatedEntities.selfTrackedEntity = new TrackerData(0, 0, 0, 0, 0, EntityTypes.PLAYER, player.lastTransactionSent.get());
                 }
                 player.compensatedEntities.self = new PacketEntitySelf(player, player.compensatedEntities.self);
+                player.cameraEntity.reset();
 
                 if (player.getClientVersion().isOlderThan(ClientVersion.V_1_14)) { // 1.14+ players send a packet for this, listen for it instead
                     player.isSprinting = false;

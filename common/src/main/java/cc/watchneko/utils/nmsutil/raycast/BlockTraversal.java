@@ -5,7 +5,7 @@ import com.github.retrooper.packetevents.util.Vector3d;
 
 public final class BlockTraversal {
     private static final Object STOP = new Object();
-    // Provisional owner bounds: X/Z [-.25, 1.25], Y [-.25, 1.5]. Keep UNKNOWN_SHAPE_BOUNDS.
+    // Include the largest current dynamic owner overhang (walls reach 1.5 blocks high).
     private static final double MAX_OVERHANG = 0.5;
     private static final int HALO = (int) Math.ceil(MAX_OVERHANG);
 
@@ -36,9 +36,56 @@ public final class BlockTraversal {
         visitRanked(start, end, (x, y, z, rank) -> visitor.visit(x, y, z));
     }
 
-    /** Visits every owner cell in compatibility order with its zero-based DDA rank. */
-    public static void visitRanked(Vector3d start, Vector3d end, RankedCellVisitor visitor) {
-        walk(start, end, (x, y, z, rank) -> visitor.visit(x, y, z, rank) ? null : STOP);
+    /** Returns whether traversal reached the end without being stopped by the visitor. */
+    public static boolean visitRanked(Vector3d start, Vector3d end, RankedCellVisitor visitor) {
+        return walk(start, end, (x, y, z, rank) -> visitor.visit(x, y, z, rank) ? null : STOP) == null;
+    }
+
+    @FunctionalInterface
+    interface LegacyCellVisitor {
+        boolean visit(int x, int y, int z, int rank, Vector3d entry);
+    }
+
+    /** Java 1.8 checks shapes from each cell's entry point, including the cell containing the end. */
+    static boolean visitLegacy(RaySegment ray, LegacyCellVisitor visitor) {
+        Vector3d entry = ray.start();
+        Vector3d end = ray.end();
+        int x = GrimMath.floor(entry.x), y = GrimMath.floor(entry.y), z = GrimMath.floor(entry.z);
+        int endX = GrimMath.floor(end.x), endY = GrimMath.floor(end.y), endZ = GrimMath.floor(end.z);
+        if (!visitor.visit(x, y, z, 0, entry)) return true;
+        for (int rank = 1; rank <= 201; rank++) {
+            if (x == endX && y == endY && z == endZ) return true;
+            double edgeX = endX > x ? x + 1.0 : x;
+            double edgeY = endY > y ? y + 1.0 : y;
+            double edgeZ = endZ > z ? z + 1.0 : z;
+            double dx = end.x - entry.x, dy = end.y - entry.y, dz = end.z - entry.z;
+            double tx = x == endX ? 999 : legacyFraction(edgeX - entry.x, dx);
+            double ty = y == endY ? 999 : legacyFraction(edgeY - entry.y, dy);
+            double tz = z == endZ ? 999 : legacyFraction(edgeZ - entry.z, dz);
+            if (tx < ty && tx < tz) {
+                entry = new Vector3d(edgeX, entry.y + dy * tx, entry.z + dz * tx);
+                x = GrimMath.floor(edgeX) - (endX < x ? 1 : 0);
+                y = GrimMath.floor(entry.y);
+                z = GrimMath.floor(entry.z);
+            } else if (ty < tz) {
+                entry = new Vector3d(entry.x + dx * ty, edgeY, entry.z + dz * ty);
+                x = GrimMath.floor(entry.x);
+                y = GrimMath.floor(edgeY) - (endY < y ? 1 : 0);
+                z = GrimMath.floor(entry.z);
+            } else {
+                entry = new Vector3d(entry.x + dx * tz, entry.y + dy * tz, edgeZ);
+                x = GrimMath.floor(entry.x);
+                y = GrimMath.floor(entry.y);
+                z = GrimMath.floor(edgeZ) - (endZ < z ? 1 : 0);
+            }
+            if (!visitor.visit(x, y, z, rank, entry)) return true;
+        }
+        return false;
+    }
+
+    private static double legacyFraction(double distance, double delta) {
+        double t = distance / delta;
+        return t == 0 ? -1.0e-4 : t;
     }
 
     /** Monotone DDA adds only the leading slab of the halo after each step. */
@@ -69,6 +116,15 @@ public final class BlockTraversal {
             }
         }
         return walk(ray.start(), ray.end(), new Halo()) == null;
+    }
+
+    static boolean visitPotentialOwners(RaySegment ray, double allowance, int budget, RankedCellVisitor visitor) {
+        return visitPaddedCells(ray, MAX_OVERHANG + allowance, budget, visitor);
+    }
+
+    static boolean visitPaddedCells(RaySegment ray, double padding, int budget, RankedCellVisitor visitor) {
+        return visitHalo(ray, budget, (x, y, z, rank) -> !ray.crossesBounds(x - padding, y - padding, z - padding,
+                x + 1 + padding, y + 1 + padding, z + 1 + padding) || visitor.visit(x, y, z, rank));
     }
 
     @FunctionalInterface

@@ -215,9 +215,10 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
 
             // do we need to do this with block breaks too?
             // Prevent issues if the player switches slots, while lagging, standing still, and is placing blocks
-            CheckManagerListener.handleQueuedPlaces(player, false, 0, 0, System.currentTimeMillis());
+            CheckManagerListener.handleQueuedPlaces(player);
 
             if (player.packetStateData.lastSlotSelected != slot) {
+                player.packetStateData.selectedSlotChangedThisTick = true;
                 if (player.isResetItemUsageOnSlotChange() && WatchNekoAPI.INSTANCE.getItemResetHandler().getItemUsageHand(player.platformPlayer) == InteractionHand.MAIN_HAND) {
                     WatchNekoAPI.INSTANCE.getItemResetHandler().resetItemUsage(player.platformPlayer);
                 }
