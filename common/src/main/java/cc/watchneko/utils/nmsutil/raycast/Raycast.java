@@ -176,6 +176,9 @@ public final class Raycast {
         private int fluidCaches;
         private final long started = SHADOW_LOG ? System.nanoTime() : 0;
         private final long allocated = SHADOW_LOG ? Allocations.current() : -1;
+        private PlayerData player;
+        private PickProfile profile;
+        private StateType selectionItem;
 
         private static BlockSnapshot capture(PlayerData player, RaycastContext context, Vector3i target,
                                              PickProfile pickProfile) {
@@ -187,6 +190,9 @@ public final class Raycast {
             // The selection context uses the main-hand item even for offhand use.
             StateType selectionItem = context.profile().usesModernSelection()
                     ? player.inventory.getHeldItem().getType().getPlacedType() : context.heldItem();
+            snapshot.player = player;
+            snapshot.profile = pickProfile;
+            snapshot.selectionItem = selectionItem;
             Function<CompensatedWorld.RayRead, BlockSnapshot> capture = read -> {
                 if (target != null) {
                     var block = player.compensatedWorld.getBlock(target);
@@ -218,6 +224,28 @@ public final class Raycast {
             // Item.use and queued actions must see earlier interactions and client predictions.
             return pickProfile.itemUse ? player.compensatedWorld.withCurrentBlockRead(capture)
                     : player.compensatedWorld.withRayRead(capture);
+        }
+
+        // The following look is only observed at the movement boundary; its rays were not part of the captured look set.
+        void extend(RaycastContext next, int from) {
+            if (player == null) return;
+            Function<CompensatedWorld.RayRead, Boolean> capture = read -> {
+                for (int i = from; i < next.candidates().size(); i++) {
+                    boolean complete = visitOwners(next, next.candidates().get(i), (x, y, z, rank) -> {
+                        if (++ownerVisits > QUERY_BUDGET) return false;
+                        var position = new Vector3i(x, y, z);
+                        if (owners.containsKey(position)) return true;
+                        WrappedBlockState block = player.compensatedWorld.getBlock(position);
+                        if (read.getFailure() != null) return false;
+                        captureOwner(player, next, profile, selectionItem, position, block);
+                        return true;
+                    });
+                    if (!complete || ownerVisits > QUERY_BUDGET || read.getFailure() != null) return false;
+                }
+                return true;
+            };
+            if (profile.itemUse) player.compensatedWorld.withCurrentBlockRead(capture);
+            else player.compensatedWorld.withRayRead(capture);
         }
 
         private static boolean visitOwners(RaycastContext context, RaySegment candidate, BlockTraversal.RankedCellVisitor visit) {
@@ -1037,6 +1065,8 @@ public final class Raycast {
             if (next.candidates().size() == context.candidates().size()) {
                 return new Query(next, world, target, observations, entities, entityTarget, cells, boxTests, queryNanos, queryBytes);
             }
+            world.extend(next, context.candidates().size());
+            if (world.uncertainSelectionItem) next = next.withReason(RaycastCompleteness.HELD_ITEM_UNCERTAIN);
             return observe(next, world, target, entities, entityTarget, crosshair, this);
         }
     }
