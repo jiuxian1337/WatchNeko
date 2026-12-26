@@ -36,7 +36,11 @@ public record RaycastDecision(Result result, RaycastContext context, List<Raycas
     }
 
     public boolean definiteFailure() {
-        return incomplete.isEmpty() && switch (result) {
+        return incomplete.isEmpty() && isDefiniteFailure(result);
+    }
+
+    static boolean isDefiniteFailure(Result result) {
+        return switch (result) {
             case WRONG_FACE, OCCLUDED, WRONG_TARGET, OUT_OF_RANGE, MISS -> true;
             default -> false;
         };

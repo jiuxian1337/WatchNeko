@@ -190,13 +190,11 @@ public final class Raycast {
             Function<CompensatedWorld.RayRead, BlockSnapshot> capture = read -> {
                 if (target != null) {
                     var block = player.compensatedWorld.getBlock(target);
-                    if (read.getFailure() == null) {
-                        snapshot.captureOwner(player, context, pickProfile, selectionItem, target, block);
-                    }
                     if (read.getFailure() != null) {
                         snapshot.failure = read.getFailure();
                         return snapshot;
                     }
+                    snapshot.captureOwner(player, context, pickProfile, selectionItem, target, block);
                 }
                 for (RaySegment candidate : context.candidates()) {
                     boolean complete = visitOwners(context, candidate, (x, y, z, rank) -> {
@@ -283,13 +281,16 @@ public final class Raycast {
                     !context.profile().usesModernSelection() || BlockSelectionShapes.verifiedOwner(type));
         }
 
-        void store(Vector3i position, int state, CollisionBox shape, FluidShape fluid, CollisionBox faceOverride) {
-            store(position, state, null, shape, fluid, faceOverride, null, true);
+        private boolean fullCube(Vector3i position) {
+            var owner = owners.get(position);
+            if (owner == null || owner.overhang() || !(owner.shape() instanceof SimpleCollisionBox box)) return false;
+            return box.minX == position.x && box.maxX == position.x + 1
+                    && box.minY == position.y && box.maxY == position.y + 1
+                    && box.minZ == position.z && box.maxZ == position.z + 1;
         }
 
-        private void store(Vector3i position, int state, CollisionBox shape, FluidShape fluid, CollisionBox faceOverride,
-                           CollisionBox localInsideShape) {
-            store(position, state, null, shape, fluid, faceOverride, localInsideShape, true);
+        void store(Vector3i position, int state, CollisionBox shape, FluidShape fluid, CollisionBox faceOverride) {
+            store(position, state, null, shape, fluid, faceOverride, null, true);
         }
 
         private void store(Vector3i position, int state, StateType type, CollisionBox shape, FluidShape fluid,
@@ -962,7 +963,9 @@ public final class Raycast {
         LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " profile=" + evidence.context().profile()
                 + " subtype=" + evidence.profile + " phase=" + phase + " target=" + evidence.target + " face=" + evidence.face
                 + " result=" + decision.result() + " outcomes=" + decision.outcomes()
-                + " incomplete=" + decision.incomplete() + " metrics=" + decision.metrics());
+                + " incomplete=" + decision.incomplete() + " positionReported="
+                + decision.context().frame().positionReported() + " allowance=" + decision.context().positionAllowance()
+                + " metrics=" + decision.metrics());
     }
 
     public static BlockEvidence captureDiggingStart(PlayerData player, StateType heldItem, Vector3i target, BlockFace face) {
@@ -1299,9 +1302,18 @@ public final class Raycast {
                 stableOrigin = stableFailure(query, candidate, outcome, owner.shape(), fluid,
                         !owner.overhang() && fluid == null && owner.shape() instanceof SimpleCollisionBox box ? box : null,
                         context.blockRange(), allowance + TIE_DISTANCE);
-                var admissibleRay = context.atRange(candidate.fullRay(), context.blockRange());
-                if (!stableOrigin && possibleFromUnreportedOrigin(query, admissibleRay, selection, outcome, owner.shape(), fluid, allowance))
-                    outcome = RaycastDecision.Result.POSSIBLE_HIT;
+                if (!stableOrigin) {
+                    if (RaycastDecision.isDefiniteFailure(outcome)
+                            && sealedCorner(query, ray, allowance + TIE_DISTANCE, target)) {
+                        stableOrigin = true;
+                    } else {
+                        // If no origin in the position window can hit, the failure does not depend on the unreported position.
+                        var admissibleRay = context.atRange(candidate.fullRay(), context.blockRange());
+                        if (possibleFromUnreportedOrigin(query, admissibleRay, selection, outcome, owner.shape(), fluid, allowance))
+                            outcome = RaycastDecision.Result.POSSIBLE_HIT;
+                        else stableOrigin = true;
+                    }
+                }
             }
             samples.add(new RaycastDecision.Sample(ray, selection, outcome, observation.ownerRank(),
                     observation.selectedFaces(), candidate.targetIntersections(), candidate.rangeRejected(), stableOrigin));
@@ -1548,6 +1560,45 @@ public final class Raycast {
         return false;
     }
 
+    /**
+     * The target is unreachable from every origin cell in the position window when every monotone
+     * cell path from those cells to the target crosses a full block.
+     */
+    private static boolean sealedCorner(Query query, RaySegment ray, double allowance, Vector3i target) {
+        if (target == null) return false;
+        var start = ray.start();
+        int minX = (int) Math.floor(start.x - allowance), maxX = (int) Math.floor(start.x + allowance);
+        int minY = (int) Math.floor(start.y - allowance), maxY = (int) Math.floor(start.y + allowance);
+        int minZ = (int) Math.floor(start.z - allowance), maxZ = (int) Math.floor(start.z + allowance);
+        if (maxX - minX > 1 || maxY - minY > 1 || maxZ - minZ > 1) return false;
+        var targetOwner = query.world.owners.get(target);
+        if (targetOwner == null || targetOwner.overhang()) return false;
+        for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+                for (int z = minZ; z <= maxZ; z++)
+                    if (!sealedFromCell(query, x, y, z, target)) return false;
+        return true;
+    }
+
+    private static boolean sealedFromCell(Query query, int x, int y, int z, Vector3i target) {
+        int dx = Integer.signum(target.x - x), dy = Integer.signum(target.y - y), dz = Integer.signum(target.z - z);
+        int spanX = Math.abs(target.x - x), spanY = Math.abs(target.y - y), spanZ = Math.abs(target.z - z);
+        if (spanX + spanY + spanZ == 0 || (spanX + 1) * (spanY + 1) * (spanZ + 1) > 64) return false;
+        int ny = spanY + 1, nz = spanZ + 1;
+        var reachable = new boolean[(spanX + 1) * ny * nz];
+        reachable[0] = true;
+        for (int i = 0; i <= spanX; i++)
+            for (int j = 0; j <= spanY; j++)
+                for (int k = 0; k <= spanZ; k++) {
+                    int index = (i * ny + j) * nz + k;
+                    if (index > 0 && !(i > 0 && reachable[index - ny * nz]
+                            || j > 0 && reachable[index - nz] || k > 0 && reachable[index - 1])) continue;
+                    if (i == spanX && j == spanY && k == spanZ) return false;
+                    if (index > 0) reachable[index] = !query.world.fullCube(new Vector3i(x + i * dx, y + j * dy, z + k * dz));
+                }
+        return true;
+    }
+
     static boolean blocksAllOrigins(RaySegment ray, SimpleCollisionBox blocker, CollisionBox target,
                                     CollisionBox targetFluid, double allowance) {
         double minX = blocker.minX + allowance, minY = blocker.minY + allowance, minZ = blocker.minZ + allowance;
@@ -1583,8 +1634,9 @@ public final class Raycast {
             result = incomplete.isEmpty() ? RaycastDecision.Result.MATCH : RaycastDecision.Result.POSSIBLE_HIT;
         } else if (outcomes.contains(RaycastDecision.Result.POSSIBLE_HIT)) {
             result = RaycastDecision.Result.POSSIBLE_HIT;
-        } else if (incomplete.isEmpty() && outcomes.size() == 1) {
-            result = outcomes.iterator().next();
+        } else if (incomplete.isEmpty() && !outcomes.isEmpty()
+                && outcomes.stream().allMatch(RaycastDecision::isDefiniteFailure)) {
+            result = outcomes.stream().min(Enum::compareTo).orElseThrow();
         }
         return result;
     }

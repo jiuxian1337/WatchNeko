@@ -249,10 +249,10 @@ public class PacketEntityReplication extends Check implements PacketCheck {
         } else if (event.getPacketType() == PacketType.Play.Server.UPDATE_ATTRIBUTES) {
             WrapperPlayServerUpdateAttributes attributes = new WrapperPlayServerUpdateAttributes(event);
 
-            if (tracksNativePicks())
+            if (tracksNativePicks()) {
                 player.compensatedEntities.playerPickPositions.onPacket(event, attributes, player.movementReceipts, priorRewrite);
-            if (tracksNativePicks())
                 player.compensatedEntities.entityPickPositions.onPacket(event, attributes, player.movementReceipts, priorRewrite);
+            }
             int entityID = attributes.getEntityId();
 
             // The attributes for this entity is active, currently

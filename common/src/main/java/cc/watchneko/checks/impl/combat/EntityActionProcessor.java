@@ -46,7 +46,7 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
         PendingRaycast action;
         while ((action = pending.poll()) != null) {
             var result = action.evidence().resolve(turn);
-            if (result != null && (result.definiteMatch() || result.definiteFailure()))
+            if (result.definiteMatch() || result.definiteFailure())
                 rayCast.onAction(action.id(), action.entityType(), action.action(), result, true);
         }
     }
@@ -77,13 +77,14 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
         var entity = player.compensatedEntities.getEntity(id);
         boolean attack = action == InteractAction.ATTACK;
         boolean evaluateRaycast = rayCast.appliesTo(entity);
+        boolean blockAttack = attack && evaluateRaycast && rayCast.blocksAttacks();
+        boolean cancel = false;
         if (!attack && !evaluateRaycast) return;
-        var frame = Raycast.EntityFrame.capture(player, attack || evaluateRaycast || Raycast.SHADOW_LOG ? entity : null);
+        var frame = Raycast.EntityFrame.capture(player, entity);
         Action kind = attack ? Action.ENTITY_ATTACK : Action.ENTITY_INTERACT;
         var evidence = evaluateRaycast ? Raycast.captureEntity(player, frame, id, kind, hand, declaredPoint) : null;
-        boolean cancel = false;
         if (attack) {
-            cancel = reach.onAttack(id, frame);
+            cancel |= reach.onAttack(id, frame);
             cancel |= hitboxes.onAttack(id, frame);
         }
         if (evidence != null) {
@@ -97,6 +98,7 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
                     pending.addLast(new PendingRaycast(id, entityType, action, evidence));
             }
         }
+        if (blockAttack && rayCast.blocksAttacks()) cancel = true;
         if (cancel) {
             event.setCancelled(true);
             player.onPacketCancel();

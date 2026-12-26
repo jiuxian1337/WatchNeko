@@ -386,10 +386,10 @@ AirLiquidPlace:
 FabricatedPlace:
     cancelvl: 5
 BlockRayCast:
-    cancelvl: 5
+    cancelvl: 0
 ```
 
-`BlockRayCast` 对放置、点击方块和挖掘共用一个违规值（VL），使用统一射线检查目标、点击面、距离和遮挡。射线按客户端版本选择方块选择规则；跨版本方块状态通过 ViaVersion 映射。射线方向只取 C03 移动包报告的朝向；动作包携带的朝向不参与判定。动作紧邻转向时，会将符合时序条件的相邻 C03 朝向分别作为候选比对。世界快照、目标形状或动作位置无法确认时会 fail open。`cancelvl` 按该检测自身的 VL 判断，只能取消接收中的动作。
+`BlockRayCast` 对放置、点击方块和挖掘共用一个违规值（VL），使用统一射线检查目标、点击面、距离和遮挡。射线按客户端版本选择方块选择规则；跨版本方块状态通过 ViaVersion 映射。射线方向只取 C03 移动包报告的朝向；动作包携带的朝向不参与判定。动作紧邻转向时，会将符合时序条件的相邻 C03 朝向分别作为候选比对。世界快照或目标形状无法确认时会 fail open；客户端未上报位置时，会在位置容差内判定，只有结果取决于未上报的位置时才 fail open。`cancelvl` 按该检测自身的 VL 判断。接收时确认的违规取消当前动作；回放确认的违规无法撤销已处理的包，会拉回位置并取消后续的挖掘确认或下一次放置。
 
 > 🚨 **关闭要填 `-1`，`0` 是最激进的值。**
 >
@@ -636,7 +636,7 @@ EntityRayCast:
     cancelvl: 0
 ```
 
-`cancelvl` 设为 `0` 时，接收阶段确认的第一次违规会取消操作；设为 `-1` 时只记录违规。动作紧邻转向时，若违规需等到移动边界重放后才能确认，只会记录 VL，无法取消已处理的交互包。
+`cancelvl` 设为 `0` 时，接收阶段确认的第一次违规会取消操作；设为 `-1` 时只记录违规。动作紧邻转向时，回放确认违规后无法撤销原攻击，会持续取消后续攻击，直到一次攻击被明确判定为合法；回放确认攻击违规时还会在 250 毫秒内将造成伤害降至 5%。
 
 `EntityRayCast` 使用统一射线逐包检查目标实体、范围和方块遮挡，覆盖攻击、普通右键和带点击位置的右键。实体与遮挡方块状态来自补偿快照；无法确认目标形状、插值、世界状态或动作位置时会 fail open。射线方向只取 C03 移动包报告的朝向，实体动作包携带的朝向不参与判定；动作紧邻转向时，会将符合时序条件的相邻 C03 朝向分别作为候选比对。`Reach` 和 `Hitboxes` 分别保存攻击快照，在下一次有效移动或客户端刻结束时独立判定。三项检测分别控制启用、豁免和 VL。关闭 `Reach.block-impossible-hits` 仍允许 `EntityRayCast` 取消违规包。
 
@@ -644,7 +644,7 @@ EntityRayCast:
 
 | 旧检测 | 新检测 | 默认 `cancelvl` |
 |---|---|---|
-| FarPlace、PositionPlace、RotationPlace、FarBreak、PositionBreakA、RotationBreak、InteractA | BlockRayCast | 5 |
+| FarPlace、PositionPlace、RotationPlace、FarBreak、PositionBreakA、RotationBreak、InteractA | BlockRayCast | 0 |
 | InteractB、InteractC | EntityRayCast | 0 |
 
 按新名称重新设置 `watchneko.exempt.<检测名小写>` 和 `watchneko.nomodifypacket.<检测名小写>`。例如 `watchneko.nomodifypacket.entityraycast` 只禁止 `EntityRayCast` 改包。

@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import static cc.watchneko.utils.nmsutil.BlockBreakSpeed.getBlockDamage;
 
-@CheckData(name = "WrongBreak")
+@CheckData(name = "WrongBreak", experimental = true)
 public class WrongBreak extends Check implements BlockBreakCheck {
     private final int exemptedY = player.getClientVersion().isOlderThan(ClientVersion.V_1_8) ? 255 : 1;
     private boolean lastBlockWasInstantBreak = false;

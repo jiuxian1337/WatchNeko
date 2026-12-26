@@ -141,6 +141,7 @@ Punishments:
             - "10:5 [alert]"
             - "10:5 [webhook]"
             - "10:5 [proxy]"
+            - "50:0 kick %player% cheating"
     Place:
         remove-violations-after: 300
         checks:
@@ -155,22 +156,12 @@ Punishments:
         remove-violations-after: 300
         checks:
             - "Break"
-            - "!WrongBreak"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
-    WrongBreak:
-        remove-violations-after: 300
-        checks:
-            - "WrongBreak"
-        commands:
-            - "1:1 [log]"
-            - "50:10 [alert]"
-            - "50:10 [webhook]"
-            - "50:10 [proxy]"
     TransactionOrder:
         remove-violations-after: 300
         checks:
@@ -233,15 +224,6 @@ Punishments:
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
-    Interact:
-        remove-violations-after: 300
-        checks:
-            - "Interact"
-        commands:
-            - "1:1 [log]"
-            - "10:5 [alert]"
-            - "10:5 [webhook]"
-            - "10:5 [proxy]"
     Aim:
         remove-violations-after: 300
         checks:

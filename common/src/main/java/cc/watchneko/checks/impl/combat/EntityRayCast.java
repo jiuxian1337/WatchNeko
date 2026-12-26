@@ -16,6 +16,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 @CheckData(name = "EntityRayCast", description = "Entity attack and interaction geometry", decay = 0.05)
 public final class EntityRayCast extends Check {
     private int cancelVL;
+    private boolean blockAttacks;
 
     public EntityRayCast(PlayerData player) {
         super(player);
@@ -33,6 +34,10 @@ public final class EntityRayCast extends Check {
                 && !entity.isDead && entity.riding == null && entity.canHit();
     }
 
+    boolean blocksAttacks() {
+        return blockAttacks && cancelVL >= 0 && violations >= cancelVL && shouldModifyPackets();
+    }
+
     boolean onAction(int id, String entityType, InteractAction action, RaycastDecision decision, boolean post) {
         if (Raycast.SHADOW_LOG) LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " action="
                 + decision.context().profile().action() + " phase=" + (post ? "post" : "receive")
@@ -40,11 +45,21 @@ public final class EntityRayCast extends Check {
                 + " incomplete=" + decision.incomplete() + " metrics=" + decision.metrics());
         if (!isDetectionEnabled() || !decision.incomplete().isEmpty()) return false;
         if (decision.definiteFailure()) {
-            return flagAndAlert("action=" + action + ", entity=" + id + ", type=" + entityType
+            if (!flagAndAlert("action=" + action + ", entity=" + id + ", type=" + entityType
                     + ", result=" + decision.result())
-                    && !post && cancelVL >= 0 && violations >= cancelVL && shouldModifyPackets();
+                    || cancelVL < 0 || violations < cancelVL || !shouldModifyPackets()) return false;
+            if (post && action == InteractAction.ATTACK) {
+                blockAttacks = true;
+                player.mitigateDamage(250);
+                return false;
+            }
+            if (post) return false;
+            return true;
         }
-        if (decision.result() == RaycastDecision.Result.MATCH) reward();
+        if (decision.result() == RaycastDecision.Result.MATCH) {
+            if (action == InteractAction.ATTACK) blockAttacks = false;
+            reward();
+        }
         return false;
     }
 }

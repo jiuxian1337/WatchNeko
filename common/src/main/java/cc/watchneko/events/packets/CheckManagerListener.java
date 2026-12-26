@@ -199,8 +199,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
     private static void handleUseItem(PlayerData player, BlockPlaceSnapshot snapshot, InteractionHand hand, int sequence,
                                       Raycast.BlockHitResult pick) {
-        if (pick == null || !pick.known() || pick.block() == null
-                || !player.compensatedWorld.canPredictSequence(sequence)
+        if (pick == null || !pick.known() || !player.compensatedWorld.canPredictSequence(sequence)
                 || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.ADVENTURE) return;
         // The queued prediction must still refer to the same hand and owner before it applies side effects.
         var held = snapshot.item();

@@ -107,7 +107,7 @@ FabricatedPlace:
 
 # Placement, block use and digging. Set -1 to record without cancelling.
 BlockRayCast:
-    cancelvl: 5
+    cancelvl: 0
 
 ScaffoldA:
     # low-CPS GodBridge/KeepY detector

@@ -111,7 +111,7 @@ FabricatedPlace:
 
 # 放置、方块交互和挖掘共用阈值。设为 -1 时只记录违规。
 BlockRayCast:
-    cancelvl: 5
+    cancelvl: 0
 
 ScaffoldA:
     # 低 CPS 的 GodBridge/KeepY
