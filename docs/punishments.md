@@ -36,7 +36,7 @@
 | `Autoclicker` | 连点器 | 1 | **5** |
 | `Hitboxes` | Reach、Hitboxes | 2 | **10** |
 | `BlockRayCast` | 放置、点击方块和挖掘的几何违规 | 5 | 25 |
-| `Aim` | 瞄准作弊 | 3 | **15** |
+| `Aim` | 瞄准与行为分析 | 3 | **15** |
 | `BadPackets` | BadPackets、PacketOrder | 5 | 25 |
 | `Scaffold` | 自动搭桥 | 5 | 25 |
 | `Place` | 方块放置 | 5 | 25 |
@@ -45,17 +45,10 @@
 | `MultiActions` | 多动作 | 5 | 25 |
 | `Misc` | 载具、疾跑、鞘翅、聊天、漏洞 | 5 | 25 |
 | `AutoTotem` | 图腾补充时序 | 1 | — |
-| `InputTiming` | 连点节奏和旧版输入时序 | 1 | — |
 | `ChestStealer` | 多次快速取物后关窗 | 1 | — |
-| `ScaffoldF` | 连续搭桥放置 | 1 | — |
-| `AimX` | 对目标的水平转向相关性 | 1 | — |
 | `Baritone` | 挖掘与放置瞄准 | 1 | — |
-| `XRayA` | 近期爆炸露矿命中 | 1 | — |
-| `XRayB` | 矿点间的挖掘路径 | 1 | — |
-| `XRayC` | 连续发现小矿脉 | 1 | — |
-| `Analysis` | 行为分析 | 5 | 25 |
-| `NoPenalty` | 只提醒不累计的启发式瞄准（`AnalysisC`–`AnalysisF`） | 1 | **不踢** |
-| `Invalid` | 不可能的俯仰角（`BadPacketsZ`） | 1 | **1** |
+| `XRay` | 矿脉发现行为（XRayA、XRayB、XRayC） | 1 | — |
+| `NoPenalty` | 只提醒不累计的启发式瞄准（`AnalysisC`–`AnalysisF`、`AnalysisK`、`AnalysisN`） | 10 | **不踢** |
 | `PingSpoof` | 延迟伪造 | 5 | 25 |
 | `Stuck` | 卡在空中 | 5 | 25 |
 | `Inventory` | 背包作弊 | 5 | 25 |
@@ -65,8 +58,7 @@
 | `Simulation` | 移动模拟 | 50 | 500 |
 | `Phase` | 穿墙拉回 | 1 | — |
 | `Timer` | 时间加速 | 50 | 500 |
-| `EntityRayCast` | 攻击与右键实体的几何违规 | 10 | **不踢** |
-| `Interact` | MultiInteractA、MultiInteractB | 10 | **不踢** |
+| `EntityRayCast` | 攻击与右键实体的几何违规 | 10 | 50 |
 
 `EntityRayCast` 逐包判定攻击，`Reach` 和 `Hitboxes` 在下一次有效移动或客户端刻结束时独立结算。三者各有 VL。默认 `Reach` 和 `Hitboxes` 共用处罚组，`EntityRayCast` 单独累计。同组同毫秒的违规逐条计数。升级旧服需手动添加两个新组，详见[配置迁移](config.md#entityraycast--攻击与右键实体)。
 
