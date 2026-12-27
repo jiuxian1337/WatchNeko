@@ -72,7 +72,11 @@ public final class BlockRayCast extends BlockPlaceCheck {
                         cancelNextPlace = true;
                     }
                 }
-            } else if (result.definiteMatch()) reward();
+            } else {
+                if (result.definiteMatch()) reward();
+                if (action.action().equals(DiggingAction.START_DIGGING.name())
+                        && action.position().equals(interruptedDig)) interruptedDig = null;
+            }
         }
     }
 
@@ -105,7 +109,7 @@ public final class BlockRayCast extends BlockPlaceCheck {
             dig.cancel();
             return;
         }
-        if (dig.action == DiggingAction.START_DIGGING) interruptedDig = null;
+        if (dig.action == DiggingAction.START_DIGGING && !dig.position.equals(interruptedDig)) interruptedDig = null;
         BlockBreak previous = start;
         start = null;
         if (dig.action == DiggingAction.FINISHED_DIGGING) {
@@ -139,8 +143,9 @@ public final class BlockRayCast extends BlockPlaceCheck {
                     && shouldModifyPackets() && shouldCancel()) {
                 dig.cancel();
             }
-        } else if (decision.definiteMatch()) {
-            reward();
+        } else {
+            if (decision.definiteMatch()) reward();
+            if (dig.action == DiggingAction.START_DIGGING && dig.position.equals(interruptedDig)) interruptedDig = null;
         }
     }
 
