@@ -42,7 +42,7 @@ public class PacketPlayerJoinQuit extends PacketListenerAbstract {
         var trackedPlayer = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (trackedPlayer != null && ViaVersionUtil.isAvailable) ViaMovementInput.install(trackedPlayer);
 
-        if (WatchNekoAPI.INSTANCE.getConfigManager().getConfig().getBooleanElse("debug-pipeline-on-join", false)) {
+        if (WatchNekoAPI.INSTANCE.getConfigManager().isDebugPipelineOnJoin()) {
             LogUtil.info("Pipeline: " + ChannelHelper.pipelineHandlerNamesAsString(event.getUser().getChannel()));
         }
         if (platformPlayer.hasPermission("watchneko.alerts.enable-on-join") && platformPlayer.hasPermission("watchneko.alerts")) {

@@ -94,8 +94,8 @@ AnalysisA:
     min-cheat-votes: 8
     local-gate-min-energy: 1.25
     quota-cooldown-ms: 30000
-    debug-log: true                                  # 调试期开着，稳定后关掉
 ```
+同时在顶层 `debug:` 段设置 `analysis-a: true`（调试期开着，稳定后关掉）。
 
 **`endpoint` 只填到端口。** `/v1/inference`、`/v1/model` 这些路径由插件自己拼。带不带末尾斜杠都一样。
 
@@ -225,7 +225,7 @@ Analysis:
 2. 控制台里有租户，key 以 `wnk_` 开头
 3. 插件控制台没有 30 秒一次的 ERROR
 4. 云端「当前模型」不是「无」；为「无」表示还没训练，检测本来就不启用（**此时录制不受影响**）
-5. `debug-log: true` 后查看有没有样本被丢
+5. 开启 `debug.analysis-a: true` 后查看有没有样本被丢
 
 ### 一直报 401
 

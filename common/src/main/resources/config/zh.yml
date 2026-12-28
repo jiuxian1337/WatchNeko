@@ -25,6 +25,21 @@ verbose:
     # 是否在控制台中打印verbose信息
     print-to-console: false
 
+# 统一调试日志输出开关（修改后 /watchneko reload 即刻生效）
+debug:
+    # 打印 Raycast 判定与性能指标日志
+    raycast: false
+    # 打印 AimY 状态变化与窗口筛选日志
+    aim-y: false
+    # 打印 AimZ 状态变化与制动攻击配对日志
+    aim-z: false
+    # 打印 AnalysisA 丢样与云端失败详情
+    analysis-a: false
+    # 玩家进服时打印 Netty pipeline 注入列表
+    pipeline-on-join: false
+    # 玩家因 packet-spam-threshold 被踢时打印堆栈追踪
+    packet-cancel: false
+
 # 启动时在控制台打印当前版本号（不检查更新）
 check-for-updates: true
 
@@ -468,11 +483,9 @@ AimX:
 # 原生 Java 1.8 PvP 瞄准检查。
 AimY:
     enabled: true
-    debug-log: false
 
 AimZ:
     enabled: true
-    debug-log: false
 
 AnalysisA:
     # 云端旋转检测。插件只负责采样与特征提取，判定由云端给出。
@@ -514,8 +527,6 @@ AnalysisA:
     quota-cooldown-ms: 30000
     # 命中后玩家多少毫秒内打不出伤害。
     mitigate-damage-ms: 5000
-    # 把丢样、云端失败等信息打到控制台。
-    debug-log: false
 
 # 启发式瞄准检测：看旋转数据本身的形状，每个检测单独调参。
 AnalysisB:
@@ -601,9 +612,6 @@ exploit:
     allow-building-on-ghostblocks: true
     distance-to-check-if-ghostblocks: 2
 
-# 启用在加入时注入 netty 的日志插件以调试兼容性问题
-debug-pipeline-on-join: false
-
 # 启用由全局实验开关控制的检查。
 experimental-checks: false
 
@@ -623,8 +631,6 @@ reset-item-usage-on-slot-change: true
 # 非法的数据包（例如 timer 类作弊）会被取消。一秒钟内取消这么多次后，直接踢掉这个玩家。
 # 需要这一项，是因为有些数据包限制器不计算被取消的数据包。
 packet-spam-threshold: 100
-# 启用此项可在玩家因 packet-spam-threshold 被踢时打印堆栈追踪
-debug-packet-cancel: false
 # 玩家回复数据包时跳过了多少个 tran/pong 就踢出。
 # 高延迟玩家偶尔乱序是正常的，这个值要留出余量；填 -1 关闭。
 transaction-skip-limit: 50

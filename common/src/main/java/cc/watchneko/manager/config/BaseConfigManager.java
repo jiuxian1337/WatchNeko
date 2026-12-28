@@ -3,6 +3,7 @@ package cc.watchneko.manager.config;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.impl.xray.XRaySettings;
 import cc.watchneko.utils.anticheat.LogUtil;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -41,6 +42,19 @@ public class BaseConfigManager {
     @Getter
     private volatile XRaySettings xRaySettings;
 
+    @Getter
+    private volatile boolean debugRaycast;
+    @Getter
+    private volatile boolean debugAimY;
+    @Getter
+    private volatile boolean debugAimZ;
+    @Getter
+    private volatile boolean debugAnalysisA;
+    @Getter
+    private volatile boolean debugPipelineOnJoin;
+    @Getter
+    private volatile boolean debugPacketCancel;
+
     // initialize the config
     public void load(ConfigManager config) {
         this.config = config;
@@ -71,6 +85,14 @@ public class BaseConfigManager {
 
         disablePongCancelling = config.getBooleanElse("disable-pong-cancelling", false);
         xRaySettings = XRaySettings.load(config);
+
+        debugRaycast = config.getBooleanElse("debug.raycast", false);
+        Raycast.shadowLog = debugRaycast;
+        debugAimY = config.getBooleanElse("debug.aim-y", false);
+        debugAimZ = config.getBooleanElse("debug.aim-z", false);
+        debugAnalysisA = config.getBooleanElse("debug.analysis-a", false);
+        debugPipelineOnJoin = config.getBooleanElse("debug.pipeline-on-join", false);
+        debugPacketCancel = config.getBooleanElse("debug.packet-cancel", false);
     }
 
     // ran on start, can be used to handle things that can't be done while loading

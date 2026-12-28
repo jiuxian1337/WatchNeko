@@ -291,7 +291,6 @@ public class PlayerData implements GrimUser {
     @Setter
     private ResyncHandler resyncHandler = new DefaultResyncHandler(this);
     // start config
-    private boolean debugPacketCancel = false;
     @Getter
     private boolean breakExploitFix = false;
     private int spamThreshold = 100;
@@ -379,11 +378,11 @@ public class PlayerData implements GrimUser {
             disconnect(MessageUtil.miniMessage(MessageUtil.replacePlaceholders(this, WatchNekoAPI.INSTANCE.getConfigManager().getDisconnectClosed())));
             cancelledPackets.set(0);
 
-            if (debugPacketCancel) {
+            if (WatchNekoAPI.INSTANCE.getConfigManager().isDebugPacketCancel()) {
                 try {
                     throw new Exception();
                 } catch (Exception e) {
-                    LogUtil.error("Stacktrace for onPacketCancel (debug-packet-cancel=true)", e);
+                    LogUtil.error("Stacktrace for onPacketCancel (debug.packet-cancel=true)", e);
                 }
             }
         }
@@ -1036,7 +1035,6 @@ public class PlayerData implements GrimUser {
         updatePermissions();
         featureManager.onReload(config);
         breakExploitFix = config.getBooleanElse("break-exploit-fix", true);
-        debugPacketCancel = config.getBooleanElse("debug-packet-cancel", false);
         spamThreshold = config.getIntElse("packet-spam-threshold", 100);
         tranSkipThreshold = config.getIntElse("transaction-skip-limit", 50);
         maxTransactionTime = GrimMath.clamp(config.getIntElse("max-transaction-time", 60), 1, 180);

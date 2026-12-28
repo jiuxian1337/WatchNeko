@@ -39,7 +39,7 @@ public final class EntityRayCast extends Check {
     }
 
     boolean onAction(int id, String entityType, InteractAction action, RaycastDecision decision, boolean post) {
-        if (Raycast.SHADOW_LOG) LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " action="
+        if (Raycast.shadowLog) LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " action="
                 + decision.context().profile().action() + " phase=" + (post ? "post" : "receive")
                 + " entity=" + id + " result=" + decision.result() + " outcomes=" + decision.outcomes()
                 + " incomplete=" + decision.incomplete() + " metrics=" + decision.metrics());

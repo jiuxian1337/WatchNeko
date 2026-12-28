@@ -1,6 +1,6 @@
 package cc.watchneko.checks.impl.aim;
 
-import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.ProjectionFailure;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Reports;
@@ -46,8 +46,8 @@ public final class AimTrajectorySampler {
     private long lastTeleport;
     private int lastRespawnTick;
     private double lastEyeHeight = Double.NaN;
-    private Settings periodSettings;
-    private Settings brakeSettings;
+    private boolean periodConfigured = true;
+    private boolean brakeConfigured = true;
     private boolean checkPeriod;
     private boolean checkBraking;
     private String lastPeriodStatus;
@@ -63,8 +63,9 @@ public final class AimTrajectorySampler {
     public void onUncertainTick() {
         if (!checkPeriod && !checkBraking) return;
         tracker.endSegment();
-        if (checkPeriod && periodSettings.debugLog()) log("AimY", "uncertain-tick");
-        if (checkBraking && brakeSettings.debugLog()) log("AimZ", "uncertain-tick");
+        var config = WatchNekoAPI.INSTANCE.getConfigManager();
+        if (checkPeriod && config.isDebugAimY()) log("AimY", "uncertain-tick");
+        if (checkBraking && config.isDebugAimZ()) log("AimZ", "uncertain-tick");
     }
 
     public void onPacketReceive(PacketReceiveEvent event) {
@@ -115,15 +116,15 @@ public final class AimTrajectorySampler {
     }
 
     private boolean prepare() {
-        Settings currentPeriod = periodicity.settings();
-        Settings currentBrake = braking.settings();
+        boolean currentPeriod = periodicity.isConfiguredEnabled();
+        boolean currentBrake = braking.isConfiguredEnabled();
         String periodBlock = checkBlock(currentPeriod, periodicity);
         String brakeBlock = checkBlock(currentBrake, braking);
         boolean usePeriod = periodBlock == null;
         boolean useBrake = brakeBlock == null;
         if (!usePeriod && !useBrake) {
             deactivate();
-            reportStatus(currentPeriod, currentBrake, periodBlock, brakeBlock);
+            reportStatus(periodBlock, brakeBlock);
             return false;
         }
         String samplingBlock = samplingBlock();
@@ -131,31 +132,31 @@ public final class AimTrajectorySampler {
         if (currentWorld == null) {
             deactivate();
             String status = samplingBlock == null ? "world-unavailable" : samplingBlock;
-            reportStatus(currentPeriod, currentBrake, usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
+            reportStatus(usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
             return false;
         }
 
         int respawnTick = player.getRespawnTick();
         boolean teleport = player.packetStateData.lastPacketWasTeleport;
-        if (usePeriod != checkPeriod || useBrake != checkBraking || periodSettings != currentPeriod
-                || brakeSettings != currentBrake || !currentWorld.equals(world)
+        if (usePeriod != checkPeriod || useBrake != checkBraking || periodConfigured != currentPeriod
+                || brakeConfigured != currentBrake || !currentWorld.equals(world)
                 || lastTeleport != player.lastServerTeleport || respawnTick < lastRespawnTick || teleport) {
             reset();
         }
         checkPeriod = usePeriod;
         checkBraking = useBrake;
-        periodSettings = currentPeriod;
-        brakeSettings = currentBrake;
+        periodConfigured = currentPeriod;
+        brakeConfigured = currentBrake;
         world = currentWorld;
         lastTeleport = player.lastServerTeleport;
         lastRespawnTick = respawnTick;
         String status = target == null ? "awaiting-player-attack" : "sampling";
-        reportStatus(currentPeriod, currentBrake, usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
+        reportStatus(usePeriod ? status : periodBlock, useBrake ? status : brakeBlock);
         return !teleport;
     }
 
-    private static String checkBlock(Settings settings, Check check) {
-        if (!settings.enabled()) return "disabled-in-config";
+    private static String checkBlock(boolean configuredEnabled, Check check) {
+        if (!configuredEnabled) return "disabled-in-config";
         if (!check.isEnabled()) return "missing-punishment-group";
         return check.isExemptPermission() ? "exempt-permission" : null;
     }
@@ -173,13 +174,14 @@ public final class AimTrajectorySampler {
         return player.getSetbackTeleportUtil().shouldBlockMovement() ? "setback" : null;
     }
 
-    private void reportStatus(Settings period, Settings brake, String periodStatus, String brakeStatus) {
-        lastPeriodStatus = reportStatus("AimY", period, periodStatus, lastPeriodStatus);
-        lastBrakingStatus = reportStatus("AimZ", brake, brakeStatus, lastBrakingStatus);
+    private void reportStatus(String periodStatus, String brakeStatus) {
+        var config = WatchNekoAPI.INSTANCE.getConfigManager();
+        lastPeriodStatus = reportStatus("AimY", config.isDebugAimY(), periodStatus, lastPeriodStatus);
+        lastBrakingStatus = reportStatus("AimZ", config.isDebugAimZ(), brakeStatus, lastBrakingStatus);
     }
 
-    private String reportStatus(String check, Settings settings, String status, String previous) {
-        if (!settings.debugLog()) return null;
+    private String reportStatus(String check, boolean debugLog, String status, String previous) {
+        if (!debugLog) return null;
         if (!status.equals(previous)) log(check, "state=" + status);
         return status;
     }
@@ -279,11 +281,14 @@ public final class AimTrajectorySampler {
     }
 
     private void report(Reports reports) {
-        if (reports.period() != null && periodSettings.debugLog()) {
+        var config = WatchNekoAPI.INSTANCE.getConfigManager();
+        boolean debugPeriod = config.isDebugAimY();
+        boolean debugBrake = config.isDebugAimZ();
+        if (reports.period() != null && debugPeriod) {
             log("AimY", reports.period().reason() + " " + reports.period().verbose());
         }
-        boolean debugBraking = checkBraking && brakeSettings.debugLog();
-        boolean debugCorroboration = checkPeriod && periodSettings.debugLog();
+        boolean debugBraking = checkBraking && debugBrake;
+        boolean debugCorroboration = checkPeriod && debugPeriod;
         if (reports.braking() != null && (debugBraking || debugCorroboration)) {
             String details = reports.braking().debug();
             if (debugBraking) log("AimZ", details);
@@ -295,12 +300,5 @@ public final class AimTrajectorySampler {
 
     private void log(String check, String details) {
         LogUtil.info("[" + check + "] " + player.getName() + " " + details);
-    }
-
-    record Settings(boolean enabled, boolean debugLog) {
-        static Settings read(ConfigManager config, String check) {
-            return new Settings(config.getBooleanElse(check + ".enabled", true),
-                    config.getBooleanElse(check + ".debug-log", false));
-        }
     }
 }

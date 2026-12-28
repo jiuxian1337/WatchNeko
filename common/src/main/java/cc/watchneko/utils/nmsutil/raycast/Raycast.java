@@ -39,7 +39,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 public final class Raycast {
-    public static final boolean SHADOW_LOG = Boolean.getBoolean("watchneko.raycast-shadow-log");
+    public static volatile boolean shadowLog;
     static final int QUERY_BUDGET = 2048;
 
     private Raycast() {}
@@ -174,8 +174,8 @@ public final class Raycast {
         private boolean uncertainSelectionItem;
         private int ownerVisits;
         private int fluidCaches;
-        private final long started = SHADOW_LOG ? System.nanoTime() : 0;
-        private final long allocated = SHADOW_LOG ? Allocations.current() : -1;
+        private final long started = shadowLog ? System.nanoTime() : 0;
+        private final long allocated = shadowLog ? Allocations.current() : -1;
         private PlayerData player;
         private PickProfile profile;
         private StateType selectionItem;
@@ -632,7 +632,7 @@ public final class Raycast {
                                            RaycastContext.Action action, InteractionHand hand) {
         var profile = RaycastContext.Profile.of(player, action);
         var entities = player.compensatedEntities;
-        boolean collectGeometry = SHADOW_LOG || profile.incomplete().isEmpty();
+        boolean collectGeometry = shadowLog || profile.incomplete().isEmpty();
         var incomplete = EnumSet.noneOf(RaycastCompleteness.class);
         var otherEntities = new ArrayList<EntityCandidate>();
         double border = entityPickBorder(profile.client());
@@ -655,7 +655,7 @@ public final class Raycast {
                 otherEntities.add(envelopeCandidate(id, remote));
             } else if (profile.nativeModern() && target != null && target.type == EntityTypes.PLAYER) {
                 incomplete.add(RaycastCompleteness.ENTITY_INTERPOLATION_UNVERIFIED);
-                if (SHADOW_LOG && !input.boxes.isEmpty())
+                if (shadowLog && !input.boxes.isEmpty())
                     otherEntities.add(new EntityCandidate(id, input.boxes, input.envelope, border, false, null));
             } else if (profile.usesModernSelection() && target != null) {
                 var candidate = nativeEntityCandidate(player, id, target, incomplete);
@@ -663,7 +663,7 @@ public final class Raycast {
             } else if (profile.usesModernSelection()) {
                 // Remote pick positions can diverge from packet interpolation after client-side movement.
                 incomplete.add(RaycastCompleteness.ENTITY_INTERPOLATION_UNVERIFIED);
-                if (SHADOW_LOG && !input.boxes.isEmpty())
+                if (shadowLog && !input.boxes.isEmpty())
                     otherEntities.add(new EntityCandidate(id, input.boxes, input.envelope, border, false,
                             shadowPickPose(player, id, target)));
             } else if (input.boxes.isEmpty()) {
@@ -680,7 +680,7 @@ public final class Raycast {
         var held = player.inventory.getItemInHand(hand).getType().getPlacedType();
         var context = RaycastContext.capture(player, profile, hand, held, entityRange,
                 blockRange, incomplete, input.origin(), eyes, input.actionFrame(), input.looks());
-        if (otherEntities.isEmpty() || !SHADOW_LOG && NativeEntityPick.geometryUnverified(incomplete))
+        if (otherEntities.isEmpty() || !shadowLog && NativeEntityPick.geometryUnverified(incomplete))
             return Query.unobserved(context, null, id);
         return observe(context, BlockSnapshot.capture(player, context, null, PickProfile.CROSSHAIR),
                 null, otherEntities, id, true, null, input.origin(), previousOrigin(player, input.origin()));
@@ -825,7 +825,7 @@ public final class Raycast {
                 }
                 var candidate = nativeEntityCandidate(player, entry.getIntKey(), other, incomplete);
                 if (candidate == null) {
-                    if (!SHADOW_LOG) return;
+                    if (!shadowLog) return;
                     continue;
                 }
                 if (distanceTo(candidate.envelope, origin, 0) > broadphaseRange) continue;
@@ -1122,7 +1122,7 @@ public final class Raycast {
             var reasons = received.context().incomplete();
             if (observations.isEmpty() || world.failure != null
                     || context.profile().action() == RaycastContext.Action.CROSSHAIR) return false;
-            return SHADOW_LOG || reasons.stream().allMatch(reason ->
+            return shadowLog || reasons.stream().allMatch(reason ->
                     reason == RaycastCompleteness.ACTION_LOOK_UNOBSERVED || reason == RaycastCompleteness.UNREPORTED_POSITION);
         }
 
@@ -1159,7 +1159,7 @@ public final class Raycast {
             incomplete.add(RaycastCompleteness.WORLD_SNAPSHOT_INCOMPLETE);
         }
         var versionProfile = RaycastContext.Profile.of(player, action);
-        boolean collectGeometry = SHADOW_LOG || versionProfile.incomplete().isEmpty();
+        boolean collectGeometry = shadowLog || versionProfile.incomplete().isEmpty();
         // Item use performs its own block/fluid raycast. A use-on or digging action originates at the crosshair.
         double entityRange = blockRange;
         if (!profile.itemUse) {
@@ -1175,7 +1175,7 @@ public final class Raycast {
         }
         var context = RaycastContext.capture(player, versionProfile, hand, held, entityRange,
                 blockRange, incomplete, origin, eyes, RaycastContext.Frame.of(player), null);
-        if (!collectGeometry || !SHADOW_LOG && NativeEntityPick.geometryUnverified(incomplete))
+        if (!collectGeometry || !shadowLog && NativeEntityPick.geometryUnverified(incomplete))
             return Query.unobserved(context, target, -1);
         return observe(context, BlockSnapshot.capture(player, context, target, profile), target, candidates, -1, !profile.itemUse,
                 null, origin, prevOrigin);
@@ -1190,8 +1190,8 @@ public final class Raycast {
     private static Query observe(RaycastContext context, BlockSnapshot snapshot, Vector3i target,
                                  List<EntityCandidate> entities, int entityTarget, boolean crosshair, Query replaySource,
                                  Vector3d origin, Vector3d previousOrigin) {
-        long start = !SHADOW_LOG ? 0 : replaySource == null ? snapshot.started : System.nanoTime();
-        long allocated = !SHADOW_LOG ? -1 : replaySource == null ? snapshot.allocated : Allocations.current();
+        long start = !shadowLog ? 0 : replaySource == null ? snapshot.started : System.nanoTime();
+        long allocated = !shadowLog ? -1 : replaySource == null ? snapshot.allocated : Allocations.current();
         boolean modernClip = context.profile().usesModernSelection();
         boolean rangeAfterSelection = crosshair && modernClip;
         boolean legacy = context.profile().usesLegacyCrosshair();
@@ -1245,7 +1245,7 @@ public final class Raycast {
         return new Query(context, snapshot, target, observations, entities, entityTarget,
                 trace.cells + (replaySource == null ? 0 : replaySource.cells),
                 scratch.clips() + (replaySource == null ? 0 : replaySource.boxTests),
-                SHADOW_LOG ? System.nanoTime() - start + (replaySource == null ? 0 : replaySource.queryNanos) : 0,
+                shadowLog ? System.nanoTime() - start + (replaySource == null ? 0 : replaySource.queryNanos) : 0,
                 allocated < 0 ? -1 : Allocations.current() - allocated + (replaySource == null ? 0 : replaySource.queryBytes),
                 origin, previousOrigin);
     }
@@ -1657,7 +1657,7 @@ public final class Raycast {
         }
         var result = query.context.incomplete().isEmpty() && outcomes.contains(RaycastDecision.Result.MATCH)
                 ? RaycastDecision.Result.MATCH : result(incomplete, outcomes);
-        var metrics = SHADOW_LOG ? new RaycastDecision.Metrics(query.context.candidates().size(), query.cells, query.world.ownerVisits,
+        var metrics = shadowLog ? new RaycastDecision.Metrics(query.context.candidates().size(), query.cells, query.world.ownerVisits,
                 query.world.owners.size(), query.boxTests, query.entities.stream().mapToInt(e -> e.boxes.size()).sum(),
                 query.queryNanos, query.queryBytes) : null;
         return new RaycastDecision(result, query.context, hits, incomplete, outcomes, samples, metrics);

@@ -7,7 +7,7 @@ import cc.watchneko.player.PlayerData;
 
 @CheckData(name = "AimZ", description = "Repeated square-root braking and clipped turn endings", setback = -1)
 public final class AimZ extends Check {
-    private volatile AimTrajectorySampler.Settings settings;
+    private volatile boolean configEnabled = true;
 
     public AimZ(PlayerData player) {
         super(player);
@@ -15,10 +15,10 @@ public final class AimZ extends Check {
 
     @Override
     public void onReload(ConfigManager config) {
-        settings = AimTrajectorySampler.Settings.read(config, getConfigName());
+        configEnabled = config.getBooleanElse(getConfigName() + ".enabled", true);
     }
 
-    AimTrajectorySampler.Settings settings() {
-        return settings;
+    boolean isConfiguredEnabled() {
+        return configEnabled;
     }
 }

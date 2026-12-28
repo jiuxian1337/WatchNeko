@@ -45,7 +45,6 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
     private long maxAnchorAgeNanos;
     private double gateMinEnergy;
     private long mitigateDamageMs;
-    private boolean debugLog;
     private volatile boolean disconnected;
 
     public AnalysisA(final PlayerData player) {
@@ -55,7 +54,6 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
 
     @Override
     public void onReload(final ConfigManager config) {
-        debugLog = config.getBooleanElse("AnalysisA.debug-log", false);
         gateMinEnergy = Math.max(0.0, config.getDoubleElse("AnalysisA.local-gate-min-energy", 1.25));
         quotaCooldownNanos = TimeUnit.MILLISECONDS.toNanos(
                 Math.max(1L, config.getIntElse("AnalysisA.quota-cooldown-ms", 30_000)));
@@ -282,7 +280,7 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
     }
 
     private void debug(final String message) {
-        if (debugLog) {
+        if (WatchNekoAPI.INSTANCE.getConfigManager().isDebugAnalysisA()) {
             LogUtil.info("[AnalysisA] " + player.getName() + " " + message);
         }
     }
