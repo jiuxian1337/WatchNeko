@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.autoblock;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -10,16 +9,13 @@ import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
-import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClientStatus;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientHeldItemChange;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerHeldItemChange;
 
 import java.util.ArrayDeque;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 
 @CheckData(
         name = "AutoBlockB",
@@ -27,9 +23,7 @@ import java.util.concurrent.TimeUnit;
         setback = -1
 )
 public final class AutoBlockB extends Check implements PacketCheck {
-    private volatile Settings settings = Settings.DEFAULTS;
-    private Settings appliedSettings;
-    private BounceTracker tracker = new BounceTracker(Settings.DEFAULTS);
+    private final BounceTracker tracker = new BounceTracker();
     private long lastTeleport;
 
     public AutoBlockB(PlayerData player) {
@@ -37,57 +31,25 @@ public final class AutoBlockB extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        int requiredBounces = clampInt(config.getIntElse("AutoBlockB.required-bounces", 4), 2, 16);
-        int maxTempTicks = clampInt(config.getIntElse("AutoBlockB.max-temp-ticks", 2), 0, 5);
-        int maxReturnAttackTicks = clampInt(config.getIntElse("AutoBlockB.max-return-attack-ticks", 2), 0, 5);
-        long windowMs = clampLong(config.getLongElse("AutoBlockB.window-ms", 12_000L), 3_000L, 30_000L);
-        settings = new Settings(
-                config.getBooleanElse("AutoBlockB.enabled", true),
-                requiredBounces,
-                maxTempTicks,
-                maxReturnAttackTicks,
-                windowMs
-        );
-    }
-
-    @Override
     public void onPacketSend(PacketSendEvent event) {
-        var type = event.getPacketType();
-        if (type == PacketType.Play.Server.HELD_ITEM_CHANGE) {
+        if (event.getPacketType() == PacketType.Play.Server.HELD_ITEM_CHANGE) {
             int slot = new WrapperPlayServerHeldItemChange(event).getSlot();
-            if (slot >= 0 && slot <= 8) {
-                tracker.onServerSlotChange(slot);
-            }
-        } else if (type == PacketType.Play.Server.RESPAWN
-                || type == PacketType.Play.Server.OPEN_WINDOW
-                || type == PacketType.Play.Server.SET_COOLDOWN) {
-            tracker.onExternalReset();
+            if (slot >= 0 && slot <= 8) tracker.onServerSlotChange(slot);
         }
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        Settings current = settings;
-        if (current != appliedSettings) {
-            appliedSettings = current;
-            tracker = new BounceTracker(current);
-        }
-        if (!current.enabled() || !isDetectionEnabled()
-                || player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR
-                || player.inVehicle()
+        if (!isDetectionEnabled() || player.inVehicle()
                 || player.packetStateData.lastPacketWasTeleport
-                || lastTeleport != player.lastServerTeleport
-                || player.getSetbackTeleportUtil().shouldBlockMovement()) {
+                || lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
-            tracker.onExternalReset();
+            tracker.resetPending();
             return;
         }
         if (event.isCancelled()) return;
+        tracker.initSlot(player.packetStateData.lastSlotSelected);
 
-        tracker.initSlotIfUnset(player.packetStateData.lastSlotSelected);
-
-        long now = System.nanoTime();
         var type = event.getPacketType();
 
         if (isTickPacket(type)) {
@@ -96,30 +58,13 @@ public final class AutoBlockB extends Check implements PacketCheck {
         }
 
         if (type == PacketType.Play.Client.HELD_ITEM_CHANGE) {
-            int slot = new WrapperPlayClientHeldItemChange(event).getSlot();
-            tracker.onHeldItemChange(slot);
+            tracker.onHeldItemChange(new WrapperPlayClientHeldItemChange(event).getSlot());
             return;
         }
 
         if (CombatPackets.attackTarget(event) >= 0) {
-            Match match = tracker.onAttack(now);
-            if (match != null) {
-                flagAndAlert(String.format(
-                        Locale.ROOT,
-                        "kind=%s, bounces=%d, tempSlot=%d, avgTempTicks=%.1f, sameTemp=%d",
-                        match.kind().name().toLowerCase(Locale.ROOT),
-                        match.bounces(),
-                        match.lastTempSlot(),
-                        match.avgTempTicks(),
-                        match.sameTempSlotCount()
-                ));
-            }
-            return;
-        }
-
-        if (type == PacketType.Play.Client.INTERACT_ENTITY) {
-            // Non-attack entity interaction counts as activity on the temporary slot.
-            tracker.onTempActivity();
+            String verbose = tracker.onAttack(System.nanoTime());
+            if (verbose != null) flagAndAlert(verbose);
             return;
         }
 
@@ -135,12 +80,6 @@ public final class AutoBlockB extends Check implements PacketCheck {
             return;
         }
 
-        if (type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
-            // Non-OTHER block placement is real activity on the temporary slot.
-            tracker.onTempActivity();
-            return;
-        }
-
         if (type == PacketType.Play.Client.PLAYER_DIGGING) {
             DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
             if (action == DiggingAction.RELEASE_USE_ITEM) {
@@ -153,273 +92,168 @@ public final class AutoBlockB extends Check implements PacketCheck {
             return;
         }
 
-        if (type == PacketType.Play.Client.ANIMATION) {
-            tracker.onSwing();
-            return;
-        }
-
-        if (type == PacketType.Play.Client.CLICK_WINDOW
-                || type == PacketType.Play.Client.PICK_ITEM
-                || type == PacketType.Play.Client.PICK_ITEM_FROM_BLOCK
-                || type == PacketType.Play.Client.PICK_ITEM_FROM_ENTITY) {
-            tracker.onTempActivity();
-            return;
-        }
-
-        if (type == PacketType.Play.Client.CLIENT_STATUS
-                && new WrapperPlayClientClientStatus(event).getAction()
-                        == WrapperPlayClientClientStatus.Action.OPEN_INVENTORY_ACHIEVEMENT) {
+        if (type == PacketType.Play.Client.INTERACT_ENTITY
+                || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
+                || type == PacketType.Play.Client.ANIMATION
+                || type == PacketType.Play.Client.CLICK_WINDOW) {
             tracker.onTempActivity();
         }
     }
 
-    private static int clampInt(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private static long clampLong(long value, long min, long max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    enum BounceKind {
-        SLOT,
-        OFFHAND
-    }
-
-    record Settings(
-            boolean enabled,
-            int requiredBounces,
-            int maxTempTicks,
-            int maxReturnAttackTicks,
-            long windowMs
-    ) {
-        static final Settings DEFAULTS = new Settings(true, 4, 2, 2, 12_000L);
-    }
-
-    record Match(
-            BounceKind kind,
-            int bounces,
-            int lastTempSlot,
-            double avgTempTicks,
-            int sameTempSlotCount
-    ) {
-    }
-
-    /**
-     * Tracks idle hotbar-slot or offhand-swap bounces that silently cancel blocking
-     * immediately before returning to the original slot/hands to attack.
-     */
     static final class BounceTracker {
+        private static final int REQUIRED_BOUNCES = 4;
+        private static final int MAX_TEMP_TICKS = 2;
+        private static final int MAX_RETURN_ATTACK_TICKS = 2;
+        private static final long WINDOW_NANOS = 12_000_000_000L;
         private static final int CLEAN_DECAY_STEP = 4;
 
-        private enum State {
-            IDLE,
-            ON_TEMP,
-            AWAITING_ATTACK
-        }
+        private enum State { IDLE, ON_TEMP, AWAITING_ATTACK }
 
-        private final Settings settings;
-        private final ArrayDeque<BounceSample> recentBounces = new ArrayDeque<>();
-
+        private final ArrayDeque<Sample> bounces = new ArrayDeque<>();
         private int currentSlot = -1;
         private boolean blocking;
         private boolean blockingOffhand;
-        private boolean blockingIsShield;
+        private boolean blockingShield;
         private int blockingSlot = -1;
 
         private State state = State.IDLE;
-        private BounceKind bounceKind;
+        private boolean offhandBounce;
         private int originSlot = -1;
         private int tempSlot = -1;
         private int ticksOnTemp;
         private int ticksSinceReturn;
 
-        private long currentTick;
+        private long tick;
         private long lastNormalReleaseTick = Long.MIN_VALUE;
-        private int cleanUnblockAttacks;
+        private int cleanAttacks;
 
-        BounceTracker(Settings settings) {
-            this.settings = settings;
-        }
-
-        void initSlotIfUnset(int slot) {
-            if (currentSlot < 0 && slot >= 0 && slot <= 8) {
-                currentSlot = slot;
-            }
+        void initSlot(int slot) {
+            if (currentSlot < 0 && slot >= 0 && slot <= 8) currentSlot = slot;
         }
 
         void onServerSlotChange(int slot) {
             currentSlot = slot;
-            if (!blockingOffhand) {
-                blocking = false;
-            }
-            abortPending();
+            if (!blockingOffhand) blocking = false;
+            abort();
         }
 
-        void onExternalReset() {
+        void resetPending() {
             blocking = false;
-            abortPending();
+            abort();
         }
 
         void onBlockStart(boolean offhand, boolean shield) {
-            if (state == State.ON_TEMP || state == State.AWAITING_ATTACK) {
-                // Using an item on the temp slot or re-blocking before attacking cancels the pending bounce.
-                abortPending();
-            }
+            if (state != State.IDLE) abort();
             blocking = true;
             blockingOffhand = offhand;
-            blockingIsShield = shield;
+            blockingShield = shield;
             blockingSlot = currentSlot;
         }
 
         void onBlockRelease() {
             if (blocking) {
                 blocking = false;
-                lastNormalReleaseTick = currentTick;
+                lastNormalReleaseTick = tick;
             }
-            if (state == State.ON_TEMP) {
-                abortPending();
-            }
+            if (state == State.ON_TEMP) abort();
         }
 
-        void onHeldItemChange(int newSlot) {
-            if (newSlot < 0 || newSlot > 8 || newSlot == currentSlot) {
-                return;
-            }
-            int prevSlot = currentSlot;
-            currentSlot = newSlot;
+        void onHeldItemChange(int slot) {
+            if (slot < 0 || slot > 8 || slot == currentSlot) return;
+            int prev = currentSlot;
+            currentSlot = slot;
 
             if (state == State.IDLE) {
-                if (blocking && !blockingOffhand && prevSlot == blockingSlot) {
+                if (blocking && !blockingOffhand && prev == blockingSlot) {
                     blocking = false;
                     state = State.ON_TEMP;
-                    bounceKind = BounceKind.SLOT;
-                    originSlot = prevSlot;
-                    tempSlot = newSlot;
+                    offhandBounce = false;
+                    originSlot = prev;
+                    tempSlot = slot;
                     ticksOnTemp = 0;
-                    ticksSinceReturn = 0;
                 }
-            } else if (state == State.ON_TEMP) {
-                if (bounceKind == BounceKind.SLOT
-                        && newSlot == originSlot
-                        && ticksOnTemp <= settings.maxTempTicks()) {
-                    state = State.AWAITING_ATTACK;
-                    ticksSinceReturn = 0;
-                } else {
-                    abortPending();
-                }
+            } else if (state == State.ON_TEMP && !offhandBounce && slot == originSlot && ticksOnTemp <= MAX_TEMP_TICKS) {
+                state = State.AWAITING_ATTACK;
+                ticksSinceReturn = 0;
             } else {
-                abortPending();
+                abort();
             }
         }
 
         void onSwapOffhand() {
             if (state == State.IDLE) {
-                if (blocking && blockingIsShield) {
+                if (blocking && blockingShield) {
                     blocking = false;
                     state = State.ON_TEMP;
-                    bounceKind = BounceKind.OFFHAND;
+                    offhandBounce = true;
                     originSlot = currentSlot;
                     tempSlot = -1;
                     ticksOnTemp = 0;
-                    ticksSinceReturn = 0;
                 }
-            } else if (state == State.ON_TEMP) {
-                if (bounceKind == BounceKind.OFFHAND && ticksOnTemp <= settings.maxTempTicks()) {
-                    state = State.AWAITING_ATTACK;
-                    ticksSinceReturn = 0;
-                } else {
-                    abortPending();
-                }
+            } else if (state == State.ON_TEMP && offhandBounce && ticksOnTemp <= MAX_TEMP_TICKS) {
+                state = State.AWAITING_ATTACK;
+                ticksSinceReturn = 0;
             } else {
-                abortPending();
-            }
-        }
-
-        void onSwing() {
-            // Swinging while on the temporary slot means the slot was not idle;
-            // swinging after returning to originSlot is normal (1.8 sends ANIMATION before ATTACK).
-            if (state == State.ON_TEMP) {
-                abortPending();
+                abort();
             }
         }
 
         void onTempActivity() {
-            if (state == State.ON_TEMP) {
-                abortPending();
-            }
+            if (state == State.ON_TEMP) abort();
         }
 
-        Match onAttack(long nowNanos) {
+        String onAttack(long now) {
             if (state == State.ON_TEMP) {
-                abortPending();
+                abort();
                 return null;
             }
-            if (state == State.AWAITING_ATTACK && ticksSinceReturn <= settings.maxReturnAttackTicks()) {
-                BounceKind kind = bounceKind;
-                int usedTempSlot = tempSlot;
+            if (state == State.AWAITING_ATTACK && ticksSinceReturn <= MAX_RETURN_ATTACK_TICKS) {
+                boolean offhand = offhandBounce;
+                int usedTemp = tempSlot;
                 int tempTicks = ticksOnTemp;
-                abortPending();
+                abort();
 
-                long cutoff = nowNanos - TimeUnit.MILLISECONDS.toNanos(settings.windowMs());
-                while (!recentBounces.isEmpty() && recentBounces.peekFirst().nanos() < cutoff) {
-                    recentBounces.pollFirst();
-                }
-                recentBounces.addLast(new BounceSample(nowNanos, kind, usedTempSlot, tempTicks));
-                cleanUnblockAttacks = 0;
+                long cutoff = now - WINDOW_NANOS;
+                while (!bounces.isEmpty() && bounces.peekFirst().nanos() < cutoff) bounces.pollFirst();
+                bounces.addLast(new Sample(now, offhand, usedTemp, tempTicks));
+                cleanAttacks = 0;
+                if (bounces.size() < REQUIRED_BOUNCES) return null;
 
-                if (recentBounces.size() < settings.requiredBounces()) {
-                    return null;
-                }
-
-                int total = recentBounces.size();
-                int tempTickSum = 0;
+                int total = bounces.size();
+                int tickSum = 0;
                 int sameTemp = 0;
-                for (BounceSample sample : recentBounces) {
-                    tempTickSum += sample.tempTicks();
-                    if (sample.kind() == kind && sample.tempSlot() == usedTempSlot) {
-                        sameTemp++;
-                    }
+                for (Sample s : bounces) {
+                    tickSum += s.tempTicks();
+                    if (s.offhand() == offhand && s.tempSlot() == usedTemp) sameTemp++;
                 }
-                recentBounces.clear();
-                return new Match(kind, total, usedTempSlot, (double) tempTickSum / total, sameTemp);
+                bounces.clear();
+                return String.format(Locale.ROOT, "kind=%s, bounces=%d, tempSlot=%d, avgTempTicks=%.1f, sameTemp=%d",
+                        offhand ? "offhand" : "slot", total, usedTemp, (double) tickSum / total, sameTemp);
             }
 
-            if (currentTick - lastNormalReleaseTick <= 3 && !recentBounces.isEmpty()) {
-                if (++cleanUnblockAttacks >= CLEAN_DECAY_STEP) {
-                    cleanUnblockAttacks = 0;
-                    recentBounces.pollFirst();
-                }
+            if (tick - lastNormalReleaseTick <= 3 && !bounces.isEmpty() && ++cleanAttacks >= CLEAN_DECAY_STEP) {
+                cleanAttacks = 0;
+                bounces.pollFirst();
             }
             return null;
         }
 
-        void onTick(boolean stillSlowedByUsingItem) {
-            currentTick++;
-            if (!stillSlowedByUsingItem) {
-                blocking = false;
-            }
-            if (state == State.ON_TEMP) {
-                if (++ticksOnTemp > settings.maxTempTicks()) {
-                    abortPending();
-                }
-            } else if (state == State.AWAITING_ATTACK) {
-                if (++ticksSinceReturn > settings.maxReturnAttackTicks()) {
-                    abortPending();
-                }
+        void onTick(boolean stillUsing) {
+            tick++;
+            if (!stillUsing) blocking = false;
+            if (state == State.ON_TEMP && ++ticksOnTemp > MAX_TEMP_TICKS) {
+                abort();
+            } else if (state == State.AWAITING_ATTACK && ++ticksSinceReturn > MAX_RETURN_ATTACK_TICKS) {
+                abort();
             }
         }
 
-        private void abortPending() {
+        private void abort() {
             state = State.IDLE;
-            bounceKind = null;
-            originSlot = -1;
-            tempSlot = -1;
-            ticksOnTemp = 0;
-            ticksSinceReturn = 0;
+            originSlot = tempSlot = -1;
+            ticksOnTemp = ticksSinceReturn = 0;
         }
 
-        private record BounceSample(long nanos, BounceKind kind, int tempSlot, int tempTicks) {
-        }
+        private record Sample(long nanos, boolean offhand, int tempSlot, int tempTicks) {}
     }
 }

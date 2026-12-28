@@ -6,7 +6,6 @@ import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
-import com.github.retrooper.packetevents.protocol.item.type.ItemType;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -17,56 +16,39 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUs
 import org.jetbrains.annotations.Nullable;
 
 final class BlockItems {
-    private BlockItems() {
-    }
+    private static final boolean SERVER_HAS_OFFHAND =
+            PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9);
 
-    /**
-     * Returns the hand used by an incoming item-use packet, or {@code null} if the packet is not a bare item use.
-     */
+    private BlockItems() {}
+
     @Nullable
     static InteractionHand useItemHand(PacketReceiveEvent event) {
         var type = event.getPacketType();
         if (type == PacketType.Play.Client.USE_ITEM) {
-            return serverHasOffhand()
-                    ? new WrapperPlayClientUseItem(event).getHand()
-                    : InteractionHand.MAIN_HAND;
+            return SERVER_HAS_OFFHAND ? new WrapperPlayClientUseItem(event).getHand() : InteractionHand.MAIN_HAND;
         }
         if (type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
-            var placement = new WrapperPlayClientPlayerBlockPlacement(event);
-            if (placement.getFace() == BlockFace.OTHER) {
-                return serverHasOffhand() ? placement.getHand() : InteractionHand.MAIN_HAND;
+            var place = new WrapperPlayClientPlayerBlockPlacement(event);
+            if (place.getFace() == BlockFace.OTHER) {
+                return SERVER_HAS_OFFHAND ? place.getHand() : InteractionHand.MAIN_HAND;
             }
         }
         return null;
     }
 
-    static boolean isBlockingItem(PlayerData player, InteractionHand hand) {
-        return isSwordBlock(player, hand) || isShieldBlock(player, hand);
-    }
-
     static boolean isSwordBlock(PlayerData player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) return false;
+        if (SERVER_HAS_OFFHAND && player.getClientVersion().isNewerThan(ClientVersion.V_1_8)) return false;
         ItemStack stack = player.inventory.getItemInHand(hand);
-        if (stack == null || stack.isEmpty()) return false;
-        ItemType type = stack.getType();
-        if (type == null || !type.hasAttribute(ItemTypes.ItemAttribute.SWORD)) return false;
-        return player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8)
-                || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9);
+        return stack != null && !stack.isEmpty() && stack.getType().hasAttribute(ItemTypes.ItemAttribute.SWORD);
     }
 
     static boolean isShieldBlock(PlayerData player, InteractionHand hand) {
         if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) return false;
         ItemStack stack = player.inventory.getItemInHand(hand);
         if (stack == null || stack.isEmpty()) return false;
-        ItemType type = stack.getType();
-        if (type == ItemTypes.SHIELD) return true;
-        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
-            return stack.getComponentOr(ComponentTypes.BLOCKS_ATTACKS, null) != null;
-        }
-        return false;
-    }
-
-    private static boolean serverHasOffhand() {
-        return PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9);
+        if (stack.getType() == ItemTypes.SHIELD) return true;
+        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)
+                && stack.getComponentOr(ComponentTypes.BLOCKS_ATTACKS, null) != null;
     }
 }

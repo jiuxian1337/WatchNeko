@@ -1,24 +1,19 @@
 package cc.watchneko.checks.impl.autoblock;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.CombatPackets;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
-import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientHeldItemChange;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerHeldItemChange;
 
 import java.util.ArrayDeque;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 
 @CheckData(
         name = "AutoBlockA",
@@ -26,9 +21,7 @@ import java.util.concurrent.TimeUnit;
         setback = -1
 )
 public final class AutoBlockA extends Check implements PacketCheck {
-    private volatile Settings settings = Settings.DEFAULTS;
-    private Settings appliedSettings;
-    private BlinkTracker tracker = new BlinkTracker(Settings.DEFAULTS);
+    private final BlinkTracker tracker = new BlinkTracker();
     private long lastTeleport;
     private int currentSlot = -1;
     private boolean blocking;
@@ -40,69 +33,17 @@ public final class AutoBlockA extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        double stallMinMs = clamp(config.getDoubleElse("AutoBlockA.stall-min-ms", 80.0), 60.0, 250.0);
-        double stallMaxMs = clamp(config.getDoubleElse("AutoBlockA.stall-max-ms", 350.0), stallMinMs + 40.0, 750.0);
-        double flushMaxMs = clamp(config.getDoubleElse("AutoBlockA.flush-max-ms", 12.0), 2.0, 25.0);
-        double maxAvgFlushMs = clamp(config.getDoubleElse("AutoBlockA.max-avg-flush-ms", 8.0), 1.0, flushMaxMs);
-        int windowSize = clampInt(config.getIntElse("AutoBlockA.window-size", 12), 6, 32);
-        int minTransitions = clampInt(config.getIntElse("AutoBlockA.min-transitions", 10), 6, windowSize);
-        double minBurstRate = clamp(config.getDoubleElse("AutoBlockA.min-burst-rate", 0.65), 0.5, 1.0);
-        double maxBaselineRate = clamp(config.getDoubleElse("AutoBlockA.max-baseline-rate", 0.15), 0.02, 0.4);
-        long combatWindowMs = clampLong(config.getLongElse("AutoBlockA.combat-window-ms", 12_000L), 3_000L, 30_000L);
-        settings = new Settings(
-                config.getBooleanElse("AutoBlockA.enabled", true),
-                stallMinMs,
-                stallMaxMs,
-                flushMaxMs,
-                maxAvgFlushMs,
-                windowSize,
-                minTransitions,
-                minBurstRate,
-                maxBaselineRate,
-                combatWindowMs
-        );
-    }
-
-    @Override
-    public void onPacketSend(PacketSendEvent event) {
-        var type = event.getPacketType();
-        if (type == PacketType.Play.Server.HELD_ITEM_CHANGE) {
-            int slot = new WrapperPlayServerHeldItemChange(event).getSlot();
-            if (slot >= 0 && slot <= 8) {
-                currentSlot = slot;
-                if (!blockingOffhand) blocking = false;
-            }
-        } else if (type == PacketType.Play.Server.RESPAWN || type == PacketType.Play.Server.OPEN_WINDOW) {
-            blocking = false;
-            tracker.resetBurst();
-        }
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        Settings current = settings;
-        if (current != appliedSettings) {
-            appliedSettings = current;
-            tracker = new BlinkTracker(current);
-            blocking = false;
-        }
-        if (!current.enabled() || !isDetectionEnabled()
-                || player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR
-                || player.inVehicle()
+        if (!isDetectionEnabled() || player.inVehicle()
                 || player.packetStateData.lastPacketWasTeleport
-                || lastTeleport != player.lastServerTeleport
-                || player.getSetbackTeleportUtil().shouldBlockMovement()) {
+                || lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             blocking = false;
             tracker.resetBurst();
             return;
         }
         if (event.isCancelled()) return;
-
-        if (currentSlot < 0) {
-            currentSlot = player.packetStateData.lastSlotSelected;
-        }
+        if (currentSlot < 0) currentSlot = player.packetStateData.lastSlotSelected;
 
         long now = System.nanoTime();
         var type = event.getPacketType();
@@ -113,22 +54,9 @@ public final class AutoBlockA extends Check implements PacketCheck {
         }
 
         if (isTickPacket(type)) {
-            if (!player.packetStateData.isSlowedByUsingItem()) {
-                blocking = false;
-            }
-            Match match = tracker.onTick(now, blocking);
-            if (match != null) {
-                flagAndAlert(String.format(
-                        Locale.ROOT,
-                        "bursts=%d/%d (%.0f%%), bg=%.0f%%, flush=%.2fms, selTx=%d",
-                        match.transitionBursts(),
-                        match.transitionTotal(),
-                        match.transitionRate() * 100.0,
-                        match.baselineRate() * 100.0,
-                        match.avgFlushMs(),
-                        match.selectiveTxBursts()
-                ));
-            }
+            if (!player.packetStateData.isSlowedByUsingItem()) blocking = false;
+            String verbose = tracker.onTick(now);
+            if (verbose != null) flagAndAlert(verbose);
             return;
         }
 
@@ -139,7 +67,8 @@ public final class AutoBlockA extends Check implements PacketCheck {
 
         InteractionHand useHand = BlockItems.useItemHand(event);
         if (useHand != null) {
-            if (player.packetStateData.isSlowedByUsingItem() && BlockItems.isBlockingItem(player, useHand)) {
+            if (player.packetStateData.isSlowedByUsingItem()
+                    && (BlockItems.isSwordBlock(player, useHand) || BlockItems.isShieldBlock(player, useHand))) {
                 blocking = true;
                 blockingOffhand = useHand == InteractionHand.OFF_HAND;
                 blockingSlot = currentSlot;
@@ -161,387 +90,268 @@ public final class AutoBlockA extends Check implements PacketCheck {
             return;
         }
 
-        if (type == PacketType.Play.Client.PLAYER_DIGGING) {
+        if (type == PacketType.Play.Client.PLAYER_DIGGING && blocking) {
             DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
-            if (action == DiggingAction.RELEASE_USE_ITEM) {
-                if (blocking) {
-                    blocking = false;
-                    tracker.onBlockRelease();
-                }
-            } else if (action == DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
-                if (blocking) {
-                    blocking = false;
-                    tracker.onBlockRelease();
-                }
+            if (action == DiggingAction.RELEASE_USE_ITEM || action == DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
+                blocking = false;
+                tracker.onBlockRelease();
             }
         }
     }
 
-    private static double clamp(double value, double min, double max) {
-        if (!Double.isFinite(value)) return min;
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private static int clampInt(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private static long clampLong(long value, long min, long max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    record Settings(
-            boolean enabled,
-            double stallMinMs,
-            double stallMaxMs,
-            double flushMaxMs,
-            double maxAvgFlushMs,
-            int windowSize,
-            int minTransitions,
-            double minBurstRate,
-            double maxBaselineRate,
-            long combatWindowMs
-    ) {
-        static final Settings DEFAULTS = new Settings(
-                true, 80.0, 350.0, 12.0, 8.0, 12, 10, 0.65, 0.15, 12_000L
-        );
-    }
-
-    record Match(
-            int transitionBursts,
-            int transitionTotal,
-            double transitionRate,
-            double baselineRate,
-            double avgFlushMs,
-            int selectiveTxBursts
-    ) {
-    }
-
-    /**
-     * Evaluates wall-clock tick stall-then-flush bursts against block-attack transitions
-     * versus non-transition movement/idle baseline chunks.
-     */
     static final class BlinkTracker {
-        private static final double MAX_CONTINUOUS_GAP_MS = 1000.0;
-        private static final int MAX_BURST_FLUSHES = 6;
+        private static final double STALL_MIN_MS = 80.0;
+        private static final double STALL_MAX_MS = 350.0;
+        private static final double FLUSH_MAX_MS = 12.0;
+        private static final double MAX_AVG_FLUSH_MS = 8.0;
+        private static final double MAX_GAP_MS = 1000.0;
+        private static final int WINDOW = 12;
+        private static final int MIN_TRANSITIONS = 10;
+        private static final double MIN_BURST_RATE = 0.65;
+        private static final double MAX_BASELINE_RATE = 0.15;
+        private static final long COMBAT_WINDOW_NANOS = 12_000_000_000L;
         private static final int RING_CAPACITY = 8;
         private static final int DEFER_TICKS = 2;
         private static final int BASELINE_CHUNK_TICKS = 3;
-        private static final int BASELINE_WINDOW_CHUNKS = 60;
+        private static final int BASELINE_WINDOW = 60;
         private static final int MIN_BASELINE_CHUNKS = 8;
 
-        private final Settings settings;
         private final TickSlot[] ring = new TickSlot[RING_CAPACITY];
-        private final ArrayDeque<TransitionSample> transitions = new ArrayDeque<>();
-        private final boolean[] baselineChunks = new boolean[BASELINE_WINDOW_CHUNKS];
+        private final ArrayDeque<Sample> transitions = new ArrayDeque<>();
+        private final boolean[] baseline = new boolean[BASELINE_WINDOW];
 
         private int ringCount;
         private long tickCounter;
         private long lastTickNanos;
-        private long lastTransactionNanos;
+        private long lastTxNanos;
 
-        // Pending flags accumulated between consecutive tick packets.
         private boolean pendingAttack;
         private boolean pendingBlockStart;
         private boolean pendingBlockRelease;
 
-        // Active stall/flush state.
-        private int activeBurstId;
+        private int nextBurstId;
         private int currentBurstId;
-        private int burstFlushCount;
+        private int burstFlushes;
         private boolean prevWasStall;
-        private long prevStallStartNanos;
-        private long prevStallEndNanos;
-        private int prevStallBurstId;
+        private long stallStartNanos;
+        private long stallEndNanos;
 
-        // Baseline chunk accumulator (only non-transition ticks).
-        private int chunkTickCount;
-        private boolean chunkHadBurst;
+        private int chunkTicks;
+        private boolean chunkBurst;
         private int baselineCursor;
         private int baselineCount;
-        private int baselineBurstCount;
+        private int baselineBursts;
 
-        BlinkTracker(Settings settings) {
-            this.settings = settings;
-            for (int i = 0; i < RING_CAPACITY; i++) {
-                ring[i] = new TickSlot();
-            }
+        BlinkTracker() {
+            for (int i = 0; i < RING_CAPACITY; i++) ring[i] = new TickSlot();
         }
 
-        void onAttack() {
-            pendingAttack = true;
-        }
-
-        void onBlockStart() {
-            pendingBlockStart = true;
-        }
-
-        void onBlockRelease() {
-            pendingBlockRelease = true;
-        }
-
-        void onTransaction(long nowNanos) {
-            lastTransactionNanos = nowNanos;
-        }
+        void onAttack() { pendingAttack = true; }
+        void onBlockStart() { pendingBlockStart = true; }
+        void onBlockRelease() { pendingBlockRelease = true; }
+        void onTransaction(long now) { lastTxNanos = now; }
 
         void resetBurst() {
-            pendingAttack = false;
-            pendingBlockStart = false;
-            pendingBlockRelease = false;
+            pendingAttack = pendingBlockStart = pendingBlockRelease = false;
             prevWasStall = false;
-            currentBurstId = 0;
-            burstFlushCount = 0;
-            ringCount = 0;
+            currentBurstId = burstFlushes = ringCount = chunkTicks = 0;
+            chunkBurst = false;
             lastTickNanos = 0;
-            chunkTickCount = 0;
-            chunkHadBurst = false;
         }
 
-        Match onTick(long nowNanos, boolean blockingNow) {
-            boolean hadAttack = pendingAttack;
-            boolean hadBlockStart = pendingBlockStart;
-            boolean hadBlockRelease = pendingBlockRelease;
-            pendingAttack = false;
-            pendingBlockStart = false;
-            pendingBlockRelease = false;
+        String onTick(long now) {
+            boolean attack = pendingAttack;
+            boolean blockStart = pendingBlockStart;
+            boolean blockRelease = pendingBlockRelease;
+            pendingAttack = pendingBlockStart = pendingBlockRelease = false;
 
             if (lastTickNanos == 0) {
-                lastTickNanos = nowNanos;
+                lastTickNanos = now;
                 return null;
             }
 
-            long prevNanos = lastTickNanos;
-            double deltaMs = (nowNanos - prevNanos) / 1_000_000.0;
-            lastTickNanos = nowNanos;
-
-            if (deltaMs < 0.0 || deltaMs > MAX_CONTINUOUS_GAP_MS) {
+            long prev = lastTickNanos;
+            double deltaMs = (now - prev) / 1_000_000.0;
+            lastTickNanos = now;
+            if (deltaMs < 0.0 || deltaMs > MAX_GAP_MS) {
                 prevWasStall = false;
-                currentBurstId = 0;
-                burstFlushCount = 0;
-                ringCount = 0;
-                chunkTickCount = 0;
-                chunkHadBurst = false;
+                currentBurstId = burstFlushes = ringCount = chunkTicks = 0;
+                chunkBurst = false;
                 return null;
             }
 
-            boolean isStall = deltaMs >= settings.stallMinMs() && deltaMs <= settings.stallMaxMs();
-            boolean isFlush = deltaMs <= settings.flushMaxMs();
+            boolean isStall = deltaMs >= STALL_MIN_MS && deltaMs <= STALL_MAX_MS;
+            boolean isFlush = deltaMs <= FLUSH_MAX_MS;
 
             int burstId = 0;
             boolean selectiveTx = false;
             if (isFlush && prevWasStall && ringCount > 0) {
-                activeBurstId++;
-                currentBurstId = activeBurstId;
-                burstFlushCount = 1;
+                currentBurstId = ++nextBurstId;
+                burstFlushes = 1;
                 burstId = currentBurstId;
-                selectiveTx = lastTransactionNanos > prevStallStartNanos && lastTransactionNanos < prevStallEndNanos;
-                TickSlot stallSlot = slotAtOffset(0);
-                stallSlot.burstId = currentBurstId;
-                stallSlot.selectiveTx = selectiveTx;
-                prevStallBurstId = currentBurstId;
-            } else if (isFlush && currentBurstId != 0 && burstFlushCount < MAX_BURST_FLUSHES) {
-                burstFlushCount++;
+                selectiveTx = lastTxNanos > stallStartNanos && lastTxNanos < stallEndNanos;
+                TickSlot stall = slotAt(0);
+                stall.burstId = currentBurstId;
+                stall.selectiveTx = selectiveTx;
+            } else if (isFlush && currentBurstId != 0 && burstFlushes < 6) {
+                burstFlushes++;
                 burstId = currentBurstId;
-                selectiveTx = prevStallBurstId == currentBurstId && ringCount > 0 && slotAtOffset(0).selectiveTx;
+                selectiveTx = slotAt(0).selectiveTx;
             } else {
-                currentBurstId = 0;
-                burstFlushCount = 0;
+                currentBurstId = burstFlushes = 0;
             }
 
             prevWasStall = isStall;
             if (isStall) {
-                prevStallStartNanos = prevNanos;
-                prevStallEndNanos = nowNanos;
-                prevStallBurstId = 0;
+                stallStartNanos = prev;
+                stallEndNanos = now;
             }
 
             TickSlot slot = pushSlot();
-            slot.tick = tickCounter;
-            slot.nanos = nowNanos;
+            slot.nanos = now;
             slot.deltaMs = deltaMs;
-            slot.hadAttack = hadAttack;
-            slot.hadBlockStart = hadBlockStart;
-            slot.hadBlockRelease = hadBlockRelease;
-            slot.blocking = blockingNow;
+            slot.attack = attack;
+            slot.blockEvent = blockStart || blockRelease;
             slot.isFlush = isFlush && burstId != 0;
             slot.burstId = burstId;
             slot.selectiveTx = selectiveTx;
 
-            if (ringCount <= DEFER_TICKS) {
-                return null;
-            }
-
-            // Evaluate the tick at offset DEFER_TICKS (2 ticks ago), now that [T-2 .. T+2] are all observed.
-            return evaluateCenter(DEFER_TICKS);
+            return ringCount > DEFER_TICKS ? evaluateCenter() : null;
         }
 
-        private Match evaluateCenter(int centerOffset) {
-            TickSlot center = slotAtOffset(centerOffset);
-            int maxPast = Math.min(2, ringCount - 1 - centerOffset);
-            int maxFuture = Math.min(2, centerOffset);
+        private String evaluateCenter() {
+            TickSlot center = slotAt(DEFER_TICKS);
+            int maxPast = Math.min(2, ringCount - 1 - DEFER_TICKS);
 
-            boolean nearbyAttack = false;
-            boolean nearbyBlockEvent = false;
-            for (int d = -maxFuture; d <= maxPast; d++) {
-                TickSlot s = slotAtOffset(centerOffset + d);
-                if (s.hadAttack) nearbyAttack = true;
-                if (s.hadBlockStart || s.hadBlockRelease) nearbyBlockEvent = true;
+            boolean nearAttack = false;
+            boolean nearBlock = false;
+            for (int d = -DEFER_TICKS; d <= maxPast; d++) {
+                TickSlot s = slotAt(DEFER_TICKS + d);
+                if (s.attack) nearAttack = true;
+                if (s.blockEvent) nearBlock = true;
             }
 
-            if (center.hadAttack && nearbyBlockEvent) {
-                // This attack is part of an active block-attack transition.
-                chunkTickCount = 0;
-                chunkHadBurst = false;
-                return recordTransition(center, centerOffset, maxPast, maxFuture);
+            if (center.attack && nearBlock) {
+                chunkTicks = 0;
+                chunkBurst = false;
+                return recordTransition(center, Math.min(1, maxPast));
             }
 
-            if (!nearbyAttack && !nearbyBlockEvent) {
-                chunkTickCount++;
-                if (center.burstId != 0) {
-                    chunkHadBurst = true;
-                }
-                if (chunkTickCount >= BASELINE_CHUNK_TICKS) {
-                    recordBaselineChunk(chunkHadBurst);
-                    chunkTickCount = 0;
-                    chunkHadBurst = false;
+            if (!nearAttack && !nearBlock) {
+                if (center.burstId != 0) chunkBurst = true;
+                if (++chunkTicks >= BASELINE_CHUNK_TICKS) {
+                    recordBaseline(chunkBurst);
+                    chunkTicks = 0;
+                    chunkBurst = false;
                 }
             }
             return null;
         }
 
-        private Match recordTransition(TickSlot center, int centerOffset, int maxPast, int maxFuture) {
-            // Check whether a single contiguous stall->flush burst bridges BOTH attack and block/release.
-            int alignedBurstId = 0;
-            for (int d = -Math.min(1, maxFuture); d <= Math.min(1, maxPast); d++) {
-                int candidateId = slotAtOffset(centerOffset + d).burstId;
-                if (candidateId != 0 && burstBridgesBlockAndAttack(candidateId)) {
-                    alignedBurstId = candidateId;
+        private String recordTransition(TickSlot center, int pastSpan) {
+            int alignedId = 0;
+            for (int d = -1; d <= pastSpan; d++) {
+                int id = slotAt(DEFER_TICKS + d).burstId;
+                if (id != 0 && burstBridges(id)) {
+                    alignedId = id;
                     break;
                 }
             }
 
-            boolean burstAligned = alignedBurstId != 0;
             double flushMs = 0.0;
             boolean selectiveTx = false;
-            if (burstAligned) {
+            if (alignedId != 0) {
                 double sum = 0.0;
                 int count = 0;
                 for (int i = 0; i < ringCount; i++) {
-                    TickSlot s = slotAtOffset(i);
-                    if (s.burstId == alignedBurstId) {
+                    TickSlot s = slotAt(i);
+                    if (s.burstId == alignedId) {
                         if (s.isFlush) {
                             sum += s.deltaMs;
                             count++;
                         }
-                        if (s.selectiveTx) {
-                            selectiveTx = true;
-                        }
+                        if (s.selectiveTx) selectiveTx = true;
                     }
                 }
-                flushMs = count > 0 ? sum / count : settings.flushMaxMs();
+                flushMs = count > 0 ? sum / count : FLUSH_MAX_MS;
             }
 
-            long cutoffNanos = center.nanos - TimeUnit.MILLISECONDS.toNanos(settings.combatWindowMs());
-            while (!transitions.isEmpty() && transitions.peekFirst().nanos() < cutoffNanos) {
-                transitions.pollFirst();
-            }
-            transitions.addLast(new TransitionSample(center.nanos, burstAligned, flushMs, selectiveTx));
-            while (transitions.size() > settings.windowSize()) {
-                transitions.pollFirst();
-            }
-
-            if (transitions.size() < settings.minTransitions()) {
-                return null;
-            }
+            long cutoff = center.nanos - COMBAT_WINDOW_NANOS;
+            while (!transitions.isEmpty() && transitions.peekFirst().nanos() < cutoff) transitions.pollFirst();
+            transitions.addLast(new Sample(center.nanos, alignedId != 0, flushMs, selectiveTx));
+            if (transitions.size() > WINDOW) transitions.pollFirst();
+            if (transitions.size() < MIN_TRANSITIONS) return null;
 
             int total = transitions.size();
             int bursts = 0;
-            int selectiveCount = 0;
+            int selTx = 0;
             double flushSum = 0.0;
-            for (TransitionSample sample : transitions) {
-                if (sample.burstAligned()) {
+            for (Sample s : transitions) {
+                if (s.burst()) {
                     bursts++;
-                    flushSum += sample.flushMs();
-                    if (sample.selectiveTx()) {
-                        selectiveCount++;
-                    }
+                    flushSum += s.flushMs();
+                    if (s.selectiveTx()) selTx++;
                 }
             }
-
             if (bursts == 0) return null;
 
             double transRate = (double) bursts / total;
-            double avgFlushMs = flushSum / bursts;
-            double bgRate = baselineCount > 0 ? (double) baselineBurstCount / baselineCount : 0.0;
+            double avgFlush = flushSum / bursts;
+            double bgRate = baselineCount > 0 ? (double) baselineBursts / baselineCount : 0.0;
+            double reqRate = baselineCount < MIN_BASELINE_CHUNKS ? 0.75 : MIN_BURST_RATE;
 
-            double requiredRate = baselineCount < MIN_BASELINE_CHUNKS
-                    ? Math.max(settings.minBurstRate(), 0.75)
-                    : settings.minBurstRate();
-
-            if (transRate < requiredRate) return null;
-            if (avgFlushMs > settings.maxAvgFlushMs()) return null;
-            if (bgRate > settings.maxBaselineRate()) return null;
-            if (transRate < bgRate * 3.5 + 0.35) return null;
+            if (transRate < reqRate || avgFlush > MAX_AVG_FLUSH_MS
+                    || bgRate > MAX_BASELINE_RATE || transRate < bgRate * 3.5 + 0.35) {
+                return null;
+            }
 
             transitions.clear();
-            return new Match(bursts, total, transRate, bgRate, avgFlushMs, selectiveCount);
+            return String.format(Locale.ROOT, "bursts=%d/%d (%.0f%%), bg=%.0f%%, flush=%.2fms, selTx=%d",
+                    bursts, total, transRate * 100.0, bgRate * 100.0, avgFlush, selTx);
         }
 
-        private boolean burstBridgesBlockAndAttack(int burstId) {
+        private boolean burstBridges(int burstId) {
             boolean hasAttack = false;
             boolean hasBlock = false;
             for (int i = 0; i < ringCount; i++) {
-                TickSlot s = slotAtOffset(i);
+                TickSlot s = slotAt(i);
                 if (s.burstId == burstId) {
-                    if (s.hadAttack) hasAttack = true;
-                    if (s.hadBlockStart || s.hadBlockRelease) hasBlock = true;
+                    if (s.attack) hasAttack = true;
+                    if (s.blockEvent) hasBlock = true;
                 }
             }
             return hasAttack && hasBlock;
         }
 
-        private void recordBaselineChunk(boolean hadBurst) {
-            if (baselineCount == BASELINE_WINDOW_CHUNKS) {
-                if (baselineChunks[baselineCursor]) {
-                    baselineBurstCount--;
-                }
+        private void recordBaseline(boolean burst) {
+            if (baselineCount == BASELINE_WINDOW) {
+                if (baseline[baselineCursor]) baselineBursts--;
             } else {
                 baselineCount++;
             }
-            baselineChunks[baselineCursor] = hadBurst;
-            if (hadBurst) {
-                baselineBurstCount++;
-            }
-            baselineCursor = (baselineCursor + 1) % BASELINE_WINDOW_CHUNKS;
+            baseline[baselineCursor] = burst;
+            if (burst) baselineBursts++;
+            baselineCursor = (baselineCursor + 1) % BASELINE_WINDOW;
         }
 
         private TickSlot pushSlot() {
             tickCounter++;
-            int idx = (int) (tickCounter % RING_CAPACITY);
-            if (ringCount < RING_CAPACITY) {
-                ringCount++;
-            }
-            return ring[idx];
+            if (ringCount < RING_CAPACITY) ringCount++;
+            return ring[(int) (tickCounter % RING_CAPACITY)];
         }
 
-        /** offset=0 is the newest tick, offset=1 is 1 tick ago, etc. */
-        private TickSlot slotAtOffset(int offset) {
+        private TickSlot slotAt(int offset) {
             int idx = (int) ((tickCounter - offset) % RING_CAPACITY);
-            if (idx < 0) idx += RING_CAPACITY;
-            return ring[idx];
+            return ring[idx < 0 ? idx + RING_CAPACITY : idx];
         }
 
-        private record TransitionSample(long nanos, boolean burstAligned, double flushMs, boolean selectiveTx) {
-        }
+        private record Sample(long nanos, boolean burst, double flushMs, boolean selectiveTx) {}
 
         private static final class TickSlot {
-            long tick;
             long nanos;
             double deltaMs;
-            boolean hadAttack;
-            boolean hadBlockStart;
-            boolean hadBlockRelease;
-            boolean blocking;
+            boolean attack;
+            boolean blockEvent;
             boolean isFlush;
             int burstId;
             boolean selectiveTx;
