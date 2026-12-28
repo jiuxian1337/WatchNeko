@@ -29,17 +29,11 @@ import cc.watchneko.checks.impl.analysis.AnalysisN;
 import cc.watchneko.checks.impl.analysis.AnalysisO;
 import cc.watchneko.checks.impl.badpackets.*;
 import cc.watchneko.checks.impl.baritone.Baritone;
-import cc.watchneko.checks.impl.xray.XRayA;
-import cc.watchneko.checks.impl.xray.XRayB;
-import cc.watchneko.checks.impl.xray.XRayC;
-import cc.watchneko.checks.impl.xray.XRayProcessor;
 import cc.watchneko.checks.impl.breaking.*;
 import cc.watchneko.checks.impl.chat.ChatA;
 import cc.watchneko.checks.impl.chat.ChatB;
 import cc.watchneko.checks.impl.chat.ChatC;
 import cc.watchneko.checks.impl.chat.ChatD;
-import cc.watchneko.checks.impl.combat.CpsLimit;
-import cc.watchneko.checks.impl.combat.FairReach;
 import cc.watchneko.checks.impl.combat.Hitboxes;
 import cc.watchneko.checks.impl.combat.MultiInteractA;
 import cc.watchneko.checks.impl.combat.MultiInteractB;
@@ -118,7 +112,6 @@ public class CheckManager {
     private PacketEntityReplication packetEntityReplication = null;
     private PacketReceiveEvent rejectedByExperimentalCrash;
 
-    private final XRayProcessor xRay;
     private final AimTrajectorySampler aimTrajectory;
 
     public CheckManager(PlayerData player) {
@@ -128,9 +121,7 @@ public class CheckManager {
         var entityRayCast = new EntityRayCast(player);
         packetChecks = new ImmutableClassToInstanceMap.Builder<PacketCheck>()
                 .put(PacketOrderProcessor.class, player.packetOrderProcessor)
-                .put(AutoTotem.class, new AutoTotem(player))
                 .put(EntityActionProcessor.class, new EntityActionProcessor(player, reach, hitboxes, entityRayCast))
-                .put(FairReach.class, new FairReach(player))
                 .put(AutoclickerA.class, new AutoclickerA(player))
                 .put(AutoclickerB.class, new AutoclickerB(player))
                 .put(PingSpoofA.class, new PingSpoofA(player))
@@ -208,7 +199,6 @@ public class CheckManager {
                 .put(AutoclickerC.class, new AutoclickerC(player))
                 .put(AutoclickerD.class, new AutoclickerD(player))
                 .put(AutoclickerE.class, new AutoclickerE(player))
-                .put(CpsLimit.class, new CpsLimit(player))
                 .put(LegacyItemRelease.class, new LegacyItemRelease(player))
                 .put(LegacyEntityActions.class, new LegacyEntityActions(player))
                 .put(LegacyFastBreak.class, new LegacyFastBreak(player))
@@ -366,14 +356,10 @@ public class CheckManager {
                 .put(TransactionOrder.class, new TransactionOrder(player))
                 .put(VehicleC.class, new VehicleC(player))
                 .put(Baritone.class, new Baritone(player))
-                .put(ChestStealer.class, new ChestStealer(player))
                 .put(ScaffoldE.class, new ScaffoldE(player))
                 .put(ScaffoldF.class, new ScaffoldF(player))
                 .put(AimY.class, new AimY(player))
                 .put(AimZ.class, new AimZ(player))
-                .put(XRayA.class, new XRayA(player))
-                .put(XRayB.class, new XRayB(player))
-                .put(XRayC.class, new XRayC(player))
                 // The two basic-heuristic scores are flagged by AnalysisB, which owns the sample window.
                 .put(AnalysisC.class, new AnalysisC(player))
                 .put(AnalysisD.class, new AnalysisD(player))
@@ -400,7 +386,6 @@ public class CheckManager {
                 .putAll(noneModules)
                 .build();
 
-        xRay = new XRayProcessor(player, getCheck(XRayA.class), getCheck(XRayB.class), getCheck(XRayC.class));
         aimTrajectory = new AimTrajectorySampler(player, getCheck(AimY.class), getCheck(AimZ.class));
         init();
     }
@@ -412,10 +397,6 @@ public class CheckManager {
 
     public Baritone getBaritone() {
         return getCheck(Baritone.class);
-    }
-
-    public XRayProcessor getXRay() {
-        return xRay;
     }
 
     @SuppressWarnings("unchecked")

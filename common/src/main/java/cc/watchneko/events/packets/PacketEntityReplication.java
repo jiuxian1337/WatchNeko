@@ -3,7 +3,7 @@ package cc.watchneko.events.packets;
 import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
-import cc.watchneko.checks.impl.combat.FairReach;
+import cc.watchneko.checks.impl.pingspoof.PingSpoofD;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
@@ -409,7 +409,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             trackEntityPick(event, destroy, priorRewrite);
 
             int[] destroyEntityIds = destroy.getEntityIds();
-            FairReach fairReach = player.checkManager.getCheck(FairReach.class);
+            PingSpoofD pingSpoofD = player.checkManager.getCheck(PingSpoofD.class);
 
             if (tracksNativePicks()) player.movementReceipts.after(event, () -> {
                 for (int id : destroyEntityIds) player.compensatedEntities.playerPicks.removeEntity(id);
@@ -417,7 +417,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             for (int entityID : destroyEntityIds) {
                 despawnedEntitiesThisTransaction.add(entityID);
                 player.compensatedEntities.serverPositionsMap.remove(entityID);
-                fairReach.forgetTarget(entityID);
+                pingSpoofD.forgetTarget(entityID);
                 // Remove the tracked vehicle (handling tracking knockback) if despawned
                 if (player.compensatedEntities.serverPlayerVehicle != null && player.compensatedEntities.serverPlayerVehicle == entityID) {
                     player.compensatedEntities.serverPlayerVehicle = null;
@@ -547,7 +547,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
 
         int lastTrans = player.lastTransactionSent.get();
         if (hasPos && data != null && data.getEntityType() == EntityTypes.PLAYER) {
-            player.checkManager.getCheck(FairReach.class).trackPosition(event, entityId, data, lastTrans + 1, isRelative);
+            player.checkManager.getCheck(PingSpoofD.class).trackPosition(event, entityId, data, lastTrans + 1, isRelative);
         }
 
         Runnable apply = () -> {
@@ -584,7 +584,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
 
     private void addEntity(PacketSendEvent event, boolean priorRewrite, int entityID, UUID uuid, EntityType type,
                            Vector3d position, float xRot, float yRot, List<EntityData<?>> entityMetadata, int extraData) {
-        player.checkManager.getCheck(FairReach.class).forgetTarget(entityID);
+        player.checkManager.getCheck(PingSpoofD.class).forgetTarget(entityID);
         if (!player.movementSimulation.isUnified() && despawnedEntitiesThisTransaction.contains(entityID)) {
             player.sendTransaction();
         }

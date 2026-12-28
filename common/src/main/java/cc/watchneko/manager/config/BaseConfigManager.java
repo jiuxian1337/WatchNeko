@@ -1,7 +1,6 @@
 package cc.watchneko.manager.config;
 
 import ac.grim.grimac.api.config.ConfigManager;
-import cc.watchneko.checks.impl.xray.XRaySettings;
 import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import lombok.Getter;
@@ -40,9 +39,6 @@ public class BaseConfigManager {
     private boolean disablePongCancelling;
 
     @Getter
-    private volatile XRaySettings xRaySettings;
-
-    @Getter
     private volatile boolean debugPipelineOnJoin;
     @Getter
     private volatile boolean debugPacketCancel;
@@ -76,7 +72,6 @@ public class BaseConfigManager {
                 "<red>Your forge version is blacklisted due to inbuilt reach hacks.<newline><gold>Versions affected: 1.18.2-1.19.3<newline><newline><red>Please see https://github.com/MinecraftForge/MinecraftForge/issues/9309.");
 
         disablePongCancelling = config.getBooleanElse("disable-pong-cancelling", false);
-        xRaySettings = XRaySettings.load(config);
 
         Raycast.shadowLog = config.getBooleanElse("BlockRayCast.debug", false)
                 || config.getBooleanElse("EntityRayCast.debug", false);

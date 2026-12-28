@@ -45,10 +45,7 @@
 | `MultiActions` | 多动作 | 5 | 25 |
 | `Misc` | 载具、疾跑、鞘翅、聊天、漏洞 | 5 | 25 |
 | `AutoBlock` | 自动格挡（`AutoBlockA`、`AutoBlockB`） | 1 | — |
-| `AutoTotem` | 图腾补充时序 | 1 | — |
-| `ChestStealer` | 多次快速取物后关窗 | 1 | — |
 | `Baritone` | 挖掘与放置瞄准 | 1 | — |
-| `XRay` | 矿脉发现行为（XRayA、XRayB、XRayC） | 1 | — |
 | `NoPenalty` | 只提醒不累计的启发式瞄准（`AnalysisC`–`AnalysisF`、`AnalysisK`、`AnalysisN`） | 10 | **不踢** |
 | `PingSpoof` | 延迟伪造 | 5 | 25 |
 | `Stuck` | 卡在空中 | 5 | 25 |
@@ -275,7 +272,7 @@ checks:
 
 - 每一项是一个检测名
 - 常规检查按检测名或别名做不区分大小写的子串匹配
-- 下文的实验性取物、搭桥、转向和输入时序检查须按全名加入处罚组
+- 下文的实验性搭桥、转向和输入时序检查须按全名加入处罚组
 - **加感叹号 `!` 表示排除**：
 
 ```yaml
@@ -301,15 +298,14 @@ checks:
 
 检测还有一个「别名」，两个名字**任一**匹配上就算匹配。所以 `AntiKB` 和 `AntiKnockback` 都能指向同一个检测。
 
-### 实验性取物、搭桥和转向检查
+### 实验性搭桥和转向检查
 
-升级时保留现有 `punishments.yml`。在 `Punishments` 下加入包含检查全名的告警组，即可记录三个检查的结果。
+升级时保留现有 `punishments.yml`。在 `Punishments` 下加入包含检查全名的告警组，即可记录两个检查的结果。
 
 ```yaml
     ExperimentalBehavior:
         remove-violations-after: 300
         checks:
-            - "ChestStealer"
             - "ScaffoldF"
             - "AimX"
         commands:
@@ -335,8 +331,6 @@ checks:
             - "1:1 [log]"
             - "1:1 [alert]"
 ```
-
-CPS 限制由 `config.yml` 中的 `CPSLimit` 控制。
 
 ### `Misc` 段
 

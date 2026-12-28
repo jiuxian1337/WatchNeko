@@ -601,16 +601,6 @@ public class CheckManagerListener extends PacketListenerAbstract {
             });
         }
 
-        var xRaySettings = WatchNekoAPI.INSTANCE.getConfigManager().getXRaySettings();
-        if (xRaySettings != null && xRaySettings.enabled()) {
-            long receivedAt = System.nanoTime();
-            var xRay = player.checkManager.getXRay();
-            boolean enclosed = action == DiggingAction.START_DIGGING && state != null && !event.isCancelled()
-                    && !blockBreak.isCancelled() && xRay.isEnclosedTarget(xRaySettings, blockBreak.position, state);
-            event.getPostTasks().add(() -> xRay.onDig(xRaySettings, blockBreak.position, action,
-                    !event.isCancelled() && !blockBreak.isCancelled(), receivedAt, enclosed));
-        }
-
         if (blockBreak.isCancelled()) {
             event.setCancelled(true);
             player.onPacketCancel();

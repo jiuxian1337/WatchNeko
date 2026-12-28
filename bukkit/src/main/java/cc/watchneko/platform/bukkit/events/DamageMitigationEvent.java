@@ -1,7 +1,6 @@
 package cc.watchneko.platform.bukkit.events;
 
 import cc.watchneko.WatchNekoAPI;
-import cc.watchneko.checks.impl.combat.CpsLimit;
 import cc.watchneko.cloud.RecordingSession;
 import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.player.PlayerData;
@@ -21,12 +20,9 @@ public class DamageMitigationEvent implements Listener {
         if (data == null || data.disableGrim) {
             return;
         }
-        double multiplier = data.getMitigateDamageTime() >= System.currentTimeMillis() ? 0.05 : 1;
-        if (event.getEntity() instanceof Player && isMelee(event.getCause().name())) {
-            double cpsMultiplier = data.checkManager.getCheck(CpsLimit.class).damageMultiplier(player.getWorld().getUID(), System.nanoTime());
-            multiplier = Math.min(multiplier, cpsMultiplier);
+        if (data.getMitigateDamageTime() >= System.currentTimeMillis()) {
+            event.setDamage(event.getDamage() * 0.05);
         }
-        if (multiplier < 1) event.setDamage(event.getDamage() * multiplier);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

@@ -560,44 +560,6 @@ Hitboxes:
 
 随包的 `Baritone` 组只记录和告警。已有服务器使用当前 `punishments.yml` 中匹配 `Baritone` 的规则。
 
-### `XRayA`、`XRayB`、`XRayC` — 矿脉发现行为
-
-三项默认开启。将对应检查的 `.enabled` 设为 `false` 可关闭。每项的 `blocks` 留空时继承 `XRay.blocks`，默认观测钻石矿、深层钻石矿和远古残骸。
-
-| 检测 | 判定 |
-|---|---|
-| `XRayA` | 统计在爆炸露矿之前已经对封闭矿石开始挖掘的发现。能识别引爆者时，只统计其他来源的爆炸。同一爆炸在一个窗口只贡献一次命中，默认每 8 个有效发现评估一次。 |
-| `XRayB` | 在两次独立矿脉发现之间，从挖出的相邻方块计算连通路线和高度变化。当前矿点须由这一段挖掘揭开。露出前已经开始挖掘的矿点加权，经过自然开口的矿道降低权重。`fake-cave-detection` 为告警提供人工矿道上下文。 |
-| `XRayC` | 在破坏首块之前用 26 邻接搜索矿脉。每个计分样本都要求挖掘开始时矿石仍封闭，且服务端之后确认该矿石露出。默认连续 3 个符合条件且少于 4 块的完整矿脉会触发告警。 |
-
-已加载且属于当前区域的方块才参与扫描。A、B 使用半径 5 格、最多读取 96 个方块的矿脉扫描，C 使用自己的 `distance` 和 `max-scan-blocks`。有自然开口与矿石直接相邻时，环境判为开放。矿石的放置、搬运和已发现记录在本次插件运行期间跨区块卸载和配置重载保留。随包规则只记录和提醒。
-
-升级时，原 `XRayD/E/F` 的配置分别迁移到 `XRayA/B/C`，旧版共用列表迁移到 `XRay.blocks`。迁移保留已有的 `enabled: false`。旧处罚规则中的检查名和权限仍可匹配。已有服务器若缺少对应的处罚组，可将下例加到 `Punishments` 下。
-
-```yaml
-    XRayA:
-        remove-violations-after: 300
-        checks:
-            - "XRayA"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-```
-
-### `FairReach` — PvP 延迟补偿上限
-
-```yaml
-FairReach:
-    enabled: true
-    block-impossible-hits: false
-    max-ping-compensation-ms: 300
-    reach-leniency: 0.1
-```
-
-FairReach 比较常规补偿和设有延迟上限时的攻击距离，只评估玩家之间的攻击。默认开启，通过服务端日志中的 `[FairReach]` 和 `would block` 记录观察结果。将 `block-impossible-hits` 设为 `true` 可拦截这些命中。
-
-`max-ping-compensation-ms` 设置目标位置等待回执的补偿上限。检测额外给目标位置插值留出时间。`reach-leniency` 是额外的距离容差，单位为方块。结果单独记录，与作弊违规和自动处罚分开。
-
 ### `CrashJ` 至 `CrashS` — 实验性收包防护
 
 这十项检查由 `experimental-checks` 启用，并由 `Crash` 组匹配。协议格式错误仍按该组的规则记录违规，随包规则会在首次违规时踢出玩家。达到服务端配置的内容、流量或频道限制时，检查会丢弃对应包并限频记录到控制台。这类丢包独立于处罚组和 `packet-spam-threshold` 的违规计数。Tab 补全与插件频道的自定义限制列表默认留空。
@@ -690,32 +652,6 @@ AutoclickerA:
 | `min-correlation` | 0.95 | 两段序列的最低 Pearson 相关系数。 |
 | `max-relative-error` | 0.10 | 两段间隔的最大相对平均绝对差。 |
 | `min-deviation-ms` | 4.0 | 两段窗口各自所需的最低标准差。 |
-
-### `CPSLimit` 可选近战规则
-
-```yaml
-CPSLimit:
-    enabled: true
-    max-cps: 20
-    damage-multiplier: 0.25
-    duration-ms: 250
-```
-
-插件默认在玩家交战期间统计主手挥手。最近一秒的点击数持续超过 `max-cps` 时，近战 PvP 命中在 `duration-ms` 内按 `damage-multiplier` 结算。若已有更低的伤害倍率，取较低值。可将 `CPSLimit.enabled` 设为 `false`，也可通过 `watchneko.exempt.cpslimit` 豁免指定玩家。
-
-### `AutoTotem` — 图腾补充时序
-
-开启 `experimental-checks` 后生效，`AutoTotem.enabled` 可单独关闭。检查关联副手图腾触发事件和发给玩家的状态包，将点击包与背包事件配对，并在下一刻核对副手。检测依据是鼠标拾取后放入副手的快速点击配对，每次触发最多贡献一个样本。
-
-| 设置 | 默认值 | 说明 |
-|---|---:|---|
-| `sample-size` | 8 | 鼠标补充方式的采样窗口大小。 |
-| `rapid-pairs` | 4 | 鼠标拾取后快速放入副手的最少次数。 |
-| `rapid-gap-ms` | 5 | 两次点击的接收间隔上限。 |
-| `max-replenish-ms` | 1500 | 发送图腾状态包至收到补充操作的最长时间。 |
-| `max-deviation-ms` | 15 | 为已满足快速点击条件的窗口标注节奏一致性的标准差上限。 |
-
-时间使用状态包发送和补充包接收时刻。网络合包可能压缩点击间隔，相近时间收到其他包的样本会跳过。默认 `AutoTotem` 惩罚组记录并提醒，已有服务器需在自己的 `punishments.yml` 中增加匹配 `AutoTotem` 的规则。
 
 ### 瞄准检测
 
@@ -985,13 +921,12 @@ experimental-checks: false
 
 `AimD` 和 `AimJ` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
 
-### `ChestStealer`、`ScaffoldF` 和 `AimX`
+### `ScaffoldF` 和 `AimX`
 
-三个检查都需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性取物搭桥和转向检查)
+两个检查都需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性搭桥和转向检查)
 
 | 检查 | 判定依据 |
 |---|---|
-| `ChestStealer` | 在多个储物容器会话里，玩家通过 Shift 点击或数字键快速、稳定地取出不同槽位的物品，并随即关窗。每次取物需匹配补偿后的窗口、服务端点击事件和物品转移。 |
 | `ScaffoldF` | 目标下方和侧边的地形存在空隙，后续方块依附近期已确认放置的方块。结合放置间隔、方向变化、脚下状态与转向量评分。 |
 | `AimX` | 持续攻击同一名玩家时，对齐补偿后的目标位置，比较实际水平转向与对准目标所需转向。要求多个采样窗口内的关系稳定。 |
 

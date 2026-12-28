@@ -203,31 +203,10 @@ Punishments:
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
-    AutoTotem:
-        remove-violations-after: 300
-        checks:
-            - "AutoTotem"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    ChestStealer:
-        remove-violations-after: 300
-        checks:
-            - "ChestStealer"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
     Baritone:
         remove-violations-after: 300
         checks:
             - "Baritone"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-    XRay:
-        remove-violations-after: 300
-        checks:
-            - "XRay"
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"

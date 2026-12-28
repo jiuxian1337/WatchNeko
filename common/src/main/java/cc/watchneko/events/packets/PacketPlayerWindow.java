@@ -1,7 +1,6 @@
 package cc.watchneko.events.packets;
 
 import cc.watchneko.WatchNekoAPI;
-import cc.watchneko.checks.impl.inventory.ChestStealer;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.inventory.inventory.MenuType;
 import cc.watchneko.utils.latency.CompensatedOpenWindow;
@@ -17,7 +16,6 @@ import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClientStatus;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClientStatus.Action;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClickWindow;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClickWindow.WindowClickType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCloseWindow;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerOpenHorseWindow;
@@ -56,24 +54,8 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             } else {
                 player.openWindow.onContainerClick(windowId);
             }
-            ChestStealer chestStealer = player.checkManager.getCheck(ChestStealer.class);
-            if (chestStealer.isConfiguredEnabled()) {
-                int button = click.getButton();
-                WindowClickType mode = click.getWindowClickType();
-                ChestStealer.Click transfer = null;
-                if (mode == WindowClickType.QUICK_MOVE && (button == 0 || button == 1)) {
-                    transfer = new ChestStealer.Click(click.getSlot(), button, true);
-                } else if (mode == WindowClickType.SWAP && button >= 0 && button < 9) {
-                    transfer = new ChestStealer.Click(click.getSlot(), button, false);
-                }
-                chestStealer.onClientClick(player.openWindow.getContainerSequence(windowId), transfer, System.nanoTime());
-            }
         } else {
             int windowId = new WrapperPlayClientCloseWindow(event).getWindowId();
-            ChestStealer chestStealer = player.checkManager.getCheck(ChestStealer.class);
-            if (!event.isCancelled() && chestStealer.isConfiguredEnabled()) {
-                chestStealer.onClientClose(player.openWindow.getContainerSequence(windowId), System.nanoTime());
-            }
             player.openWindow.onClientClose(windowId);
         }
     }
