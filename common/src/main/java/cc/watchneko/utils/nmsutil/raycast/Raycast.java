@@ -671,8 +671,11 @@ public final class Raycast {
             } else {
                 otherEntities.add(new EntityCandidate(id, input.boxes, input.envelope, border));
             }
-            if (!otherEntities.isEmpty())
-                collectEntities(player, profile, input.origin(), candidateRange, eyes, border, id, otherEntities, incomplete);
+            if (!otherEntities.isEmpty()) {
+                var prevOrigin = previousOrigin(player, input.origin());
+                double collectRange = prevOrigin == null ? candidateRange : candidateRange + input.origin().distance(prevOrigin);
+                collectEntities(player, profile, input.origin(), collectRange, eyes, border, id, otherEntities, incomplete);
+            }
         }
         var held = player.inventory.getItemInHand(hand).getType().getPlacedType();
         var context = RaycastContext.capture(player, profile, hand, held, entityRange,
@@ -680,7 +683,7 @@ public final class Raycast {
         if (otherEntities.isEmpty() || !SHADOW_LOG && NativeEntityPick.geometryUnverified(incomplete))
             return Query.unobserved(context, null, id);
         return observe(context, BlockSnapshot.capture(player, context, null, PickProfile.CROSSHAIR),
-                null, otherEntities, id, true);
+                null, otherEntities, id, true, null, input.origin(), previousOrigin(player, input.origin()));
     }
 
     static double entityPickBorder(ClientVersion client) {
@@ -902,7 +905,15 @@ public final class Raycast {
             this.target = target;
             this.face = face;
             this.matchFace = matchFace;
-            this.received = matchBlock(query, target, matchFace);
+            var initial = matchBlock(query, target, matchFace);
+            if (!initial.definiteMatch() && query.canInterpolateOrigin()) {
+                var extended = query.withInterpolatedOrigins(!profile.itemUse);
+                if (extended != query) {
+                    query = extended;
+                    initial = matchBlock(query, target, matchFace);
+                }
+            }
+            this.received = initial;
             this.result = received;
             this.replaySource = query.canReplay(received) ? query : null;
         }
@@ -949,7 +960,15 @@ public final class Raycast {
 
         EntityEvidence(Query query, Vector3d declaredPoint) {
             this.declaredPoint = declaredPoint;
-            received = matchEntity(query, query.entityTarget, declaredPoint);
+            var initial = matchEntity(query, query.entityTarget, declaredPoint);
+            if (!initial.definiteMatch() && query.canInterpolateOrigin()) {
+                var extended = query.withInterpolatedOrigins(true);
+                if (extended != query) {
+                    query = extended;
+                    initial = matchEntity(query, query.entityTarget, declaredPoint);
+                }
+            }
+            received = initial;
             result = received;
             replaySource = query.canReplay(received) ? query : null;
         }
@@ -1032,13 +1051,16 @@ public final class Raycast {
         private final int boxTests;
         private final long queryNanos;
         private final long queryBytes;
+        private final Vector3d origin;
+        private final Vector3d previousOrigin;
 
         private static Query unobserved(RaycastContext context, Vector3i target, int entityTarget) {
-            return new Query(context, new BlockSnapshot(), target, List.of(), List.of(), entityTarget, 0, 0, 0, -1);
+            return new Query(context, new BlockSnapshot(), target, List.of(), List.of(), entityTarget, 0, 0, 0, -1, null, null);
         }
 
         private Query(RaycastContext context, BlockSnapshot world, Vector3i target, List<Selection> observations,
-                      List<EntityCandidate> entities, int entityTarget, int cells, int boxTests, long queryNanos, long queryBytes) {
+                      List<EntityCandidate> entities, int entityTarget, int cells, int boxTests, long queryNanos, long queryBytes,
+                      Vector3d origin, Vector3d previousOrigin) {
             this.context = context;
             this.world = world;
             this.target = target;
@@ -1049,6 +1071,51 @@ public final class Raycast {
             this.boxTests = boxTests;
             this.queryNanos = queryNanos;
             this.queryBytes = queryBytes;
+            this.origin = origin;
+            this.previousOrigin = previousOrigin;
+        }
+
+        private boolean canInterpolateOrigin() {
+            return origin != null && previousOrigin != null && !observations.isEmpty()
+                    && world.failure == null && !context.looks().isEmpty();
+        }
+
+        // Clients call Entity.getPositionEyes(renderPartialTicks) along [prevPos, pos] for crosshair picks.
+        private Query withInterpolatedOrigins(boolean crosshair) {
+            double dist = origin.distance(previousOrigin);
+            int steps = Math.min(4, Math.max(1, (int) Math.ceil(dist / 0.15)));
+            var eyeOffsets = new ArrayList<Double>(2);
+            for (var ray : context.candidates()) {
+                double eye = ray.start().y - origin.y;
+                if (!eyeOffsets.contains(eye)) eyeOffsets.add(eye);
+            }
+            if (eyeOffsets.isEmpty()) return this;
+
+            var currentLook = context.looks().get(0);
+            var previousLook = context.looks().size() > 1 ? context.looks().get(1) : currentLook;
+            double maxRange = Math.max(context.range(), context.blockRange());
+            var extra = new ArrayList<RaySegment>(steps * eyeOffsets.size() * 2);
+            for (int step = 0; step < steps; step++) {
+                double p = (double) step / steps;
+                double x = previousOrigin.x + (origin.x - previousOrigin.x) * p;
+                double y = previousOrigin.y + (origin.y - previousOrigin.y) * p;
+                double z = previousOrigin.z + (origin.z - previousOrigin.z) * p;
+                var starts = new ArrayList<Vector3d>(eyeOffsets.size());
+                for (double eye : eyeOffsets) starts.add(new Vector3d(x, y + eye, z));
+                var stepLooks = new ArrayList<RaycastContext.Look>(2);
+                stepLooks.add(currentLook);
+                if (!previousLook.equals(currentLook)) {
+                    var lerped = RaycastContext.lerpLook(previousLook, currentLook, p);
+                    if (!lerped.equals(currentLook)) stepLooks.add(lerped);
+                }
+                extra.addAll(RaycastContext.rays(context.profile().client(), context.frame().vanillaMath(),
+                        starts, maxRange, stepLooks));
+            }
+            if (extra.isEmpty()) return this;
+            var next = context.withAdditionalRays(extra);
+            world.extend(next, context.candidates().size());
+            if (world.uncertainSelectionItem) next = next.withReason(RaycastCompleteness.HELD_ITEM_UNCERTAIN);
+            return observe(next, world, target, entities, entityTarget, crosshair, this, origin, previousOrigin);
         }
 
         private boolean canReplay(RaycastDecision received) {
@@ -1063,18 +1130,28 @@ public final class Raycast {
             var next = context.withFollowingLook(boundary, client, look);
             if (next == context) return null;
             if (next.candidates().size() == context.candidates().size()) {
-                return new Query(next, world, target, observations, entities, entityTarget, cells, boxTests, queryNanos, queryBytes);
+                return new Query(next, world, target, observations, entities, entityTarget, cells, boxTests, queryNanos, queryBytes,
+                        origin, previousOrigin);
             }
             world.extend(next, context.candidates().size());
             if (world.uncertainSelectionItem) next = next.withReason(RaycastCompleteness.HELD_ITEM_UNCERTAIN);
-            return observe(next, world, target, entities, entityTarget, crosshair, this);
+            return observe(next, world, target, entities, entityTarget, crosshair, this, origin, previousOrigin);
         }
+    }
+
+    private static Vector3d previousOrigin(PlayerData player, Vector3d origin) {
+        if (player.inVehicle() || player.packetStateData.lastPacketWasTeleport
+                || !player.getSetbackTeleportUtil().pendingTeleports.isEmpty()) return null;
+        var previous = new Vector3d(player.lastX, player.lastY, player.lastZ);
+        double distSq = origin.distanceSquared(previous);
+        return distSq > 1e-10 && distSq <= 4.0 ? previous : null;
     }
 
     public static Query captureBlockQuery(PlayerData player, RaycastContext.Action action, InteractionHand hand, StateType held, Vector3i target,
                                           PickProfile profile) {
         double blockRange = pickRange(player, profile);
         var origin = new Vector3d(player.x, player.y, player.z);
+        var prevOrigin = !profile.itemUse && action != RaycastContext.Action.CROSSHAIR ? previousOrigin(player, origin) : null;
         var eyes = player.getPossibleEyeHeights();
         var candidates = new ArrayList<EntityCandidate>();
         var incomplete = EnumSet.noneOf(RaycastCompleteness.class);
@@ -1092,6 +1169,7 @@ public final class Raycast {
             double border = legacy ? .1f : action != RaycastContext.Action.BLOCK_BREAK
                     && player.getClientVersion().isOlderThan(ClientVersion.V_1_9) ? .1 : 0;
             double candidateRange = versionProfile.usesModernSelection() || legacy ? Math.max(blockRange, entityRange) : entityRange;
+            if (prevOrigin != null) candidateRange += origin.distance(prevOrigin);
             if (collectGeometry)
                 collectEntities(player, versionProfile, origin, candidateRange, eyes, border, -1, candidates, incomplete);
         }
@@ -1099,17 +1177,19 @@ public final class Raycast {
                 blockRange, incomplete, origin, eyes, RaycastContext.Frame.of(player), null);
         if (!collectGeometry || !SHADOW_LOG && NativeEntityPick.geometryUnverified(incomplete))
             return Query.unobserved(context, target, -1);
-        return observe(context, BlockSnapshot.capture(player, context, target, profile), target, candidates, -1, !profile.itemUse);
+        return observe(context, BlockSnapshot.capture(player, context, target, profile), target, candidates, -1, !profile.itemUse,
+                null, origin, prevOrigin);
     }
 
     static Query observe(RaycastContext context, BlockSnapshot snapshot, Vector3i target,
                          List<EntityCandidate> entities, int entityTarget, boolean crosshair) {
         if (snapshot.uncertainSelectionItem) context = context.withReason(RaycastCompleteness.HELD_ITEM_UNCERTAIN);
-        return observe(context, snapshot, target, entities, entityTarget, crosshair, null);
+        return observe(context, snapshot, target, entities, entityTarget, crosshair, null, null, null);
     }
 
     private static Query observe(RaycastContext context, BlockSnapshot snapshot, Vector3i target,
-                                 List<EntityCandidate> entities, int entityTarget, boolean crosshair, Query replaySource) {
+                                 List<EntityCandidate> entities, int entityTarget, boolean crosshair, Query replaySource,
+                                 Vector3d origin, Vector3d previousOrigin) {
         long start = !SHADOW_LOG ? 0 : replaySource == null ? snapshot.started : System.nanoTime();
         long allocated = !SHADOW_LOG ? -1 : replaySource == null ? snapshot.allocated : Allocations.current();
         boolean modernClip = context.profile().usesModernSelection();
@@ -1142,8 +1222,11 @@ public final class Raycast {
                 var clip = entityRay;
                 if (rangeAfterSelection && !entities.isEmpty() && block.selected() instanceof RaycastHit.Block hit) {
                     // GameRenderer uses the original look vector at the shorter block distance.
-                    if (context.looks().isEmpty()) clip = new RaySegment(entityRay.start(), hit.point());
-                    else {
+                    if (context.looks().isEmpty() || previousOrigin != null) {
+                        double len = entityRay.length();
+                        clip = len > 0 ? new RaySegment(entityRay.start(), entityRay.pointAt(hit.distance() / len))
+                                : new RaySegment(entityRay.start(), hit.point());
+                    } else {
                         int lookIndex = i * context.looks().size() / context.candidates().size();
                         var look = RaycastContext.direction(context.profile().client(), context.frame().vanillaMath(),
                                 context.looks().get(lookIndex));
@@ -1163,7 +1246,8 @@ public final class Raycast {
                 trace.cells + (replaySource == null ? 0 : replaySource.cells),
                 scratch.clips() + (replaySource == null ? 0 : replaySource.boxTests),
                 SHADOW_LOG ? System.nanoTime() - start + (replaySource == null ? 0 : replaySource.queryNanos) : 0,
-                allocated < 0 ? -1 : Allocations.current() - allocated + (replaySource == null ? 0 : replaySource.queryBytes));
+                allocated < 0 ? -1 : Allocations.current() - allocated + (replaySource == null ? 0 : replaySource.queryBytes),
+                origin, previousOrigin);
     }
 
     static RaycastHit filterWinner(RaycastHit winner, Vector3d origin, double blockRange, double entityRange) {

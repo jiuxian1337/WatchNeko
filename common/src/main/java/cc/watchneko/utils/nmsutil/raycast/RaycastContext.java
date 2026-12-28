@@ -152,6 +152,20 @@ public record RaycastContext(Profile profile, Frame frame, InteractionHand hand,
         return new RaycastContext(profile, frame, hand, heldItem, range, blockRange, looks, candidates, reasons);
     }
 
+    RaycastContext withAdditionalRays(List<RaySegment> extra) {
+        if (extra.isEmpty()) return this;
+        var all = new ArrayList<RaySegment>(candidates.size() + extra.size());
+        all.addAll(candidates);
+        all.addAll(extra);
+        return new RaycastContext(profile, frame, hand, heldItem, range, blockRange, looks, all, incomplete);
+    }
+
+    static Look lerpLook(Look from, Look to, double t) {
+        float yaw = from.yaw() + (float) (GrimMath.wrapAngleTo180(to.yaw() - from.yaw()) * t);
+        float pitch = from.pitch() + (float) ((to.pitch() - from.pitch()) * t);
+        return new Look(yaw, pitch);
+    }
+
     RaycastContext withFollowingLook(Frame boundary, ClientVersion client, Look look) {
         if (client != profile.client() || look == null || !look.finite()
                 || boundary.order() <= frame.order() || boundary.tick() != frame.tick()
