@@ -643,11 +643,6 @@ AutoclickerA:
 ### 瞄准检测
 
 ```yaml
-AimG:
-    max-streak: 12
-    vl-for-streak: 2
-AimK:
-    minimum-level-threshold: 90
 AimS:
     buffer: 7
     min-deltaX: 1.0
@@ -658,9 +653,6 @@ AimS:
 
 | 检查 | 设置 | 说明 |
 |---|---|---|
-| `AimG` | `max-streak` | 存在有效水平转动时，检测连续下压式的极小 pitch 平滑，最多连续多少次 |
-| `AimG` | `vl-for-streak` | 连续多少次算违规 |
-| `AimK` | `minimum-level-threshold` | 检测窗口内极小旋转过多且平均转动过低的异常平滑模式 |
 | `AimS` | `buffer` | 缓冲值 |
 | `AimS` | `min-deltaX` / `max-deltaY` | 水平/垂直转动的最小/最大变化量 |
 | `AimS` | `ratio-threshold` | yaw 与 pitch 的比值阈值 |
@@ -797,7 +789,6 @@ AnalysisA:
 | `AnalysisF` | 六十个样本里离群值与重复值都过少 | **否** | 4000 ms |
 | `AnalysisG` | 一百个样本里出现重复的增量序列 | 是 | 5000 ms |
 | `AnalysisH` | 攻击包附近的孤立大幅 yaw 转动 | 是 | — |
-| `AnalysisI` | 增量向量角度连续三次完全相同 | 是 | — |
 | `AnalysisJ` | 二十五次旋转窗口的统计量（IQR、z 值、机器人模式、不可能值） | 是 | — |
 | `AnalysisK` | `AnalysisJ` 的 IQR 累积 | 是 | — |
 | `AnalysisL` | `AnalysisJ` 的 z 值累积 | 是 | 5500 ms |
@@ -805,7 +796,7 @@ AnalysisA:
 | `AnalysisN` | `AnalysisM` 的熵稳定性和有序双轴变化累积 | **否** | 5000 ms |
 | `AnalysisO` | `AnalysisM` 的不同值过少累积 | 是 | 3000 ms |
 
-**减伤只出现在 C/D/E/F/G/L/N/O 上**。`AnalysisB` 的随机化缺陷、`AnalysisH`、`AnalysisI`、`AnalysisJ`、`AnalysisM` 只加 VL、不压低伤害。
+**减伤只出现在 C/D/E/F/G/L/N/O 上**。`AnalysisB` 的随机化缺陷、`AnalysisH`、`AnalysisJ`、`AnalysisM` 只加 VL、不压低伤害。
 
 `AnalysisC` / `AnalysisD` / `AnalysisK` / `AnalysisL` / `AnalysisN` / `AnalysisO` 没有自己的采样窗口：对应的父检查算出分数超过上限后调用它们。它们在 `punishments.yml` 里各自成组，见下。
 
@@ -857,7 +848,7 @@ AnalysisO:
 
 ### 惩罚组
 
-- `AnalysisB`、`AnalysisG`、`AnalysisH`、`AnalysisI`、`AnalysisJ`、`AnalysisL`、`AnalysisM`、`AnalysisO` 由默认 `Aim` 组里的 `"Analysis"` 匹配项覆盖，与该组其他检测共用阈值。
+- `AnalysisB`、`AnalysisG`、`AnalysisH`、`AnalysisJ`、`AnalysisL`、`AnalysisM`、`AnalysisO` 由默认 `Aim` 组里的 `"Analysis"` 匹配项覆盖，与该组其他检测共用阈值。
 - `AnalysisC`、`AnalysisD`、`AnalysisE`、`AnalysisF`、`AnalysisK`、`AnalysisN` 被 `!` 从 `Aim` 组剔除，放进 `NoPenalty` 组：只记录、只提醒，永不踢人。
 
 > `Aim` 组内的 `"!AnalysisC"` 会从 `"Analysis"` 的匹配结果中排除 `AnalysisC`，可以写在匹配项前后。
@@ -906,7 +897,7 @@ experimental-checks: false
 
 `PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
 
-`AimD` 和 `AimJ` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
+`AimD` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
 
 ### `ScaffoldF` 和 `AimX`
 

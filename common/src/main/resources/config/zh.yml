@@ -352,15 +352,6 @@ LegacyFastBreak:
     # 旧版客户端非瞬挖方块的开始、完成与重开时序。
     enabled: true
 
-AimG:
-    # 在存在有效水平转动时，检测连续下压式的极小 pitch 平滑。
-    max-streak: 12
-    vl-for-streak: 2
-
-AimK:
-    # 检测窗口内极小旋转过多且平均转动过低的异常平滑模式。
-    minimum-level-threshold: 90
-
 AimS:
     # 检测一段窗口内 yaw 远强于 pitch 的异常比例模式。
     buffer: 7

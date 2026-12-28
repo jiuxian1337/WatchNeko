@@ -20,7 +20,6 @@ import cc.watchneko.checks.impl.analysis.AnalysisE;
 import cc.watchneko.checks.impl.analysis.AnalysisF;
 import cc.watchneko.checks.impl.analysis.AnalysisG;
 import cc.watchneko.checks.impl.analysis.AnalysisH;
-import cc.watchneko.checks.impl.analysis.AnalysisI;
 import cc.watchneko.checks.impl.analysis.AnalysisJ;
 import cc.watchneko.checks.impl.analysis.AnalysisK;
 import cc.watchneko.checks.impl.analysis.AnalysisL;
@@ -212,20 +211,12 @@ public class CheckManager {
         rotationChecks = new ImmutableClassToInstanceMap.Builder<RotationCheck>()
                 .put(AimProcessor.class, new AimProcessor(player))
                 .put(Cinematic.class, new Cinematic(player))
-                .put(AimP.class, new AimP(player))
-                .put(AimH.class, new AimH(player))
-                .put(AimM.class, new AimM(player))
                 .put(AimB.class, new AimB(player))
                 .put(AimS.class, new AimS(player))
                 .put(AimW.class, new AimW(player))
                 .put(AimC.class, new AimC(player))
-                .put(AimN.class, new AimN(player))
                 .put(AimA.class, new AimA(player))
                 .put(AimR.class, new AimR(player))
-                .put(AimQ.class, new AimQ(player))
-                .put(AimG.class, new AimG(player))
-                .put(AimK.class, new AimK(player))
-                .put(AimJ.class, new AimJ(player))
                 .put(AimD.class, new AimD(player))
                 .put(AimE.class, new AimE(player))
                 .put(AimX.class, new AimX(player))
@@ -235,7 +226,6 @@ public class CheckManager {
                 .put(AnalysisF.class, new AnalysisF(player))
                 .put(AnalysisG.class, new AnalysisG(player))
                 .put(AnalysisH.class, new AnalysisH(player))
-                .put(AnalysisI.class, new AnalysisI(player))
                 .put(AnalysisJ.class, new AnalysisJ(player))
                 .put(AnalysisM.class, new AnalysisM(player))
                 .put(BadPacketsZ.class, new BadPacketsZ(player))
