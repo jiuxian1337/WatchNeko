@@ -16,7 +16,7 @@ public class NoSlowA extends Check implements PostPredictionCheck {
     public boolean didSlotChangeLastTick = false;
     double offsetToFlag;
     double bestOffset = 1;
-    double bufferThreshold = 5;
+    double bufferThreshold = 2;
     double bufferDecay = 0.2;
 
     public NoSlowA(PlayerData player) {
@@ -64,7 +64,7 @@ public class NoSlowA extends Check implements PostPredictionCheck {
     @Override
     public void onReload(ConfigManager config) {
         offsetToFlag = config.getDoubleElse(getConfigName() + ".threshold", 0.001);
-        bufferThreshold = config.getDoubleElse(getConfigName() + ".buffer-threshold", 5);
+        bufferThreshold = config.getDoubleElse(getConfigName() + ".buffer-threshold", 2);
         bufferDecay = config.getDoubleElse(getConfigName() + ".buffer-decay", 0.2);
     }
 }

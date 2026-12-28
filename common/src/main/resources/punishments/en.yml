@@ -196,6 +196,13 @@ Punishments:
             - "5:5 [webhook]"
             - "5:5 [proxy]"
             - "25:0 kick %player% cheating"
+    AutoBlock:
+        remove-violations-after: 300
+        checks:
+            - "AutoBlock"
+        commands:
+            - "1:1 [log]"
+            - "1:1 [alert]"
     AutoTotem:
         remove-violations-after: 300
         checks:

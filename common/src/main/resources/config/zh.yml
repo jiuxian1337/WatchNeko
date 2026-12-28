@@ -159,7 +159,7 @@ NoSlowA:
     # 标志 0.03-0.2 与 NoSlow 一致
     threshold: 0.01
     # 触发判定所需的缓冲值
-    buffer-threshold: 5
+    buffer-threshold: 2
     # 玩家正常被减速时每 tick 减少的缓冲值
     buffer-decay: 0.2
     # 到达多少VL时回弹
@@ -423,6 +423,33 @@ LegacyEntityActions:
 LegacyFastBreak:
     # 旧版客户端非瞬挖方块的开始、完成与重开时序。
     enabled: true
+
+# AutoBlock 检测：分别覆盖锁相攒包突发与空转切槽/副手弹回取消格挡。
+AutoBlockA:
+    enabled: true
+    # 视为攒包停顿的墙钟 tick 间隔区间（毫秒）。
+    stall-min-ms: 80.0
+    stall-max-ms: 350.0
+    # 停顿后连续突发 flush 的最大 tick 间隔与平均间隔上限（毫秒）。
+    flush-max-ms: 12.0
+    max-avg-flush-ms: 8.0
+    # 评估的格挡-攻击转换滑动窗口与最小样本数。
+    window-size: 12
+    min-transitions: 10
+    min-burst-rate: 0.65
+    # 非战斗转换背景突发率上限，超过该值视为网络抖动并跳过。
+    max-baseline-rate: 0.15
+    combat-window-ms: 12000
+
+AutoBlockB:
+    enabled: true
+    # 在 window-ms 内需要的空转切槽/副手弹回取消格挡次数。
+    required-bounces: 4
+    # 在临时槽位或切手状态允许零动作停留的最大 tick 数。
+    max-temp-ticks: 2
+    # 切回原槽位/手部后触发攻击的最大 tick 间隔。
+    max-return-attack-ticks: 2
+    window-ms: 12000
 
 # 可选近战 PvP 规则，统计战斗期间主手挥手。
 CPSLimit:

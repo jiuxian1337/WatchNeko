@@ -5,6 +5,8 @@ import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.aim.*;
 import cc.watchneko.checks.impl.aim.processor.AimProcessor;
 import cc.watchneko.checks.impl.aim.processor.Cinematic;
+import cc.watchneko.checks.impl.autoblock.AutoBlockA;
+import cc.watchneko.checks.impl.autoblock.AutoBlockB;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerA;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerB;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerC;
@@ -201,6 +203,8 @@ public class CheckManager {
                 .put(CrashF.class, new CrashF(player))
                 .put(CrashH.class, new CrashH(player))
                 .put(CrashI.class, new CrashI(player))
+                .put(AutoBlockA.class, new AutoBlockA(player))
+                .put(AutoBlockB.class, new AutoBlockB(player))
                 .put(AutoclickerC.class, new AutoclickerC(player))
                 .put(AutoclickerD.class, new AutoclickerD(player))
                 .put(AutoclickerE.class, new AutoclickerE(player))

@@ -444,7 +444,7 @@ ScaffoldB:
 ```yaml
 NoSlowA:
     threshold: 0.01
-    buffer-threshold: 5
+    buffer-threshold: 2
     buffer-decay: 0.2
     setbackvl: 0
     decay: 0.25
@@ -690,6 +690,34 @@ AutoclickerA:
 | `min-correlation` | 0.95 | 两段序列的最低 Pearson 相关系数。 |
 | `max-relative-error` | 0.10 | 两段间隔的最大相对平均绝对差。 |
 | `min-deviation-ms` | 4.0 | 两段窗口各自所需的最低标准差。 |
+
+### `AutoBlockA` / `AutoBlockB` — 自动格挡
+
+```yaml
+AutoBlockA:
+    enabled: true
+    stall-min-ms: 80.0
+    stall-max-ms: 350.0
+    flush-max-ms: 12.0
+    max-avg-flush-ms: 8.0
+    window-size: 12
+    min-transitions: 10
+    min-burst-rate: 0.65
+    max-baseline-rate: 0.15
+    combat-window-ms: 12000
+
+AutoBlockB:
+    enabled: true
+    required-bounces: 4
+    max-temp-ticks: 2
+    max-return-attack-ticks: 2
+    window-ms: 12000
+```
+
+- `AutoBlockA` 检测锁相在格挡-攻击转换窗口内的「短停顿 + 连续瞬发 flush」（Blink AutoBlock），并与非转换移动期的背景网络突发率做对照，避免对高抖动网络误报。
+- `AutoBlockB` 检测格挡期间切到临时快捷栏槽位（1.8 剑 / 1.9+ 主手盾）或执行副手切换（1.9+ 盾牌），在零任何操作停留 0–2 tick 后立刻弹回原槽位/手部并攻击的行为。
+
+默认通过 `AutoBlock` 处罚组记录并提醒，保留自定义 `punishments.yml` 的旧服需添加匹配 `AutoBlock` 的规则才会启用。
 
 ### `CPSLimit` 可选近战规则
 

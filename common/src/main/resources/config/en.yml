@@ -156,7 +156,7 @@ NoSlowA:
     # Flags by 0.03-0.2 consistently with NoSlow on
     threshold: 0.01
     # Buffer needed before flagging
-    buffer-threshold: 5
+    buffer-threshold: 2
     # Buffer removed each tick the player is legitimately slowed
     buffer-decay: 0.2
     # Setback fast on the first item to remove any advantage NoSlow gives
@@ -420,6 +420,33 @@ LegacyEntityActions:
 LegacyFastBreak:
     # Repeated same-tick completion of non-instant blocks on native legacy connections.
     enabled: true
+
+# AutoBlock checks targeting blink choke-and-flush bursts and idle slot/offhand bounces.
+AutoBlockA:
+    enabled: true
+    # Wall-clock tick gap (ms) considered a choke stall before a rapid flush.
+    stall-min-ms: 80.0
+    stall-max-ms: 350.0
+    # Maximum gap (ms) for consecutive flushed ticks following a stall.
+    flush-max-ms: 12.0
+    max-avg-flush-ms: 8.0
+    # Rolling window of block-attack transitions to evaluate.
+    window-size: 12
+    min-transitions: 10
+    min-burst-rate: 0.65
+    # Maximum allowed background non-transition burst rate to avoid lagging players.
+    max-baseline-rate: 0.15
+    combat-window-ms: 12000
+
+AutoBlockB:
+    enabled: true
+    # Confirmed idle hotbar or offhand bounces needed within window-ms.
+    required-bounces: 4
+    # Maximum ticks allowed idle on the temporary slot or swapped hand.
+    max-temp-ticks: 2
+    # Maximum ticks between bouncing back and attacking.
+    max-return-attack-ticks: 2
+    window-ms: 12000
 
 # Optional melee PvP rule. Counts main-hand swings during combat.
 CPSLimit:

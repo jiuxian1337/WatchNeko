@@ -44,6 +44,7 @@
 | `TransactionOrder` | 事务顺序 | 5 | 25 |
 | `MultiActions` | 多动作 | 5 | 25 |
 | `Misc` | 载具、疾跑、鞘翅、聊天、漏洞 | 5 | 25 |
+| `AutoBlock` | 自动格挡（`AutoBlockA`、`AutoBlockB`） | 1 | — |
 | `AutoTotem` | 图腾补充时序 | 1 | — |
 | `ChestStealer` | 多次快速取物后关窗 | 1 | — |
 | `Baritone` | 挖掘与放置瞄准 | 1 | — |
