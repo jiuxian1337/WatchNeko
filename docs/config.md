@@ -460,19 +460,6 @@ NoSlowA:
 | `setbackvl` | 违规多少次拉回。`0` = 不拉回 |
 | `decay` | 玩家正常使用物品并被减速时，违规值衰减多少 |
 
-### `NoSlowC` — 物品减速双候选
-
-`NoSlowC.enabled` 默认为 `true`。它用同一帧的移动预测分别验证减速和未减速两组候选。两组证据都须在同一段物品使用期间出现。达到补算上限的未决帧不计证据。
-
-默认处罚配置通过 `NoSlow` 组匹配此检查。自定义组仅列出特定检查名时，可把 `NoSlowC` 加入对应组。
-
-| 设置 | 默认值 | 说明 |
-|---|---:|---|
-| `fit-distance` | 0.003 | 候选可拟合位移的最大残差，单位为方块。 |
-| `reject-distance` | 0.012 | 排除整组候选的残差下限，须大于 `fit-distance`。 |
-| `required-unslowed-ticks` | 4 | 同一物品使用段内需要的纯未减速证据帧数。 |
-| `max-additional-candidates` | 64 | 每个移动帧在主预测之外最多计算的碰撞候选数。 |
-
 ### `VelocityA` / `VelocityB` — 击退
 
 检测「被打不后退」外挂（AntiKnockback）。
@@ -913,7 +900,7 @@ experimental-checks: false
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
 
-`NoSlowC` 和 `AutoclickerB` 除各自的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
+`AutoclickerB` 除自身的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
 
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 

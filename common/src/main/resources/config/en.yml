@@ -173,16 +173,6 @@ NoSlowA:
     # Decay's when the player uses an item AND is slowed by it
     decay: 0.25
 
-# Compares movement with and without item slowdown. Requires experimental-checks.
-NoSlowC:
-    enabled: true
-    # Both distances use blocks after prediction uncertainty.
-    fit-distance: 0.003
-    reject-distance: 0.012
-    required-unslowed-ticks: 4
-    # Extra collision queries per movement before leaving the result inconclusive.
-    max-additional-candidates: 64
-
 VelocityA:
     # Multiplier applied to total advantage while the player behaves normally
     setback-decay-multiplier: 0.999

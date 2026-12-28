@@ -1,6 +1,5 @@
 package cc.watchneko.predictionengine.predictions;
 
-import cc.watchneko.checks.impl.movement.NoSlowC;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.predictionengine.SneakingEstimator;
@@ -172,11 +171,9 @@ public class PredictionEngine {
                 : originalBB;
 
         player.skippedTickInActualMovement = false;
-        NoSlowC.Prediction dualPrediction = player.checkManager.getPostPredictionCheck(NoSlowC.class).beginPrediction();
         boolean externalPush = player.movementSimulation.isUnified() && MovementCollisionSolver.hasExternalPush(player);
 
-        for (int index = 0; index < possibleVelocities.size(); index++) {
-            VectorData clientVelAfterInput = possibleVelocities.get(index);
+        for (VectorData clientVelAfterInput : possibleVelocities) {
             Vector3dm primaryPushMovement = handleStartingVelocityUncertainty(player, clientVelAfterInput, player.actualMovement);
 
             // An external push may displace the player beyond the candidate's travel bounds.
@@ -245,11 +242,6 @@ public class PredictionEngine {
                 continue;
             }
 
-            if (measurable && dualPrediction != null) {
-                dualPrediction.measure(index, clientVelAfterInput.isFlipItem(),
-                        player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy)));
-            }
-
             double score = resultAccuracy;
             if (score < bestInput && shove == null
                     && player.wouldCollisionResultFlagGroundSpoof(primaryPushMovement.getY(), travel.getY())) {
@@ -275,11 +267,6 @@ public class PredictionEngine {
             player.uncertaintyHandler.isStepMovement = bestStepped;
             player.movementSimulation.selectTravel(bestTravel);
         }
-        if (player.movementSimulation.canJudgeMovement() && dualPrediction != null && !player.skippedTickInActualMovement
-                && !bestCollisionVel.isZeroPointZeroThree() && !player.uncertaintyHandler.isStepMovement
-                && dualPrediction.needsCompletion()) {
-            finishDualPrediction(player, possibleVelocities, originalClientVel, originalBB, pointThreeThanksMojang, dualPrediction);
-        }
 
         player.clientVelocity = beforeCollisionMovement.clone();
         player.predictedVelocity = bestCollisionVel; // Set predicted vel to get the vector types later in the move method
@@ -288,35 +275,6 @@ public class PredictionEngine {
         // If the closest vector is 0.03, consider it 0.03.
         if (player.predictedVelocity.isZeroPointZeroThree()) {
             player.skippedTickInActualMovement = true;
-        }
-    }
-
-    private void finishDualPrediction(PlayerData player, List<VectorData> candidates, Vector3dm originalClientVel,
-                                      SimpleCollisionBox originalBox, SimpleCollisionBox skippedTickBox,
-                                      NoSlowC.Prediction prediction) {
-        SimpleCollisionBox previousBox = player.boundingBox;
-        boolean stepMovement = player.uncertaintyHandler.isStepMovement;
-        try {
-            // The primary search skips candidates against a global best. Exclude a group only
-            // after checking its remaining candidates against the same frame.
-            prediction.complete(candidates, candidate -> {
-                if (candidate.isKnockback() || candidate.isExplosion()) {
-                    return Double.NaN;
-                }
-                player.boundingBox = candidate.isZeroPointZeroThree() ? skippedTickBox : originalBox;
-                Vector3dm movement = handleStartingVelocityUncertainty(player, candidate, player.actualMovement);
-                Vector3dm collided = doSeekingWallCollisions(player, movement, originalClientVel, candidate).second();
-                Vector3dm shove = player.movementSimulation.candidateShove();
-                if (shove != null) collided.add(shove);
-                if (player.uncertaintyHandler.isStepMovement) {
-                    return Double.NaN;
-                }
-                Vector3dm predicted = clampMovementToHardBorder(player, collided);
-                return player.uncertaintyHandler.reduceOffset(predicted.distance(player.actualMovement));
-            });
-        } finally {
-            player.boundingBox = previousBox;
-            player.uncertaintyHandler.isStepMovement = stepMovement;
         }
     }
 
