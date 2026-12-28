@@ -37,9 +37,14 @@ public final class AnalysisB extends Check implements RotationCheck {
 
     private final List<Vec2> rawRotations = new ArrayList<>();
     private final Set<Double> yaws = new HashSet<>();
-    private final PitchSnaps snaps = new PitchSnaps();
     private PacketEntity combatTarget;
     private long lastSampleTick;
+
+    private float snapDestination;
+    private float snapInitialPitch;
+    private long snapLastTick;
+    private int snapMatches;
+    private boolean snapDifferentStart;
 
     private int streak;
     private float componentVl;
@@ -87,7 +92,7 @@ public final class AnalysisB extends Check implements RotationCheck {
         if (randomizerFlawAddVl > 0) {
             final float turn = MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw());
             final float pitch = update.getTo().getPitch();
-            if (snaps.add(update.getFrom().getPitch(), pitch, turn, tick)) {
+            if (addPitchSnap(update.getFrom().getPitch(), pitch, turn, tick)) {
                 flagAndAlert("repeated fixed pitch=" + pitch);
             }
         }
@@ -99,44 +104,34 @@ public final class AnalysisB extends Check implements RotationCheck {
 
     private void clearWindow() {
         rawRotations.clear();
-        snaps.reset();
+        snapMatches = 0;
+        snapDifferentStart = false;
         streak = 0;
         componentVl = 0;
         interpolationVl = 0;
     }
 
-    static final class PitchSnaps {
-        private float destination;
-        private float initialPitch;
-        private long lastTick;
-        private int matches;
-        private boolean differentStart;
-
-        boolean add(float from, float to, float yawTurn, long tick) {
-            final float pitchTurn = Math.abs(to - from);
-            final double hundredths = to * 100.0;
-            if (Math.abs(to) >= 90 || !(pitchTurn > 1.5 || pitchTurn >= 0.15 && Math.abs(yawTurn) > 3)
-                    || Math.abs(hundredths - Math.rint(hundredths)) > 0.0001) return false;
-            if (matches == 0 || tick - lastTick > 20 || Math.abs(to - destination) > 0.00001f) {
-                reset();
-                destination = to;
-                initialPitch = from;
-            } else if (tick == lastTick) {
-                return false;
-            }
-            lastTick = tick;
-            differentStart |= Math.abs(from - initialPitch) >= 0.15f;
-            if (++matches >= 3 && differentStart) {
-                reset();
-                return true;
-            }
+    private boolean addPitchSnap(float from, float to, float yawTurn, long tick) {
+        final float pitchTurn = Math.abs(to - from);
+        final double hundredths = to * 100.0;
+        if (Math.abs(to) >= 90 || !(pitchTurn > 1.5 || pitchTurn >= 0.15 && Math.abs(yawTurn) > 3)
+                || Math.abs(hundredths - Math.rint(hundredths)) > 0.0001) return false;
+        if (snapMatches == 0 || tick - snapLastTick > 20 || Math.abs(to - snapDestination) > 0.00001f) {
+            snapMatches = 0;
+            snapDifferentStart = false;
+            snapDestination = to;
+            snapInitialPitch = from;
+        } else if (tick == snapLastTick) {
             return false;
         }
-
-        void reset() {
-            matches = 0;
-            differentStart = false;
+        snapLastTick = tick;
+        snapDifferentStart |= Math.abs(from - snapInitialPitch) >= 0.15f;
+        if (++snapMatches >= 3 && snapDifferentStart) {
+            snapMatches = 0;
+            snapDifferentStart = false;
+            return true;
         }
+        return false;
     }
 
     private void checkDefaultAim() {

@@ -21,8 +21,14 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPl
 
 @CheckData(name = "PacketOrderP", description = "Clicked a server container that was closed in the same client tick", experimental = true, setback = -1)
 public final class PacketOrderP extends Check implements PacketCheck {
-    private final CloseTickState state = new CloseTickState();
+    private static final int NO_WINDOW = -1;
     private long lastTeleport;
+    private boolean ready;
+    private int closedWindow = NO_WINDOW;
+    private boolean movementSeen;
+    private boolean uncertain;
+    private int pendingMitigations;
+    private int invalidWindow = NO_WINDOW;
 
     public PacketOrderP(PlayerData player) {
         super(player);
@@ -31,50 +37,78 @@ public final class PacketOrderP extends Check implements PacketCheck {
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (!canObserve() || player.getClientVersion() != event.getServerVersion().toClientVersion()) {
-            state.invalidate();
+            invalidate();
             return;
         }
 
         PacketTypeCommon type = event.getPacketType();
         if (event.isCancelled()) {
-            state.onCancelled(type);
+            if (type == PacketType.Play.Client.CLOSE_WINDOW || type == PacketType.Play.Client.CLICK_WINDOW
+                    || type == PacketType.Play.Client.CLIENT_TICK_END
+                    || WrapperPlayClientPlayerFlying.isFlying(type)) {
+                invalidate();
+            }
             return;
         }
 
+        if (!ready || pendingMitigations != 0) return;
+
         if (WrapperPlayClientPlayerFlying.isFlying(type)) {
             if (!player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
-                state.onMovement();
+                if (movementSeen) uncertain = true;
+                movementSeen = true;
             }
         } else if (type == PacketType.Play.Client.CLOSE_WINDOW) {
-            state.onClose(new WrapperPlayClientCloseWindow(event).getWindowId());
+            int windowId = new WrapperPlayClientCloseWindow(event).getWindowId();
+            // The client can reopen its own inventory without sending any packet.
+            closedWindow = windowId > CompensatedOpenWindow.PLAYER_INVENTORY ? windowId : NO_WINDOW;
         } else if (type == PacketType.Play.Client.CLICK_WINDOW) {
-            state.onClick(new WrapperPlayClientClickWindow(event).getWindowId(), player.openWindow.mustBeClosed());
+            int windowId = new WrapperPlayClientClickWindow(event).getWindowId();
+            if (player.openWindow.mustBeClosed() && closedWindow != NO_WINDOW
+                    && windowId == closedWindow && invalidWindow == NO_WINDOW) {
+                invalidWindow = windowId;
+            }
         }
     }
 
     /** Called once a native or translated client tick-end packet has been processed. */
     public void onClientTickEnd() {
         if (!canObserve()) {
-            state.invalidate();
+            invalidate();
             return;
         }
 
-        String violation = state.onTickEnd();
-        if (violation != null) {
-            flagAndAlert(violation);
+        int flagged = ready && !uncertain && pendingMitigations == 0 ? invalidWindow : NO_WINDOW;
+        clearTick();
+        ready = pendingMitigations == 0;
+        if (flagged != NO_WINDOW) {
+            flagAndAlert("clicked closed server container id=" + flagged);
         }
     }
 
     public void onUncertainTick() {
-        state.invalidate();
+        invalidate();
     }
 
     public void beginInventoryMitigation() {
-        state.beginMitigation();
+        pendingMitigations++;
+        invalidate();
     }
 
     public void endInventoryMitigation() {
-        state.endMitigation();
+        if (pendingMitigations > 0) pendingMitigations--;
+        invalidate();
+    }
+
+    private void invalidate() {
+        clearTick();
+        ready = false;
+    }
+
+    private void clearTick() {
+        closedWindow = invalidWindow = NO_WINDOW;
+        movementSeen = false;
+        uncertain = false;
     }
 
     private boolean canObserve() {
@@ -88,72 +122,5 @@ public final class PacketOrderP extends Check implements PacketCheck {
                 && !player.getSetbackTeleportUtil().blockOffsets
                 && player.getSetbackTeleportUtil().pendingTeleports.isEmpty()
                 && !player.packetStateData.lastPacketWasTeleport;
-    }
-
-    /** Packet-thread state; evidence is emitted only after a complete, observable client tick. */
-    static final class CloseTickState {
-        private static final int NO_WINDOW = -1;
-        private boolean ready;
-        private int closedWindow = NO_WINDOW;
-        private boolean movementSeen;
-        private boolean uncertain;
-        private int pendingMitigations;
-        private int invalidWindow = NO_WINDOW;
-
-        void onClose(int windowId) {
-            if (!ready || pendingMitigations != 0) return;
-            // The client can reopen its own inventory without sending any packet.
-            closedWindow = windowId > CompensatedOpenWindow.PLAYER_INVENTORY ? windowId : NO_WINDOW;
-        }
-
-        void onClick(int windowId, boolean certainlyClosed) {
-            if (ready && pendingMitigations == 0 && certainlyClosed && closedWindow != NO_WINDOW
-                    && windowId == closedWindow && invalidWindow == NO_WINDOW) {
-                invalidWindow = windowId;
-            }
-        }
-
-        void onMovement() {
-            if (!ready || pendingMitigations != 0) return;
-            if (movementSeen) uncertain = true;
-            movementSeen = true;
-        }
-
-        void onCancelled(PacketTypeCommon type) {
-            if (type == PacketType.Play.Client.CLOSE_WINDOW || type == PacketType.Play.Client.CLICK_WINDOW
-                    || type == PacketType.Play.Client.CLIENT_TICK_END
-                    || WrapperPlayClientPlayerFlying.isFlying(type)) {
-                invalidate();
-            }
-        }
-
-        String onTickEnd() {
-            String result = ready && !uncertain && pendingMitigations == 0 && invalidWindow != NO_WINDOW
-                    ? "clicked closed server container id=" + invalidWindow : null;
-            clearTick();
-            ready = pendingMitigations == 0;
-            return result;
-        }
-
-        void invalidate() {
-            clearTick();
-            ready = false;
-        }
-
-        void beginMitigation() {
-            pendingMitigations++;
-            invalidate();
-        }
-
-        void endMitigation() {
-            if (pendingMitigations > 0) pendingMitigations--;
-            invalidate();
-        }
-
-        private void clearTick() {
-            closedWindow = invalidWindow = NO_WINDOW;
-            movementSeen = false;
-            uncertain = false;
-        }
     }
 }

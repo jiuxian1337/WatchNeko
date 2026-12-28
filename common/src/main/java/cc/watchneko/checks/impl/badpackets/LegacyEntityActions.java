@@ -14,10 +14,14 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEn
 
 @CheckData(name = "LegacyEntityActions", description = "Repeated opposite movement actions within a legacy client tick", setback = -1)
 public final class LegacyEntityActions extends Check implements PacketCheck {
-    private final Transitions transitions = new Transitions();
-    private volatile Settings settings;
-    private Settings appliedSettings;
+    private volatile boolean configEnabled = true;
+    private boolean appliedEnabled = true;
     private long lastTeleport;
+    private int sprint = -1;
+    private int sneak = -1;
+    private boolean conflicting;
+    private int suspiciousTicks;
+    private int quietTicks;
 
     public LegacyEntityActions(PlayerData player) {
         super(player);
@@ -25,71 +29,33 @@ public final class LegacyEntityActions extends Check implements PacketCheck {
 
     @Override
     public void onReload(ConfigManager config) {
-        settings = new Settings(config.getBooleanElse("LegacyEntityActions.enabled", true));
+        configEnabled = config.getBooleanElse("LegacyEntityActions.enabled", true);
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        Settings current = settings;
-        if (!current.enabled() || !isEnabled() || player.disableGrim || isExemptPermission()
+        boolean enabled = configEnabled;
+        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
                 || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
                 || PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)
                 || player.inVehicle() || player.packetStateData.lastPacketWasTeleport
                 || player.getSetbackTeleportUtil().shouldBlockMovement()) {
-            transitions.reset();
+            reset();
             return;
         }
-        if (current != appliedSettings || lastTeleport != player.lastServerTeleport) {
-            appliedSettings = current;
+        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
+            appliedEnabled = enabled;
             lastTeleport = player.lastServerTeleport;
-            transitions.reset();
+            reset();
         }
         if (event.isCancelled()) return;
         var type = event.getPacketType();
         if (isTickPacket(type)) {
-            if (transitions.finishTick()) flagAndAlert("opposite sprint or sneak actions in one tick");
-        } else if (type == PacketType.Play.Client.ENTITY_ACTION) {
-            var action = new WrapperPlayClientEntityAction(event);
-            if (action.getEntityId() != player.entityID) return;
-            switch (action.getAction()) {
-                case START_SPRINTING -> transitions.sprint(true);
-                case STOP_SPRINTING -> transitions.sprint(false);
-                case START_SNEAKING -> transitions.sneak(true);
-                case STOP_SNEAKING -> transitions.sneak(false);
-                default -> {
-                }
-            }
-        }
-    }
-
-    private record Settings(boolean enabled) {}
-
-    static final class Transitions {
-        private int sprint = -1;
-        private int sneak = -1;
-        private boolean conflicting;
-        private int suspiciousTicks;
-        private int quietTicks;
-
-        void sprint(boolean enabled) {
-            int next = enabled ? 1 : 0;
-            conflicting |= sprint != -1 && sprint != next;
-            sprint = next;
-        }
-
-        void sneak(boolean enabled) {
-            int next = enabled ? 1 : 0;
-            conflicting |= sneak != -1 && sneak != next;
-            sneak = next;
-        }
-
-        boolean finishTick() {
-            boolean report = false;
             if (conflicting) {
                 quietTicks = 0;
                 if (++suspiciousTicks >= 3) {
                     suspiciousTicks = 0;
-                    report = true;
+                    flagAndAlert("opposite sprint or sneak actions in one tick");
                 }
             } else if (suspiciousTicks != 0 && ++quietTicks >= 20) {
                 suspiciousTicks = 0;
@@ -97,15 +63,34 @@ public final class LegacyEntityActions extends Check implements PacketCheck {
             sprint = -1;
             sneak = -1;
             conflicting = false;
-            return report;
+        } else if (type == PacketType.Play.Client.ENTITY_ACTION) {
+            var action = new WrapperPlayClientEntityAction(event);
+            if (action.getEntityId() != player.entityID) return;
+            switch (action.getAction()) {
+                case START_SPRINTING -> updateSprint(1);
+                case STOP_SPRINTING -> updateSprint(0);
+                case START_SNEAKING -> updateSneak(1);
+                case STOP_SNEAKING -> updateSneak(0);
+                default -> {}
+            }
         }
+    }
 
-        void reset() {
-            sprint = -1;
-            sneak = -1;
-            conflicting = false;
-            suspiciousTicks = 0;
-            quietTicks = 0;
-        }
+    private void updateSprint(int next) {
+        conflicting |= sprint != -1 && sprint != next;
+        sprint = next;
+    }
+
+    private void updateSneak(int next) {
+        conflicting |= sneak != -1 && sneak != next;
+        sneak = next;
+    }
+
+    private void reset() {
+        sprint = -1;
+        sneak = -1;
+        conflicting = false;
+        suspiciousTicks = 0;
+        quietTicks = 0;
     }
 }

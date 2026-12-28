@@ -17,12 +17,14 @@ import java.util.concurrent.TimeUnit;
 @CheckData(name = "AutoclickerC", description = "Repeated combat click interval differences", setback = -1)
 public final class AutoclickerC extends Check implements PacketCheck {
     private static final long COMBAT_GAP = TimeUnit.MILLISECONDS.toNanos(1_500);
-    private final Cadence cadence = new Cadence();
-    private volatile Settings settings;
-    private Settings appliedSettings;
+    private final ClickIntervals intervals = new ClickIntervals(64, 12, 325);
+    private volatile boolean configEnabled = true;
+    private boolean appliedEnabled = true;
     private long lastTeleport;
     private long lastAttack;
     private boolean inCombat;
+    private int matchingWindows;
+    private Match previousMatch;
 
     public AutoclickerC(PlayerData player) {
         super(player);
@@ -30,20 +32,20 @@ public final class AutoclickerC extends Check implements PacketCheck {
 
     @Override
     public void onReload(ConfigManager config) {
-        settings = new Settings(config.getBooleanElse("AutoclickerC.enabled", true));
+        configEnabled = config.getBooleanElse("AutoclickerC.enabled", true);
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        Settings current = settings;
-        if (!current.enabled() || !isEnabled() || player.disableGrim || isExemptPermission()
+        boolean enabled = configEnabled;
+        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
                 || player.inVehicle() || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.CREATIVE
                 || player.packetStateData.lastPacketWasTeleport) {
             endCombat();
             return;
         }
-        if (current != appliedSettings || lastTeleport != player.lastServerTeleport) {
-            appliedSettings = current;
+        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
+            appliedEnabled = enabled;
             lastTeleport = player.lastServerTeleport;
             endCombat();
         }
@@ -76,97 +78,78 @@ public final class AutoclickerC extends Check implements PacketCheck {
             endCombat();
             return;
         }
-        Match match = cadence.click(now);
-        if (match != null) {
-            flagAndAlert(String.format(Locale.ROOT, "%s, mean=%.1fms, delta-sd=%.2fms",
-                    match.pattern(), match.mean(), match.deltaDeviation()));
+        if (intervals.add(now) == 0) {
+            matchingWindows = 0;
+            previousMatch = null;
         }
+        double[] window = intervals.completedWindow();
+        if (window == null) return;
+        Match match = evaluate(window);
+        if (match == null) {
+            matchingWindows = 0;
+            previousMatch = null;
+            return;
+        }
+        if (previousMatch == null || !match.pattern().equals(previousMatch.pattern())
+                || Math.abs(match.upperEdge() - previousMatch.upperEdge()) > 6) {
+            matchingWindows = 0;
+        }
+        previousMatch = match;
+        if (++matchingWindows < 3) return;
+        matchingWindows = 0;
+        flagAndAlert(String.format(Locale.ROOT, "%s, mean=%.1fms, delta-sd=%.2fms",
+                match.pattern(), match.mean(), match.deltaDeviation()));
     }
 
     private void endCombat() {
         if (!inCombat) return;
-        cadence.reset();
+        intervals.reset();
+        matchingWindows = 0;
+        previousMatch = null;
         inCombat = false;
     }
 
-    private record Settings(boolean enabled) {}
+    private static Match evaluate(double[] window) {
+        if (ClickIntervals.followsClientTicks(window)) return null;
+        int differenceCount = window.length - 1;
+        double total = window[0];
+        double maximum = window[0];
+        double minimum = window[0];
+        double deltaSum = 0;
+        double deltaSquares = 0;
+        for (int i = 1; i < window.length; i++) {
+            double interval = window[i];
+            double delta = interval - window[i - 1];
+            total += interval;
+            maximum = Math.max(maximum, interval);
+            minimum = Math.min(minimum, interval);
+            deltaSum += delta;
+            deltaSquares += delta * delta;
+        }
+        double mean = total / window.length;
+        if (mean > 145) return null;
 
-    record Match(String pattern, double mean, double deltaDeviation, double upperEdge) {}
-
-    static final class Cadence {
-        private final ClickIntervals intervals = new ClickIntervals(64, 12, 325);
-        private int matchingWindows;
-        private Match previousMatch;
-
-        Match click(long now) {
-            if (intervals.add(now) == 0) {
-                matchingWindows = 0;
-                previousMatch = null;
-            }
-            double[] window = intervals.completedWindow();
-            if (window == null) return null;
-            Match match = evaluate(window);
-            if (match == null) {
-                matchingWindows = 0;
-                previousMatch = null;
-                return null;
-            }
-            if (previousMatch == null || !match.pattern().equals(previousMatch.pattern())
-                    || Math.abs(match.upperEdge() - previousMatch.upperEdge()) > 6) {
-                matchingWindows = 0;
-            }
-            previousMatch = match;
-            if (++matchingWindows < 3) return null;
-            matchingWindows = 0;
-            return match;
+        double deltaDeviation = ClickIntervals.deviation(deltaSum, deltaSquares, differenceCount);
+        if (deltaDeviation < 4 && maximum - minimum <= 24) {
+            return new Match("stable-differences", mean, deltaDeviation, 0);
         }
 
-        private static Match evaluate(double[] window) {
-            if (ClickIntervals.followsClientTicks(window)) return null;
-            int differenceCount = window.length - 1;
-            double total = window[0];
-            double maximum = window[0];
-            double minimum = window[0];
-            double deltaSum = 0;
-            double deltaSquares = 0;
-            for (int i = 1; i < window.length; i++) {
-                double interval = window[i];
-                double delta = interval - window[i - 1];
-                total += interval;
-                maximum = Math.max(maximum, interval);
-                minimum = Math.min(minimum, interval);
-                deltaSum += delta;
-                deltaSquares += delta * delta;
-            }
-            double mean = total / window.length;
-            if (mean > 145) return null;
-
-            double deltaDeviation = ClickIntervals.deviation(deltaSum, deltaSquares, differenceCount);
-            if (deltaDeviation < 4 && maximum - minimum <= 24) {
-                return new Match("stable-differences", mean, deltaDeviation, 0);
-            }
-
-            // A repeated upper edge is supporting evidence only when the adjacent differences
-            // are also symmetric. Each evaluation sees exactly the same window for both tests.
-            if (maximum > 190 || maximum - minimum < 30 || deltaDeviation < 5) return null;
-            double meanDifference = deltaSum / differenceCount;
-            double cubedResiduals = 0;
-            int nearUpperEdge = 0;
-            for (int i = 0; i < window.length; i++) {
-                if (maximum - window[i] <= 4) nearUpperEdge++;
-                if (i == 0) continue;
-                double residual = (window[i] - window[i - 1] - meanDifference) / deltaDeviation;
-                cubedResiduals += residual * residual * residual;
-            }
-            double skewness = cubedResiduals / differenceCount;
-            if (nearUpperEdge < window.length / 4 || Math.abs(skewness) > 0.18) return null;
-            return new Match("repeat-upper-edge", mean, deltaDeviation, maximum);
+        // A repeated upper edge is supporting evidence only when the adjacent differences
+        // are also symmetric. Each evaluation sees exactly the same window for both tests.
+        if (maximum > 190 || maximum - minimum < 30 || deltaDeviation < 5) return null;
+        double meanDifference = deltaSum / differenceCount;
+        double cubedResiduals = 0;
+        int nearUpperEdge = 0;
+        for (int i = 0; i < window.length; i++) {
+            if (maximum - window[i] <= 4) nearUpperEdge++;
+            if (i == 0) continue;
+            double residual = (window[i] - window[i - 1] - meanDifference) / deltaDeviation;
+            cubedResiduals += residual * residual * residual;
         }
-
-        void reset() {
-            intervals.reset();
-            matchingWindows = 0;
-            previousMatch = null;
-        }
+        double skewness = cubedResiduals / differenceCount;
+        if (nearUpperEdge < window.length / 4 || Math.abs(skewness) > 0.18) return null;
+        return new Match("repeat-upper-edge", mean, deltaDeviation, maximum);
     }
+
+    private record Match(String pattern, double mean, double deltaDeviation, double upperEdge) {}
 }

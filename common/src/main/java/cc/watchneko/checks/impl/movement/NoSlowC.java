@@ -27,7 +27,9 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
     private long useRevision;
     private long reportedRevision = Long.MIN_VALUE;
     private long useTeleport;
-    private final UseEvidence evidence = new UseEvidence();
+    private boolean sawSlowed;
+    private int unslowedTicks;
+    private boolean reported;
     private Prediction pending;
 
     public NoSlowC(PlayerData player) {
@@ -86,7 +88,7 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
             return null;
         }
 
-        if (reportedRevision != revision && !evidence.reported) {
+        if (reportedRevision != revision && !reported) {
             pending = new Prediction(current.fit, current.reject, current.maxAdditionalCandidates);
         }
         return pending;
@@ -103,10 +105,15 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
             resetUse();
             return;
         }
-        if (prediction != null && prediction.excludedGroup != null
-                && evidence.add(prediction.excludedGroup == ItemModel.SLOWED, useSettings.requiredUnslowedTicks)) {
-            if (flagAndAlert(String.format(Locale.ROOT, "slowed=%.5f, unslowed=%.5f, proof=%d",
-                    prediction.slowed, prediction.unslowed, evidence.unslowedTicks))) {
+        if (prediction != null && prediction.excludedGroup != null && !reported) {
+            if (prediction.excludedGroup == ItemModel.SLOWED) {
+                unslowedTicks = Math.min(unslowedTicks + 1, useSettings.requiredUnslowedTicks);
+            } else {
+                sawSlowed = true;
+            }
+            reported = sawSlowed && unslowedTicks >= useSettings.requiredUnslowedTicks;
+            if (reported && flagAndAlert(String.format(Locale.ROOT, "slowed=%.5f, unslowed=%.5f, proof=%d",
+                    prediction.slowed, prediction.unslowed, unslowedTicks))) {
                 reportedRevision = useRevision;
             }
         }
@@ -117,7 +124,9 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
         useItem = null;
         useHand = null;
         pending = null;
-        evidence.reset();
+        sawSlowed = false;
+        unslowedTicks = 0;
+        reported = false;
     }
 
     private record Settings(boolean enabled, double fit, double reject, int requiredUnslowedTicks,
@@ -203,31 +212,6 @@ public final class NoSlowC extends Check implements PostPredictionCheck {
 
         ItemModel excludedGroup() {
             return excludedGroup;
-        }
-    }
-
-    static final class UseEvidence {
-        private boolean sawSlowed;
-        private int unslowedTicks;
-        private boolean reported;
-
-        boolean add(boolean unslowedOnly, int requiredUnslowedTicks) {
-            if (reported) {
-                return false;
-            }
-            if (unslowedOnly) {
-                unslowedTicks = Math.min(unslowedTicks + 1, requiredUnslowedTicks);
-            } else {
-                sawSlowed = true;
-            }
-            reported = sawSlowed && unslowedTicks >= requiredUnslowedTicks;
-            return reported;
-        }
-
-        void reset() {
-            sawSlowed = false;
-            unslowedTicks = 0;
-            reported = false;
         }
     }
 }

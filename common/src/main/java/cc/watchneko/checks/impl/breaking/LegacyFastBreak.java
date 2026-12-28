@@ -15,10 +15,13 @@ import com.github.retrooper.packetevents.util.Vector3i;
 
 @CheckData(name = "LegacyFastBreak", description = "Repeated same-tick completion of non-instant legacy block breaks", setback = -1)
 public final class LegacyFastBreak extends Check implements PacketCheck {
-    private final DigTiming timing = new DigTiming();
-    private volatile Settings settings;
-    private Settings appliedSettings;
+    private volatile boolean configEnabled = true;
+    private boolean appliedEnabled = true;
     private long lastTeleport;
+    private Vector3i started;
+    private long tick;
+    private long startTick;
+    private int sameTickFinishes;
 
     public LegacyFastBreak(PlayerData player) {
         super(player);
@@ -26,51 +29,62 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
 
     @Override
     public void onReload(ConfigManager config) {
-        settings = new Settings(config.getBooleanElse("LegacyFastBreak.enabled", true));
+        configEnabled = config.getBooleanElse("LegacyFastBreak.enabled", true);
     }
 
     public boolean isConfiguredEnabled() {
-        return settings.enabled() && isEnabled();
+        return configEnabled && isEnabled();
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (!updateContext() || event.isCancelled()) return;
         if (isTickPacket(event.getPacketType())) {
-            timing.tick();
+            tick++;
         } else if (event.getPacketType() == PacketType.Play.Client.HELD_ITEM_CHANGE) {
-            timing.reset();
+            reset();
         }
     }
 
     public void onDig(BlockBreak block, boolean accepted, boolean nonInstant) {
         if (!updateContext()) return;
         if (!accepted) {
-            timing.reset();
+            reset();
             return;
         }
-        boolean report = switch (block.action) {
+        switch (block.action) {
             case START_DIGGING -> {
-                timing.start(block.position, nonInstant);
-                yield false;
+                if (!nonInstant) {
+                    reset();
+                    return;
+                }
+                if (!block.position.equals(started)) {
+                    started = block.position;
+                    startTick = tick;
+                }
             }
-            case FINISHED_DIGGING -> timing.finish(block.position, nonInstant);
-            default -> {
-                timing.reset();
-                yield false;
+            case FINISHED_DIGGING -> {
+                if (!nonInstant || !block.position.equals(started)) {
+                    reset();
+                    return;
+                }
+                started = null;
+                sameTickFinishes = tick == startTick ? sameTickFinishes + 1 : Math.max(0, sameTickFinishes - 1);
+                if (sameTickFinishes >= 3) {
+                    sameTickFinishes = 0;
+                    flagAndAlert("started and finished in the same tick");
+                }
             }
-        };
-        if (report) {
-            flagAndAlert("started and finished in the same tick");
+            default -> reset();
         }
     }
 
     private boolean updateContext() {
-        Settings current = settings;
-        if (current != appliedSettings || lastTeleport != player.lastServerTeleport) {
-            appliedSettings = current;
+        boolean enabled = configEnabled;
+        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
+            appliedEnabled = enabled;
             lastTeleport = player.lastServerTeleport;
-            timing.reset();
+            reset();
         }
         if (!isConfiguredEnabled() || player.disableGrim || isExemptPermission()
                 || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
@@ -78,50 +92,14 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
                 || player.gamemode != GameMode.SURVIVAL
                 || player.inVehicle() || player.packetStateData.lastPacketWasTeleport
                 || player.getSetbackTeleportUtil().shouldBlockMovement()) {
-            timing.reset();
+            reset();
             return false;
         }
         return true;
     }
 
-    private record Settings(boolean enabled) {}
-
-    static final class DigTiming {
-        private Vector3i started;
-        private long tick;
-        private long startTick;
-        private int sameTickFinishes;
-
-        void tick() {
-            tick++;
-        }
-
-        void start(Vector3i block, boolean nonInstant) {
-            if (!nonInstant) {
-                reset();
-                return;
-            }
-            if (!block.equals(started)) {
-                started = block;
-                startTick = tick;
-            }
-        }
-
-        boolean finish(Vector3i block, boolean nonInstant) {
-            if (!nonInstant || !block.equals(started)) {
-                reset();
-                return false;
-            }
-            started = null;
-            sameTickFinishes = tick == startTick ? sameTickFinishes + 1 : Math.max(0, sameTickFinishes - 1);
-            if (sameTickFinishes < 3) return false;
-            sameTickFinishes = 0;
-            return true;
-        }
-
-        void reset() {
-            started = null;
-            sameTickFinishes = 0;
-        }
+    private void reset() {
+        started = null;
+        sameTickFinishes = 0;
     }
 }

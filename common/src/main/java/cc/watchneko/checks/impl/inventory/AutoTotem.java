@@ -32,16 +32,29 @@ import java.util.concurrent.TimeUnit;
 @CheckData(name = "AutoTotem", description = "Repeated rapid cursor replenishment after totem activation", experimental = true, setback = -1)
 public final class AutoTotem extends Check implements PacketCheck {
     private static final long NEARBY_PACKET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
+    private static final int MAX_PENDING_INPUTS = 16;
+    private static final long MAX_CONFIRMATION_NANOS = TimeUnit.SECONDS.toNanos(3);
+    private static final long MAX_WINDOW_AGE_NANOS = TimeUnit.MINUTES.toNanos(15);
+
     private volatile Settings settings;
     private volatile boolean observing;
     private Settings appliedSettings;
-    private Tracker tracker;
     private UUID world;
     private long lastTeleport;
     private long lastPacketTime;
     private PacketTypeCommon lastPacketType;
     private boolean hasTotemStatus;
     private long lastTotemStatus;
+
+    private final ArrayDeque<Input> pending = new ArrayDeque<>();
+    private final List<Sample> cursorSamples = new ArrayList<>();
+    private long windowStarted;
+    private boolean active;
+    private boolean statusSeen;
+    private long popNanos;
+    private long statusNanos;
+    private Input pickup;
+    private Candidate candidate;
 
     public AutoTotem(PlayerData player) {
         super(player);
@@ -73,8 +86,8 @@ public final class AutoTotem extends Check implements PacketCheck {
 
         PacketTypeCommon type = event.getPacketType();
         long now = System.nanoTime();
-        tracker.expire(now);
-        observing = tracker.isActive();
+        expire(now);
+        observing = active;
         if (!observing) return;
         boolean grouped = lastPacketType != null && lastPacketType != PacketType.Play.Client.CLICK_WINDOW
                 && now >= lastPacketTime && now - lastPacketTime <= NEARBY_PACKET_NANOS;
@@ -104,9 +117,9 @@ public final class AutoTotem extends Check implements PacketCheck {
         // PacketEvents runs post tasks after all packet listeners have had a chance to cancel the packet.
         event.getPostTasks().add(() -> {
             if (!updateContext()) return;
-            if (event.isCancelled()) tracker.clearInteractions();
-            else tracker.onInput(input);
-            observing = tracker.isActive();
+            if (event.isCancelled()) clearInteractions();
+            else recordInput(input);
+            observing = active;
         });
     }
 
@@ -131,8 +144,10 @@ public final class AutoTotem extends Check implements PacketCheck {
     /** Called on the packet thread after an actual offhand totem resurrection. */
     public void onTotemPop(UUID eventWorld, long now) {
         if (!updateContext() || !world.equals(eventWorld)) return;
-        tracker.onPop(now);
-        if (hasTotemStatus) tracker.onStatus(lastTotemStatus);
+        clearSession();
+        active = true;
+        popNanos = now;
+        if (hasTotemStatus) recordStatus(lastTotemStatus);
         observing = true;
         lastPacketTime = 0;
         lastPacketType = null;
@@ -142,33 +157,172 @@ public final class AutoTotem extends Check implements PacketCheck {
         if (!updateContext()) return;
         hasTotemStatus = true;
         lastTotemStatus = now;
-        tracker.onStatus(now);
+        recordStatus(now);
     }
 
     /** Called on the packet thread with a Bukkit event captured on the player's region thread. */
     public void onServerAction(UUID eventWorld, InputKind kind, int slot, int button, Action action,
                                boolean cancelled, long token, long now) {
         if (!observing || !updateContext() || !world.equals(eventWorld)) return;
-        tracker.onServerAction(kind, slot, button, action, cancelled, token, now);
-        observing = tracker.isActive();
+        if (!active || now < popNanos) {
+            observing = active;
+            return;
+        }
+        if (candidate != null || !statusSeen || now - statusNanos > MAX_CONFIRMATION_NANOS) {
+            clearSession();
+            observing = false;
+            return;
+        }
+        Input first = pending.peekFirst();
+        if (first == null || !matches(first, kind, slot, button) || first.nanos() > now) {
+            clearInteractions();
+            return;
+        }
+        int matches = 0;
+        for (Input input : pending) {
+            if (input.nanos() <= now && matches(input, kind, slot, button)) matches++;
+        }
+        if (matches != 1) {
+            clearInteractions();
+            return;
+        }
+        pending.removeFirst();
+        if (cancelled || action == Action.OTHER) {
+            pickup = null;
+            return;
+        }
+        if (action == Action.PICKUP && (kind == InputKind.LEFT || kind == InputKind.RIGHT)) {
+            pickup = first;
+            return;
+        }
+
+        Mode mode;
+        long gap = -1;
+        boolean grouped = first.grouped();
+        if (action == Action.CURSOR_PLACE && (kind == InputKind.LEFT || kind == InputKind.RIGHT)) {
+            mode = Mode.CURSOR;
+            if (pickup != null && pickup.window() == first.window() && pickup.nanos() <= first.nanos()) {
+                gap = first.nanos() - pickup.nanos();
+                grouped |= pickup.grouped();
+            }
+        } else if (action == Action.INVENTORY_SWAP
+                && (kind == InputKind.OFFHAND_SWAP || kind == InputKind.HOTBAR_SWAP)) {
+            mode = Mode.INVENTORY_SWAP;
+        } else if (action == Action.HAND_SWAP && kind == InputKind.HAND_SWAP) {
+            mode = Mode.HAND_SWAP;
+        } else {
+            pickup = null;
+            return;
+        }
+
+        // A later click may change the offhand before the server-side verification runs.
+        if (!pending.isEmpty()) {
+            clearSession();
+            observing = false;
+            return;
+        }
+        candidate = new Candidate(token, mode, statusNanos, first.nanos(), now, gap, grouped);
+        pickup = null;
     }
 
     public void onInventoryBoundary(UUID eventWorld) {
         if (!observing || !updateContext() || !world.equals(eventWorld)) return;
-        tracker.clearInteractions();
+        clearInteractions();
     }
 
     /** Confirms the server-side offhand after the inventory event has finished. */
     public void onVerified(UUID eventWorld, long token, boolean hasTotem, long now) {
         if (!observing || !updateContext() || !world.equals(eventWorld)) return;
-        Result result = tracker.onVerified(token, hasTotem, now);
-        observing = tracker.isActive();
-        if (result != null) {
-            flagAndAlert(String.format(Locale.ROOT,
-                    "mode=%s, samples=%d, rapid=%d/%d, mean=%.1fms, std=%.1fms, pattern=%s",
-                    result.mode(), result.samples(), result.rapid(), result.pairs(), result.meanMs(),
-                    result.deviationMs(), result.pattern()));
+        Candidate current = candidate;
+        if (!active || current == null || current.token() != token) {
+            observing = active;
+            return;
         }
+        clearSession();
+        observing = false;
+
+        long reaction = current.inputNanos() - current.popNanos();
+        Settings activeSettings = appliedSettings;
+        if (!hasTotem || current.mode() != Mode.CURSOR || current.clickGapNanos() < 0 || current.grouped()
+                || now < current.eventNanos() || now - current.eventNanos() > MAX_CONFIRMATION_NANOS
+                || reaction < 0 || reaction > activeSettings.maxReplenishNanos()) return;
+
+        if (!cursorSamples.isEmpty() && (now < windowStarted || now - windowStarted > MAX_WINDOW_AGE_NANOS)) {
+            cursorSamples.clear();
+        }
+        if (cursorSamples.isEmpty()) windowStarted = now;
+        cursorSamples.add(new Sample(reaction, current.clickGapNanos()));
+        if (cursorSamples.size() < activeSettings.sampleSize()) return;
+
+        double meanMs = cursorSamples.stream().mapToDouble(s -> s.replenishNanos() / 1_000_000.0).average().orElse(0);
+        double squared = 0;
+        int rapid = 0;
+        for (Sample s : cursorSamples) {
+            double difference = s.replenishNanos() / 1_000_000.0 - meanMs;
+            squared += difference * difference;
+            if (s.clickGapNanos() <= activeSettings.rapidGapNanos()) rapid++;
+        }
+        double deviation = Math.sqrt(squared / cursorSamples.size());
+        int count = cursorSamples.size();
+        cursorSamples.clear();
+        if (rapid < activeSettings.rapidPairs()) return;
+        String pattern = deviation <= activeSettings.maxDeviationMs() ? "rapid+consistent" : "rapid";
+        flagAndAlert(String.format(Locale.ROOT,
+                "mode=%s, samples=%d, rapid=%d/%d, mean=%.1fms, std=%.1fms, pattern=%s",
+                Mode.CURSOR, count, rapid, count, meanMs, deviation, pattern));
+    }
+
+    private void recordStatus(long now) {
+        if (active && !statusSeen && now >= popNanos && now - popNanos <= appliedSettings.maxReplenishNanos()) {
+            statusSeen = true;
+            statusNanos = now;
+        }
+    }
+
+    private void expire(long now) {
+        if (!active) return;
+        if (candidate != null) {
+            if (now < candidate.eventNanos() || now - candidate.eventNanos() > MAX_CONFIRMATION_NANOS) clearSession();
+        } else if (!pending.isEmpty()) {
+            long first = pending.peekFirst().nanos();
+            if (now < first || now - first > MAX_CONFIRMATION_NANOS) clearSession();
+        } else if (now < (statusSeen ? statusNanos : popNanos)
+                || now - (statusSeen ? statusNanos : popNanos) > appliedSettings.maxReplenishNanos()) {
+            clearSession();
+        }
+    }
+
+    private void recordInput(Input input) {
+        if (!active || !statusSeen || input.nanos() < statusNanos) return;
+        if (input.nanos() - statusNanos > appliedSettings.maxReplenishNanos() || candidate != null) {
+            clearSession();
+            return;
+        }
+        if (input.kind() == InputKind.OTHER) {
+            clearInteractions();
+            return;
+        }
+        if (pending.size() >= MAX_PENDING_INPUTS) {
+            clearSession();
+            return;
+        }
+        pending.addLast(input);
+    }
+
+    private void clearInteractions() {
+        pending.clear();
+        pickup = null;
+    }
+
+    private void clearSession() {
+        active = false;
+        statusSeen = false;
+        clearInteractions();
+        candidate = null;
+    }
+
+    private static boolean matches(Input input, InputKind kind, int slot, int button) {
+        return input.kind() == kind && input.slot() == slot && input.button() == button;
     }
 
     private boolean updateContext() {
@@ -192,7 +346,6 @@ public final class AutoTotem extends Check implements PacketCheck {
             world = currentWorld;
             lastTeleport = player.lastServerTeleport;
             appliedSettings = current;
-            tracker = new Tracker(current);
         }
         return true;
     }
@@ -200,7 +353,8 @@ public final class AutoTotem extends Check implements PacketCheck {
     private void reset() {
         observing = false;
         world = null;
-        tracker = null;
+        clearSession();
+        cursorSamples.clear();
         lastPacketType = null;
         lastPacketTime = 0;
         hasTotemStatus = false;
@@ -210,198 +364,15 @@ public final class AutoTotem extends Check implements PacketCheck {
 
     public enum Action { PICKUP, CURSOR_PLACE, INVENTORY_SWAP, HAND_SWAP, OTHER }
 
-    enum Mode { CURSOR, INVENTORY_SWAP, HAND_SWAP }
+    private enum Mode { CURSOR, INVENTORY_SWAP, HAND_SWAP }
 
-    record Settings(boolean enabled, int sampleSize, int rapidPairs, long rapidGapNanos,
-                    long maxReplenishNanos, double maxDeviationMs) {}
+    private record Settings(boolean enabled, int sampleSize, int rapidPairs, long rapidGapNanos,
+                            long maxReplenishNanos, double maxDeviationMs) {}
 
-    record Input(InputKind kind, int window, int slot, int button, long nanos, boolean grouped) {}
+    private record Input(InputKind kind, int window, int slot, int button, long nanos, boolean grouped) {}
 
-    record Candidate(long token, Mode mode, long popNanos, long inputNanos, long eventNanos,
-                     long clickGapNanos, boolean grouped) {}
+    private record Candidate(long token, Mode mode, long popNanos, long inputNanos, long eventNanos,
+                             long clickGapNanos, boolean grouped) {}
 
-    record Sample(long replenishNanos, long clickGapNanos) {}
-
-    record Result(Mode mode, int samples, int rapid, int pairs, double meanMs, double deviationMs, String pattern) {}
-
-    /** Packet and server events are correlated on the player's packet thread. */
-    static final class Tracker {
-        private static final int MAX_PENDING_INPUTS = 16;
-        private static final long MAX_CONFIRMATION_NANOS = TimeUnit.SECONDS.toNanos(3);
-        private static final long MAX_WINDOW_AGE_NANOS = TimeUnit.MINUTES.toNanos(15);
-        private final Settings settings;
-        private final ArrayDeque<Input> pending = new ArrayDeque<>();
-        private final SampleWindow cursorSamples = new SampleWindow();
-        private boolean active;
-        private boolean statusSeen;
-        private long popNanos;
-        private long statusNanos;
-        private Input pickup;
-        private Candidate candidate;
-
-        Tracker(Settings settings) {
-            this.settings = settings;
-        }
-
-        boolean isActive() {
-            return active;
-        }
-
-        void onPop(long now) {
-            clearSession();
-            active = true;
-            popNanos = now;
-        }
-
-        void onStatus(long now) {
-            if (active && !statusSeen && now >= popNanos && now - popNanos <= settings.maxReplenishNanos()) {
-                statusSeen = true;
-                statusNanos = now;
-            }
-        }
-
-        void expire(long now) {
-            if (!active) return;
-            if (candidate != null) {
-                if (now < candidate.eventNanos() || now - candidate.eventNanos() > MAX_CONFIRMATION_NANOS) {
-                    clearSession();
-                }
-            } else if (!pending.isEmpty()) {
-                long first = pending.peekFirst().nanos();
-                if (now < first || now - first > MAX_CONFIRMATION_NANOS) clearSession();
-            } else if (now < (statusSeen ? statusNanos : popNanos)
-                    || now - (statusSeen ? statusNanos : popNanos) > settings.maxReplenishNanos()) {
-                clearSession();
-            }
-        }
-
-        void onInput(Input input) {
-            if (!active || !statusSeen || input.nanos() < statusNanos) return;
-            if (input.nanos() - statusNanos > settings.maxReplenishNanos() || candidate != null) {
-                clearSession();
-                return;
-            }
-            if (input.kind() == InputKind.OTHER) {
-                clearInteractions();
-                return;
-            }
-            if (pending.size() >= MAX_PENDING_INPUTS) {
-                clearSession();
-                return;
-            }
-            pending.addLast(input);
-        }
-
-        void onServerAction(InputKind kind, int slot, int button, Action action,
-                            boolean cancelled, long token, long eventNanos) {
-            if (!active || eventNanos < popNanos) return;
-            if (candidate != null || !statusSeen || eventNanos - statusNanos > MAX_CONFIRMATION_NANOS) {
-                clearSession();
-                return;
-            }
-            Input first = pending.peekFirst();
-            if (first == null || !matches(first, kind, slot, button) || first.nanos() > eventNanos) {
-                clearInteractions();
-                return;
-            }
-            int matches = 0;
-            for (Input input : pending) {
-                if (input.nanos() <= eventNanos && matches(input, kind, slot, button)) matches++;
-            }
-            if (matches != 1) {
-                clearInteractions();
-                return;
-            }
-            pending.removeFirst();
-            if (cancelled || action == Action.OTHER) {
-                pickup = null;
-                return;
-            }
-            if (action == Action.PICKUP && (kind == InputKind.LEFT || kind == InputKind.RIGHT)) {
-                pickup = first;
-                return;
-            }
-
-            Mode mode;
-            long gap = -1;
-            boolean grouped = first.grouped();
-            if (action == Action.CURSOR_PLACE && (kind == InputKind.LEFT || kind == InputKind.RIGHT)) {
-                mode = Mode.CURSOR;
-                if (pickup != null && pickup.window() == first.window() && pickup.nanos() <= first.nanos()) {
-                    gap = first.nanos() - pickup.nanos();
-                    grouped |= pickup.grouped();
-                }
-            } else if (action == Action.INVENTORY_SWAP
-                    && (kind == InputKind.OFFHAND_SWAP || kind == InputKind.HOTBAR_SWAP)) {
-                mode = Mode.INVENTORY_SWAP;
-            } else if (action == Action.HAND_SWAP && kind == InputKind.HAND_SWAP) {
-                mode = Mode.HAND_SWAP;
-            } else {
-                pickup = null;
-                return;
-            }
-
-            // A later click may change the offhand before the server-side verification runs.
-            if (!pending.isEmpty()) {
-                clearSession();
-                return;
-            }
-            candidate = new Candidate(token, mode, statusNanos, first.nanos(), eventNanos, gap, grouped);
-            pickup = null;
-        }
-
-        Result onVerified(long token, boolean hasTotem, long now) {
-            Candidate current = candidate;
-            if (!active || current == null || current.token() != token) return null;
-            clearSession();
-            long reaction = current.inputNanos() - current.popNanos();
-            if (!hasTotem || current.mode() != Mode.CURSOR || current.clickGapNanos() < 0 || current.grouped() || now < current.eventNanos()
-                    || now - current.eventNanos() > MAX_CONFIRMATION_NANOS
-                    || reaction < 0 || reaction > settings.maxReplenishNanos()) return null;
-            return cursorSamples.add(new Sample(reaction, current.clickGapNanos()), now, settings);
-        }
-
-        void clearInteractions() {
-            pending.clear();
-            pickup = null;
-        }
-
-        private void clearSession() {
-            active = false;
-            statusSeen = false;
-            clearInteractions();
-            candidate = null;
-        }
-
-        private static boolean matches(Input input, InputKind kind, int slot, int button) {
-            return input.kind() == kind && input.slot() == slot && input.button() == button;
-        }
-
-        private static final class SampleWindow {
-            private final List<Sample> samples = new ArrayList<>();
-            private long started;
-
-            Result add(Sample sample, long now, Settings settings) {
-                if (!samples.isEmpty() && (now < started || now - started > MAX_WINDOW_AGE_NANOS)) samples.clear();
-                if (samples.isEmpty()) started = now;
-                samples.add(sample);
-                if (samples.size() < settings.sampleSize()) return null;
-
-                double meanMs = samples.stream().mapToDouble(s -> s.replenishNanos() / 1_000_000.0).average().orElse(0);
-                double squared = 0;
-                int rapid = 0;
-                for (Sample s : samples) {
-                    double difference = s.replenishNanos() / 1_000_000.0 - meanMs;
-                    squared += difference * difference;
-                    if (s.clickGapNanos() <= settings.rapidGapNanos()) rapid++;
-                }
-                double deviation = Math.sqrt(squared / samples.size());
-                int count = samples.size();
-                samples.clear();
-                if (rapid < settings.rapidPairs()) return null;
-                String pattern = deviation <= settings.maxDeviationMs() ? "rapid+consistent" : "rapid";
-                return new Result(Mode.CURSOR, count, rapid, count, meanMs, deviation, pattern);
-            }
-        }
-    }
+    private record Sample(long replenishNanos, long clickGapNanos) {}
 }

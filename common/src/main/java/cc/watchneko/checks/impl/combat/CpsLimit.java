@@ -20,7 +20,11 @@ import java.util.concurrent.TimeUnit;
 @CheckData(name = "CPSLimit", description = "Optional PvP click rate damage rule", setback = -1)
 public final class CpsLimit extends Check implements PacketCheck {
     private static final long COMBAT_GAP = TimeUnit.MILLISECONDS.toNanos(1_200);
-    private final ClickRate rate = new ClickRate();
+    private static final int MAX_SAMPLES = 128;
+    private static final long WINDOW = TimeUnit.SECONDS.toNanos(1);
+    private static final long MIN_SPAN = TimeUnit.MILLISECONDS.toNanos(600);
+
+    private final ArrayDeque<Long> clicks = new ArrayDeque<>();
     private volatile Settings settings;
     private volatile Reduction reduction;
     private Settings appliedSettings;
@@ -77,7 +81,7 @@ public final class CpsLimit extends Check implements PacketCheck {
             if (inCombat && now - lastAttack > COMBAT_GAP) endCombat();
             lastAttack = now;
             inCombat = true;
-            if (rate.exceeds(now, current.maxCps())) extendReduction(current, now);
+            if (exceeds(now, current.maxCps())) extendReduction(current, now);
             return;
         }
         if (!inCombat || !CombatPackets.isMainHandSwing(event)) return;
@@ -87,7 +91,15 @@ public final class CpsLimit extends Check implements PacketCheck {
             return;
         }
 
-        if (rate.swing(now, current.maxCps())) extendReduction(current, now);
+        if (!clicks.isEmpty() && now - clicks.peekLast() < 0) clicks.clear();
+        if (clicks.size() == MAX_SAMPLES) clicks.removeFirst();
+        clicks.addLast(now);
+        if (exceeds(now, current.maxCps())) extendReduction(current, now);
+    }
+
+    private boolean exceeds(long now, int limit) {
+        while (!clicks.isEmpty() && now - clicks.peekFirst() >= WINDOW) clicks.removeFirst();
+        return clicks.size() > limit && now - clicks.peekFirst() >= MIN_SPAN;
     }
 
     private void extendReduction(Settings current, long now) {
@@ -106,33 +118,10 @@ public final class CpsLimit extends Check implements PacketCheck {
         if (!inCombat) return;
         inCombat = false;
         reduction = null;
-        rate.reset();
+        clicks.clear();
     }
 
     private record Settings(boolean enabled, int maxCps, double multiplier, long durationNanos) {}
 
     private record Reduction(Settings settings, UUID world, long expiresAt) {}
-
-    static final class ClickRate {
-        private static final int MAX_SAMPLES = 128;
-        private static final long WINDOW = TimeUnit.SECONDS.toNanos(1);
-        private static final long MIN_SPAN = TimeUnit.MILLISECONDS.toNanos(600);
-        private final ArrayDeque<Long> clicks = new ArrayDeque<>();
-
-        boolean swing(long now, int limit) {
-            if (!clicks.isEmpty() && now - clicks.peekLast() < 0) reset();
-            if (clicks.size() == MAX_SAMPLES) clicks.removeFirst();
-            clicks.addLast(now);
-            return exceeds(now, limit);
-        }
-
-        boolean exceeds(long now, int limit) {
-            while (!clicks.isEmpty() && now - clicks.peekFirst() >= WINDOW) clicks.removeFirst();
-            return clicks.size() > limit && now - clicks.peekFirst() >= MIN_SPAN;
-        }
-
-        void reset() {
-            clicks.clear();
-        }
-    }
 }

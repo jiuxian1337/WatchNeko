@@ -21,7 +21,12 @@ public final class AutoclickerB extends Check implements PacketCheck {
 
     private volatile Settings settings;
     private Settings activeSettings;
-    private ClickWindows windows;
+    private double[] first;
+    private double[] second;
+    private int samples;
+    private int consecutiveMatches;
+    private boolean anchored;
+    private long previousTime;
     private boolean inCombat;
     private long lastAttack;
     private long teleportTime;
@@ -58,7 +63,8 @@ public final class AutoclickerB extends Check implements PacketCheck {
         if (activeSettings != current) {
             endCombat();
             activeSettings = current;
-            windows = new ClickWindows(current);
+            first = new double[current.windowSize];
+            second = new double[current.windowSize];
         }
         if (teleportTime != player.lastServerTeleport) {
             teleportTime = player.lastServerTeleport;
@@ -86,82 +92,48 @@ public final class AutoclickerB extends Check implements PacketCheck {
         inCombat = true;
         lastAttack = now;
 
-        Match match = windows.add(now);
-        if (match != null) {
-            flagAndAlert(String.format(Locale.ROOT, "corr=%.3f, error=%.3f, intervals=%d",
-                    match.correlation, match.relativeError, current.windowSize * 2));
+        long interval = now - previousTime;
+        previousTime = now;
+        // Coalesced arrivals cannot establish the time between client swings.
+        if (!anchored || interval < MIN_INTERVAL_NANOS || interval > current.maxGapNanos) {
+            resetWindows();
+            anchored = true;
+            return;
+        }
+        if (samples < first.length) {
+            first[samples] = interval;
+        } else {
+            second[samples - first.length] = interval;
+        }
+        if (++samples < first.length + second.length) return;
+
+        samples = 0;
+        String match = compare(first, second, current);
+        if (match == null) {
+            consecutiveMatches = 0;
+            return;
+        }
+        if (++consecutiveMatches >= current.requiredMatches) {
+            consecutiveMatches = 0;
+            flagAndAlert(match);
         }
     }
 
     private void endCombat() {
         inCombat = false;
-        if (windows != null) {
-            windows.reset();
-        }
+        resetWindows();
     }
 
-    record Settings(boolean enabled, int windowSize, int requiredMatches, long maxGapNanos, long combatWindowNanos,
-                    double minCorrelation, double maxRelativeError, double minDeviationNanos) {
+    private void resetWindows() {
+        samples = 0;
+        consecutiveMatches = 0;
+        anchored = false;
     }
 
-    record Match(double correlation, double relativeError) {
-    }
+    private record Settings(boolean enabled, int windowSize, int requiredMatches, long maxGapNanos, long combatWindowNanos,
+                            double minCorrelation, double maxRelativeError, double minDeviationNanos) {}
 
-    static final class ClickWindows {
-        private final Settings settings;
-        private final double[] first;
-        private final double[] second;
-        private int samples;
-        private int consecutiveMatches;
-        private boolean anchored;
-        private long previousTime;
-
-        ClickWindows(Settings settings) {
-            this.settings = settings;
-            first = new double[settings.windowSize];
-            second = new double[settings.windowSize];
-        }
-
-        Match add(long now) {
-            long interval = now - previousTime;
-            previousTime = now;
-            // Coalesced arrivals cannot establish the time between client swings.
-            if (!anchored || interval < MIN_INTERVAL_NANOS || interval > settings.maxGapNanos) {
-                reset();
-                anchored = true;
-                return null;
-            }
-            if (samples < first.length) {
-                first[samples] = interval;
-            } else {
-                second[samples - first.length] = interval;
-            }
-            samples++;
-            if (samples < first.length + second.length) {
-                return null;
-            }
-
-            samples = 0;
-            Match match = compare(first, second, settings);
-            if (match == null) {
-                consecutiveMatches = 0;
-                return null;
-            }
-            if (++consecutiveMatches >= settings.requiredMatches) {
-                consecutiveMatches = 0;
-                return match;
-            }
-            return null;
-        }
-
-        void reset() {
-            samples = 0;
-            consecutiveMatches = 0;
-            anchored = false;
-        }
-    }
-
-    static Match compare(double[] first, double[] second, Settings settings) {
+    private static String compare(double[] first, double[] second, Settings settings) {
         double firstSum = 0;
         double secondSum = 0;
         double absoluteError = 0;
@@ -171,9 +143,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
             absoluteError += Math.abs(first[i] - second[i]);
         }
         double error = absoluteError / ((firstSum + secondSum) * 0.5);
-        if (error > settings.maxRelativeError) {
-            return null;
-        }
+        if (error > settings.maxRelativeError) return null;
 
         double firstMean = firstSum / first.length;
         double secondMean = secondSum / second.length;
@@ -188,15 +158,12 @@ public final class AutoclickerB extends Check implements PacketCheck {
             products += a * b;
         }
         double deviationFloor = first.length * settings.minDeviationNanos * settings.minDeviationNanos;
-        if (firstSquares < deviationFloor || secondSquares < deviationFloor) {
-            return null;
-        }
+        if (firstSquares < deviationFloor || secondSquares < deviationFloor) return null;
         double correlation = products / Math.sqrt(firstSquares * secondSquares);
         if (correlation < settings.minCorrelation || followsShortPeriod(first, firstMean, firstSquares)
-                || followsShortPeriod(second, secondMean, secondSquares)) {
-            return null;
-        }
-        return new Match(Math.min(correlation, 1.0), error);
+                || followsShortPeriod(second, secondMean, secondSquares)) return null;
+        return String.format(Locale.ROOT, "corr=%.3f, error=%.3f, intervals=%d",
+                Math.min(correlation, 1.0), error, settings.windowSize * 2);
     }
 
     private static boolean followsShortPeriod(double[] intervals, double mean, double totalSquares) {
@@ -212,9 +179,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
                 }
                 explained += sum * sum / count;
             }
-            if (explained >= totalSquares * 0.8) {
-                return true;
-            }
+            if (explained >= totalSquares * 0.8) return true;
         }
         return false;
     }

@@ -12,10 +12,18 @@ import com.github.retrooper.packetevents.protocol.player.GameMode;
 @CheckData(name = "PingSpoofC", description = "Repeated combat latency outliers", decay = 0.05)
 public final class PingSpoofC extends Check implements PacketCheck {
     private final LatencyHistogram histogram = new LatencyHistogram();
-    private final Evidence evidence = new Evidence();
-    private final RecentLatency recent = new RecentLatency();
     private int lastBaselineReceipt;
     private long lastAttack;
+
+    private int recentReceipt;
+    private long recentReceivedAt;
+    private int recentPrevious;
+    private int recentLatest;
+    private int recentFloor;
+
+    private int evidenceReceipt;
+    private long lastSample;
+    private double score;
 
     public PingSpoofC(PlayerData player) {
         super(player);
@@ -33,65 +41,41 @@ public final class PingSpoofC extends Check implements PacketCheck {
                 && player.gamemode != GameMode.SPECTATOR && !player.inVehicle();
         if (!attack && !isTickPacketIncludingNonMovement(event.getPacketType())) return;
         if (now - player.lastTransReceived > Math.max(250L, ping * 2L)) return;
-        recent.observe(receipt, player.lastTransReceived, ping);
+
+        // Keep the idle distribution independent of attacks. Two preceding receipts at the
+        // new level distinguish a sustained latency increase from isolated attack spikes.
+        if (recentReceipt != receipt) {
+            if (player.lastTransReceived - recentReceivedAt > 1000) recentLatest = 0;
+            recentFloor = Math.min(recentPrevious, recentLatest);
+            recentPrevious = recentLatest;
+            recentLatest = ping;
+            recentReceipt = receipt;
+            recentReceivedAt = player.lastTransReceived;
+        }
+
         if (attack) {
             lastAttack = now;
-            if (histogram.getSize() < 24) return;
+            if (histogram.getSize() < 24 || receipt == evidenceReceipt) return;
+            evidenceReceipt = receipt;
             double mean = histogram.mean();
             double deviation = histogram.biasedStdDev(300);
-            double baseline = Math.max(mean, recent.floor());
+            double baseline = Math.max(mean, recentFloor);
             double z = (ping - baseline) / deviation;
             double weight = ping > 100 && histogram.upperTailProbability(ping) <= 0.05 && z >= 3.5
                     ? (z > 4.5 ? 1.0 : 0.5) : 0;
-            if (evidence.add(receipt, now, weight)
-                    && flagAndAlert("latency=" + ping + "ms mean=" + (int) mean
-                    + "ms baseline=" + (int) baseline + "ms deviations=" + z)) {
-                player.mitigateDamage();
+            if (now - lastSample > 7500) score = 0;
+            lastSample = now;
+            score = weight > 0 ? score + weight : Math.max(0, score - 1);
+            if (score >= 3) {
+                score -= 3;
+                if (flagAndAlert("latency=" + ping + "ms mean=" + (int) mean
+                        + "ms baseline=" + (int) baseline + "ms deviations=" + z)) {
+                    player.mitigateDamage();
+                }
             }
         } else if (receipt != lastBaselineReceipt && (now - lastAttack > 1000 || histogram.getSize() < 24)) {
             lastBaselineReceipt = receipt;
             histogram.addLatency(ping);
-        }
-    }
-
-    // Keep the idle distribution independent of attacks. Two preceding receipts at the
-    // new level distinguish a sustained latency increase from isolated attack spikes.
-    private static final class RecentLatency {
-        private int receipt;
-        private long receivedAt;
-        private int previous;
-        private int latest;
-        private int floor;
-
-        void observe(int receipt, long receivedAt, int ping) {
-            if (this.receipt == receipt) return;
-            if (receivedAt - this.receivedAt > 1000) latest = 0;
-            floor = Math.min(previous, latest);
-            previous = latest;
-            latest = ping;
-            this.receipt = receipt;
-            this.receivedAt = receivedAt;
-        }
-
-        int floor() {
-            return floor;
-        }
-    }
-
-    static final class Evidence {
-        private int receipt;
-        private long lastSample;
-        private double score;
-
-        boolean add(int receipt, long now, double weight) {
-            if (receipt == this.receipt) return false;
-            this.receipt = receipt;
-            if (now - lastSample > 7500) score = 0;
-            lastSample = now;
-            score = weight > 0 ? score + weight : Math.max(0, score - 1);
-            if (score < 3) return false;
-            score -= 3;
-            return true;
         }
     }
 }

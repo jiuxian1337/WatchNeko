@@ -33,8 +33,16 @@ public final class AnalysisH extends Check implements RotationCheck {
     private static final long MAX_GAP = TimeUnit.MILLISECONDS.toNanos(250);
     private static final long COMBAT_IDLE = TimeUnit.MILLISECONDS.toNanos(3500);
 
-    private final Window window = new Window();
-    private volatile Settings settings;
+    private final List<Sample> samples = new EvictingList<>(3);
+    private volatile float bufferLimit = 3.0f;
+    private volatile int resetAfterTicks = 2500;
+    private Sample candidateCentre;
+    private double candidateNeighbours;
+    private long attackSequence = -1;
+    private long attackTime;
+    private double lastHash;
+    private float factorBuffer;
+    private int ticksToReset;
 
     public AnalysisH(final PlayerData player) {
         super(player);
@@ -42,136 +50,112 @@ public final class AnalysisH extends Check implements RotationCheck {
 
     @Override
     public void onReload(final ConfigManager config) {
-        settings = new Settings((float) config.getDoubleElse("AnalysisH.buffer", 3.0),
-                config.getIntElse("AnalysisH.ticks-to-reset", 2500));
+        bufferLimit = (float) config.getDoubleElse("AnalysisH.buffer", 3.0);
+        resetAfterTicks = config.getIntElse("AnalysisH.ticks-to-reset", 2500);
     }
 
     @Override
     public void process(final RotationUpdate update) {
         if (AimHeuristicGate.dropRotation(player, update) || !canSample()) {
-            window.reset();
+            resetWindow();
             return;
         }
-        report(window.rotation(update, player.rotationSequence.position(), System.nanoTime(), settings));
+        double yaw = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw()));
+        sample(yaw, player.rotationSequence.position(), System.nanoTime());
     }
 
     @Override
     public void onNoRotation() {
         if (AimHeuristicGate.blocksNoRotation(player) || !canSample()) {
-            window.reset();
+            resetWindow();
             return;
         }
-        report(window.sample(0, player.rotationSequence.position(), System.nanoTime(), settings));
+        sample(0, player.rotationSequence.position(), System.nanoTime());
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (event.isCancelled() || CombatPackets.attackTarget(event) < 0) return;
         if (AimHeuristicGate.blocksNoRotation(player) || !canSample() || player.inVehicle()) {
-            window.reset();
+            resetWindow();
             return;
         }
-        report(window.attack(player.rotationSequence.position(), System.nanoTime(), settings));
+        long now = System.nanoTime();
+        if (attackSequence >= 0 && now - attackTime > COMBAT_IDLE) resetBuffer();
+        attackSequence = player.rotationSequence.position();
+        attackTime = now;
+        score(now);
     }
 
     private boolean canSample() {
         return isEnabled() && !isExemptPermission() && !player.disableGrim;
     }
 
-    private void report(Candidate match) {
-        if (match != null) flagAndAlert("factor analysis (" + match.centre().yaw() + "/"
-                + Simplification.scaleVal(match.neighbours(), 2) + ")");
+    private void sample(double yaw, long sequence, long now) {
+        if (!samples.isEmpty()) {
+            Sample previous = samples.get(samples.size() - 1);
+            if (now - previous.time() > MAX_GAP) clearSamples();
+            else if (yaw == 0 && previous.yaw() == 0) return;
+        }
+        samples.add(new Sample(Simplification.scaleVal(yaw, 2), sequence, now));
+        candidateCentre = null;
+        if (samples.size() != 3) return;
+
+        Sample left = samples.get(0);
+        Sample centre = samples.get(1);
+        double right = samples.get(2).yaw();
+        double hash = left.yaw() + centre.yaw() + right;
+        if (hash == lastHash) return;
+        lastHash = hash;
+
+        if (centre.yaw() <= HUGE_ROTATION) {
+            if (++ticksToReset >= resetAfterTicks) resetBuffer();
+            return;
+        }
+        boolean isolated = left.yaw() < SMALL_NEIGHBOUR && right < SMALL_NEIGHBOUR;
+        boolean repeatedLarge = (left.yaw() == centre.yaw() || left.yaw() == right || centre.yaw() == right)
+                && Math.max(centre.yaw(), Math.max(left.yaw(), right)) > 70
+                && Math.min(left.yaw(), right) < SMALL_NEIGHBOUR;
+        if (isolated || repeatedLarge) {
+            candidateCentre = centre;
+            candidateNeighbours = left.yaw() + right;
+        }
+        score(now);
     }
 
-    record Settings(float bufferLimit, int resetAfterTicks) {}
+    private void score(long now) {
+        Sample centre = candidateCentre;
+        if (centre == null || attackSequence < 0) return;
+        // The attack can precede the look packet or follow it before the next look update.
+        if (attackSequence < centre.sequence() - 1 || attackSequence > centre.sequence()
+                || Math.abs(attackTime - centre.time()) > MAX_GAP || now - centre.time() > MAX_GAP) return;
 
-    record Candidate(Sample centre, double neighbours) {}
+        double neighbours = candidateNeighbours;
+        candidateCentre = null;
+        double yaw = centre.yaw();
+        float limit = bufferLimit;
+        factorBuffer += yaw > 160 ? 3 : yaw < 60 ? 1 : 2;
+        if (factorBuffer < limit) return;
+        factorBuffer = limit - 1;
+        flagAndAlert("factor analysis (" + yaw + "/" + Simplification.scaleVal(neighbours, 2) + ")");
+    }
+
+    private void resetWindow() {
+        clearSamples();
+        resetBuffer();
+        attackSequence = -1;
+    }
+
+    private void clearSamples() {
+        samples.clear();
+        candidateCentre = null;
+        lastHash = 0;
+    }
+
+    private void resetBuffer() {
+        ticksToReset = 0;
+        factorBuffer = 0;
+    }
 
     private record Sample(double yaw, long sequence, long time) {}
-
-    static final class Window {
-        private final List<Sample> samples = new EvictingList<>(3);
-        private Candidate candidate;
-        private long attackSequence = -1;
-        private long attackTime;
-        private double lastHash;
-        private float buffer;
-        private int ticksToReset;
-
-        Candidate rotation(RotationUpdate update, long sequence, long now, Settings settings) {
-            double yaw = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw()));
-            return sample(yaw, sequence, now, settings);
-        }
-
-        Candidate sample(double yaw, long sequence, long now, Settings settings) {
-            if (!samples.isEmpty()) {
-                Sample previous = samples.get(samples.size() - 1);
-                if (now - previous.time() > MAX_GAP) clearSamples();
-                else if (yaw == 0 && previous.yaw() == 0) return null;
-            }
-            samples.add(new Sample(Simplification.scaleVal(yaw, 2), sequence, now));
-            candidate = null;
-            if (samples.size() != 3) return null;
-
-            Sample left = samples.get(0);
-            Sample centre = samples.get(1);
-            double right = samples.get(2).yaw();
-            double hash = left.yaw() + centre.yaw() + right;
-            if (hash == lastHash) return null;
-            lastHash = hash;
-
-            if (centre.yaw() <= HUGE_ROTATION) {
-                if (++ticksToReset >= settings.resetAfterTicks()) resetBuffer();
-                return null;
-            }
-            boolean isolated = left.yaw() < SMALL_NEIGHBOUR && right < SMALL_NEIGHBOUR;
-            boolean repeatedLarge = (left.yaw() == centre.yaw() || left.yaw() == right || centre.yaw() == right)
-                    && Math.max(centre.yaw(), Math.max(left.yaw(), right)) > 70
-                    && Math.min(left.yaw(), right) < SMALL_NEIGHBOUR;
-            if (isolated || repeatedLarge) {
-                candidate = new Candidate(centre, left.yaw() + right);
-            }
-            return score(now, settings);
-        }
-
-        Candidate attack(long sequence, long now, Settings settings) {
-            if (attackSequence >= 0 && now - attackTime > COMBAT_IDLE) resetBuffer();
-            attackSequence = sequence;
-            attackTime = now;
-            return score(now, settings);
-        }
-
-        private Candidate score(long now, Settings settings) {
-            if (candidate == null || attackSequence < 0) return null;
-            Sample centre = candidate.centre();
-            // The attack can precede the look packet or follow it before the next look update.
-            if (attackSequence < centre.sequence() - 1 || attackSequence > centre.sequence()
-                    || Math.abs(attackTime - centre.time()) > MAX_GAP || now - centre.time() > MAX_GAP) return null;
-
-            Candidate match = candidate;
-            candidate = null;
-            double yaw = centre.yaw();
-            buffer += yaw > 160 ? 3 : yaw < 60 ? 1 : 2;
-            if (buffer < settings.bufferLimit()) return null;
-            buffer = settings.bufferLimit() - 1;
-            return match;
-        }
-
-        void reset() {
-            clearSamples();
-            resetBuffer();
-            attackSequence = -1;
-        }
-
-        private void clearSamples() {
-            samples.clear();
-            candidate = null;
-            lastHash = 0;
-        }
-
-        private void resetBuffer() {
-            ticksToReset = 0;
-            buffer = 0;
-        }
-    }
 }
