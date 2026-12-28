@@ -60,7 +60,7 @@ public final class BlockRayCast extends BlockPlaceCheck {
         while (!pending.isEmpty()) {
             Pending action = pending.removeFirst();
             var result = action.evidence().resolve(turn);
-            if (Raycast.shadowLog) Raycast.log(action.evidence(), result, "post");
+            if (isDebug()) Raycast.log(action.evidence(), result, "post");
             if (result.definiteFailure()) {
                 if (flagAndAlert(message(action.action(), action.position(), action.face(), result))
                         && shouldModifyPackets() && shouldCancel()) {
@@ -89,7 +89,7 @@ public final class BlockRayCast extends BlockPlaceCheck {
             return;
         }
         RaycastDecision decision = place.raycastEvidence.result();
-        if (Raycast.shadowLog) Raycast.log(place.raycastEvidence);
+        if (isDebug()) Raycast.log(place.raycastEvidence);
         if (place.raycastEvidence.canReplay() && !decision.definiteMatch()) {
             defer(new Pending("place", place.position, place.getFace(), place.raycastEvidence));
         } else if (decision.definiteFailure()) {

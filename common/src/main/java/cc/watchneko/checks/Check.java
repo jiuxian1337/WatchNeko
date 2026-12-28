@@ -36,6 +36,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
 
     private boolean experimental;
     private @Setter boolean isEnabled;
+    private boolean debug;
 
     private boolean exemptPermission;
     private boolean noSetbackPermission;
@@ -199,6 +200,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
         setbackVL = configuration.getDoubleElse(configName + ".setbackvl", setbackVL);
         displayName = configuration.getStringElse(configName + ".displayname", checkName);
         description = configuration.getStringElse(configName + ".description", description);
+        debug = configuration.getBooleanElse(configName + ".debug", false);
 
         if (setbackVL == -1) setbackVL = Double.MAX_VALUE;
         onReload(configuration);

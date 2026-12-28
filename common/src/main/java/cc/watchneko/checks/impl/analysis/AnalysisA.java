@@ -280,7 +280,7 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
     }
 
     private void debug(final String message) {
-        if (WatchNekoAPI.INSTANCE.getConfigManager().isDebugAnalysisA()) {
+        if (isDebug()) {
             LogUtil.info("[AnalysisA] " + player.getName() + " " + message);
         }
     }

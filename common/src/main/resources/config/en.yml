@@ -24,16 +24,9 @@ alerts:
 verbose:
     print-to-console: false
 
-# Unified debug log switches (hot-reloadable via /watchneko reload)
+# Global debug log switches (hot-reloadable via /watchneko reload)
+# Per-check debug logs are configured under each check's own <CheckName>.debug key.
 debug:
-    # Print raycast shadow decisions and metrics
-    raycast: false
-    # Print AimY state transitions and window evaluation logs
-    aim-y: false
-    # Print AimZ state transitions and braking evaluation logs
-    aim-z: false
-    # Print AnalysisA dropped samples and cloud failure details
-    analysis-a: false
     # Log plugins that injected into the Netty pipeline on player join
     pipeline-on-join: false
     # Print a stacktrace when a player is kicked due to packet-spam-threshold
@@ -123,6 +116,7 @@ FabricatedPlace:
 # Placement, block use and digging. Set -1 to record without cancelling.
 BlockRayCast:
     cancelvl: 0
+    debug: false
 
 ScaffoldA:
     # low-CPS GodBridge/KeepY detector
@@ -238,10 +232,12 @@ Reach:
     # Sends an additional packet just before the server flushes each tick.
     # This increases bandwidth for all players and is mainly useful on 1.8 PvP servers.
     enable-post-packet: false
+    debug: false
 
 Hitboxes:
     # Hitbox expansion used by the independent Hitboxes check.
     threshold: 0.03
+    debug: false
 
 # Optional PvP policy. Results appear in the server log.
 # Detects repeated automated mining and placement aim patterns.
@@ -387,6 +383,7 @@ PingSpoofD:
 # Entity attacks and right clicks. Set -1 to record without cancelling.
 EntityRayCast:
     cancelvl: 0
+    debug: false
 
 # Autoclicker
 AutoclickerA:
@@ -480,9 +477,11 @@ AimX:
 # Aim checks for native Java 1.8 PvP.
 AimY:
     enabled: true
+    debug: false
 
 AimZ:
     enabled: true
+    debug: false
 
 AnalysisA:
     # Cloud-assisted rotation detection. The plugin only samples and extracts features; the verdict comes
@@ -490,6 +489,7 @@ AnalysisA:
     # whether to alert, and the rules in punishments.yml decide the punishment.
     # A timeout, an error or an unreachable cloud never produces a VL.
     # Before the first model is published, inference stays off but /watchneko record still works.
+    debug: false
     cloud:
         # Master switch. Off by default: nothing is sent anywhere until you enable it and configure it.
         enabled: false

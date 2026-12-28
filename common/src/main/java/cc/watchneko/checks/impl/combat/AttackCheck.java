@@ -130,7 +130,7 @@ abstract class AttackCheck extends Check {
             if (player.compensatedEntities.entityMap.get(entry.getIntKey()) != target) continue;
 
             CheckResult result = attack.check();
-            if (Raycast.shadowLog) LogUtil.info("Raycast actionId=" + attack.order() + " profile=" + getCheckName()
+            if (isDebug()) LogUtil.info("Raycast actionId=" + attack.order() + " profile=" + getCheckName()
                     + " client=" + attack.client() + " entity=" + entry.getIntKey() + " result=" + result.type());
             if (result.type() == violation) {
                 String type = "type=" + target.type.getName().getKey();

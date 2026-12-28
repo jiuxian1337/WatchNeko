@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.aim;
 
-import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.ProjectionFailure;
 import cc.watchneko.checks.impl.aim.AimTrajectoryTracker.Reports;
@@ -63,9 +62,8 @@ public final class AimTrajectorySampler {
     public void onUncertainTick() {
         if (!checkPeriod && !checkBraking) return;
         tracker.endSegment();
-        var config = WatchNekoAPI.INSTANCE.getConfigManager();
-        if (checkPeriod && config.isDebugAimY()) log("AimY", "uncertain-tick");
-        if (checkBraking && config.isDebugAimZ()) log("AimZ", "uncertain-tick");
+        if (checkPeriod && periodicity.isDebug()) log("AimY", "uncertain-tick");
+        if (checkBraking && braking.isDebug()) log("AimZ", "uncertain-tick");
     }
 
     public void onPacketReceive(PacketReceiveEvent event) {
@@ -175,9 +173,8 @@ public final class AimTrajectorySampler {
     }
 
     private void reportStatus(String periodStatus, String brakeStatus) {
-        var config = WatchNekoAPI.INSTANCE.getConfigManager();
-        lastPeriodStatus = reportStatus("AimY", config.isDebugAimY(), periodStatus, lastPeriodStatus);
-        lastBrakingStatus = reportStatus("AimZ", config.isDebugAimZ(), brakeStatus, lastBrakingStatus);
+        lastPeriodStatus = reportStatus("AimY", periodicity.isDebug(), periodStatus, lastPeriodStatus);
+        lastBrakingStatus = reportStatus("AimZ", braking.isDebug(), brakeStatus, lastBrakingStatus);
     }
 
     private String reportStatus(String check, boolean debugLog, String status, String previous) {
@@ -281,9 +278,8 @@ public final class AimTrajectorySampler {
     }
 
     private void report(Reports reports) {
-        var config = WatchNekoAPI.INSTANCE.getConfigManager();
-        boolean debugPeriod = config.isDebugAimY();
-        boolean debugBrake = config.isDebugAimZ();
+        boolean debugPeriod = periodicity.isDebug();
+        boolean debugBrake = braking.isDebug();
         if (reports.period() != null && debugPeriod) {
             log("AimY", reports.period().reason() + " " + reports.period().verbose());
         }

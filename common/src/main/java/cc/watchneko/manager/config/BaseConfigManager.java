@@ -43,14 +43,6 @@ public class BaseConfigManager {
     private volatile XRaySettings xRaySettings;
 
     @Getter
-    private volatile boolean debugRaycast;
-    @Getter
-    private volatile boolean debugAimY;
-    @Getter
-    private volatile boolean debugAimZ;
-    @Getter
-    private volatile boolean debugAnalysisA;
-    @Getter
     private volatile boolean debugPipelineOnJoin;
     @Getter
     private volatile boolean debugPacketCancel;
@@ -86,11 +78,8 @@ public class BaseConfigManager {
         disablePongCancelling = config.getBooleanElse("disable-pong-cancelling", false);
         xRaySettings = XRaySettings.load(config);
 
-        debugRaycast = config.getBooleanElse("debug.raycast", false);
-        Raycast.shadowLog = debugRaycast;
-        debugAimY = config.getBooleanElse("debug.aim-y", false);
-        debugAimZ = config.getBooleanElse("debug.aim-z", false);
-        debugAnalysisA = config.getBooleanElse("debug.analysis-a", false);
+        Raycast.shadowLog = config.getBooleanElse("BlockRayCast.debug", false)
+                || config.getBooleanElse("EntityRayCast.debug", false);
         debugPipelineOnJoin = config.getBooleanElse("debug.pipeline-on-join", false);
         debugPacketCancel = config.getBooleanElse("debug.packet-cancel", false);
     }

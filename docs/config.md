@@ -752,32 +752,26 @@ AimS:
 | `AimY` | 检查 yaw 与 pitch 之间约每 20 个客户端刻重复的扰动。多个周期窗口还需由独立的制动片段佐证。 |
 | `AimZ` | 比较多个幅度的转向制动和收尾形状，使用平滑曲线拟合筛除常见的平滑转向。 |
 
-对应调试日志通过全局 `debug.aim-y` 和 `debug.aim-z` 控制（默认关闭）。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
+对应调试日志通过 `AimY.debug` 和 `AimZ.debug` 控制（默认关闭）。开启后，服务端控制台会记录启用状态变化、AimY 窗口筛选结果和 AimZ 转向片段的攻击配对结果。`attack-window` 中的攻击偏移以转向结束为零，负数表示更早。`/watchneko debug` 用于移动预测调试。
 
 默认处罚组为 `Aim`。
 
 ---
 
-## `debug` — 调试日志开关
+## `debug` — 全局调试日志开关
 
-所有调试日志开关统一收口到 `config.yml` 的 `debug` 配置段（默认全关，`/watchneko reload` 即刻生效；原 JVM 参数 `-Dwatchneko.raycast-shadow-log`、`AimY.debug-log`、`AimZ.debug-log`、`AnalysisA.debug-log`、`debug-pipeline-on-join` 与 `debug-packet-cancel` 已移除）：
+各检查自身的调试日志统一在对应检查配置节点下的 `debug` 字段控制（继承自 `Check`，默认 `false`，`/watchneko reload` 即刻生效），当前支持：`BlockRayCast.debug`、`EntityRayCast.debug`、`Reach.debug`、`Hitboxes.debug`、`AimY.debug`、`AimZ.debug`、`AnalysisA.debug`。
+
+顶层 `debug` 配置段仅保留与单个检查无关的全局调试开关（默认全关，原 JVM 参数 `-Dwatchneko.raycast-shadow-log`、`AimY.debug-log`、`AimZ.debug-log`、`AnalysisA.debug-log`、`debug-pipeline-on-join` 与 `debug-packet-cancel` 已移除）：
 
 ```yaml
 debug:
-    raycast: false
-    aim-y: false
-    aim-z: false
-    analysis-a: false
     pipeline-on-join: false
     packet-cancel: false
 ```
 
 | 设置 | 默认 | 说明 |
 |---|---|---|
-| `raycast` | `false` | 打印 Raycast 判定与性能指标日志 |
-| `aim-y` | `false` | 打印 `AimY` 启用状态变化与窗口筛选日志 |
-| `aim-z` | `false` | 打印 `AimZ` 启用状态变化与制动转向片段的攻击配对日志 |
-| `analysis-a` | `false` | 打印 `AnalysisA` 丢样与云端失败信息 |
 | `pipeline-on-join` | `false` | 玩家进服时打印 Netty pipeline 注入列表 |
 | `packet-cancel` | `false` | 玩家因 `packet-spam-threshold` 被踢时打印堆栈追踪 |
 
@@ -812,6 +806,7 @@ exploit:
 
 ```yaml
 AnalysisA:
+    debug: false
     cloud:
         enabled: false
         endpoint: "https://cloud.example.com"
@@ -844,7 +839,7 @@ AnalysisA:
 | `min-vote-rotations` | `0` | 旋转覆盖加权投票所需的不同旋转数。非零时同时检查票数、旋转覆盖和其中的可疑旋转比例。稀疏窗的未录制间隔不计入覆盖。冻结回放可用 `--min-vote-rotations` 对齐该设置 |
 | `local-gate-min-energy` | `1.25` | 收到无退避提示的旧式 429 后，允许发送的最低窗口能量 |
 | `quota-cooldown-ms` | `30000` | 旧式 429 触发能量过滤的持续时间，单位毫秒 |
-| `debug.analysis-a` | `false` | 全局调试开关，打印丢样与云端失败信息 |
+| `debug` | `false` | 打印丢样与云端失败信息 |
 
 云端提供 `Retry-After` 和下一批容量时，插件按本服共享的等待时间与批上限安排推理。等待期间的样本继续受原有推理截止时间约束。
 

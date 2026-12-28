@@ -7,7 +7,6 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.dragon.PacketEntityEnderDragonPart;
-import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity.InteractAction;
@@ -39,7 +38,7 @@ public final class EntityRayCast extends Check {
     }
 
     boolean onAction(int id, String entityType, InteractAction action, RaycastDecision decision, boolean post) {
-        if (Raycast.shadowLog) LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " action="
+        if (isDebug()) LogUtil.info("Raycast actionId=" + decision.actionOrdinal() + " action="
                 + decision.context().profile().action() + " phase=" + (post ? "post" : "receive")
                 + " entity=" + id + " result=" + decision.result() + " outcomes=" + decision.outcomes()
                 + " incomplete=" + decision.incomplete() + " metrics=" + decision.metrics());

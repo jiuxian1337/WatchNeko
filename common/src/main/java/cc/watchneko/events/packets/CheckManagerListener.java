@@ -186,7 +186,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 : Materials.transformBucketMaterial(type) != null ? Raycast.PickProfile.POUR_BUCKET : null;
         var pick = profile == null ? null : Raycast.pickBlock(player, profile, hand, profile == Raycast.PickProfile.POUR_BUCKET
                 ? StateTypes.AIR : type.getPlacedType(), null, null);
-        if (Raycast.shadowLog && pick != null) Raycast.log(pick.evidence());
+        if (pick != null && player.checkManager.getBlockPlaceCheck(BlockRayCast.class).isDebug()) Raycast.log(pick.evidence());
         return new BlockPlaceSnapshot(hand, sequence, player.isSneaking, held, false,
                 player.packetStateData.lastSlotSelected, pick, null);
     }
@@ -577,7 +577,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         if (action == DiggingAction.START_DIGGING) {
             blockBreak.raycastEvidence = Raycast.captureDiggingStart(player, player.inventory.getHeldItem().getType().getPlacedType(),
                     blockBreak.position, blockBreak.face);
-            if (Raycast.shadowLog) Raycast.log(blockBreak.raycastEvidence);
+            if (player.checkManager.getBlockPlaceCheck(BlockRayCast.class).isDebug()) Raycast.log(blockBreak.raycastEvidence);
         }
         player.checkManager.onBlockBreak(blockBreak);
 

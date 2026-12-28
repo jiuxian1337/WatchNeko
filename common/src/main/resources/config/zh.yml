@@ -25,16 +25,9 @@ verbose:
     # 是否在控制台中打印verbose信息
     print-to-console: false
 
-# 统一调试日志输出开关（修改后 /watchneko reload 即刻生效）
+# 全局调试日志输出开关（修改后 /watchneko reload 即刻生效）
+# 各检测自身的调试日志通过对应检查节点下的 <CheckName>.debug 控制。
 debug:
-    # 打印 Raycast 判定与性能指标日志
-    raycast: false
-    # 打印 AimY 状态变化与窗口筛选日志
-    aim-y: false
-    # 打印 AimZ 状态变化与制动攻击配对日志
-    aim-z: false
-    # 打印 AnalysisA 丢样与云端失败详情
-    analysis-a: false
     # 玩家进服时打印 Netty pipeline 注入列表
     pipeline-on-join: false
     # 玩家因 packet-spam-threshold 被踢时打印堆栈追踪
@@ -127,6 +120,7 @@ FabricatedPlace:
 # 放置、方块交互和挖掘共用阈值。设为 -1 时只记录违规。
 BlockRayCast:
     cancelvl: 0
+    debug: false
 
 ScaffoldA:
     # 低 CPS 的 GodBridge/KeepY
@@ -241,10 +235,12 @@ Reach:
     # 每个 tick 末、服务器刷新前额外发送一个数据包。
     # 会增加所有玩家的带宽占用，主要适用于 1.8 PvP 服务器。
     enable-post-packet: false
+    debug: false
 
 Hitboxes:
     # 独立 Hitboxes 检测使用的碰撞箱扩大值。
     threshold: 0.03
+    debug: false
 
 # 可选 PvP 规则，结果写入服务端日志。
 # 检测挖掘和放置中的自动瞄准模式。
@@ -390,6 +386,7 @@ PingSpoofD:
 # 攻击和右键实体共用阈值。设为 -1 时只记录违规。
 EntityRayCast:
     cancelvl: 0
+    debug: false
 
 # 连点器
 AutoclickerA:
@@ -483,15 +480,18 @@ AimX:
 # 原生 Java 1.8 PvP 瞄准检查。
 AimY:
     enabled: true
+    debug: false
 
 AimZ:
     enabled: true
+    debug: false
 
 AnalysisA:
     # 云端旋转检测。插件只负责采样与特征提取，判定由云端给出。
     # 云端裁决只作为票数；是否告警由本文件的 analysis-window-size 与 min-cheat-votes 决定，
     # 处罚由 punishments.yml 里的规则决定。云端超时、报错或不可达时不会产生任何 VL。
     # 首个模型发布之前推理不启用，但 /watchneko record 仍可录制。
+    debug: false
     cloud:
         # 总开关。默认关闭：在你启用并配置好之前，不会向任何地方发送数据。
         enabled: false
