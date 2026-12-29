@@ -64,7 +64,6 @@ public class MovementTicker {
             final EntityTeam playerTeam = teamHandler != null ? teamHandler.getPlayerTeam() : null;
             for (PacketEntity entity : player.compensatedEntities.entityMap.values()) {
                 // TODO actually handle entity collisions instead of this awfulness
-                if (unified && entity.isDead) continue;
                 SimpleCollisionBox entityBox;
                 if (unified && player.compensatedEntities.isUntrackedRider(entity)) {
                     if (!entity.isLivingEntity) continue;
