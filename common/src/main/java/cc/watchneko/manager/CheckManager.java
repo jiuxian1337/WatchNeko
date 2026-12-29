@@ -2,6 +2,7 @@ package cc.watchneko.manager;
 
 import ac.grim.grimac.api.AbstractCheck;
 import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.checks.impl.aim.*;
 import cc.watchneko.checks.impl.aim.processor.AimProcessor;
 import cc.watchneko.checks.impl.aim.processor.Cinematic;
@@ -535,8 +536,19 @@ public class CheckManager {
     }
 
     public void onBlockPlace(final BlockPlace place) {
+        boolean debug = getBlockPlaceCheck(BlockRayCast.class).isDebug();
         for (BlockPlaceCheck check : blockPlaceChecks.values()) {
+            boolean wasCancelled = place.isCancelled();
             check.onBlockPlace(place);
+            if (debug && !wasCancelled && place.isCancelled()) {
+                LogUtil.info("[PlaceDebug] " + player.getName()
+                        + " cancelled-by=" + check.getClass().getSimpleName()
+                        + " pos=" + place.position
+                        + " face=" + place.getFace()
+                        + " seq=" + place.sequence
+                        + " hand=" + place.hand
+                        + " material=" + place.material);
+            }
         }
     }
 

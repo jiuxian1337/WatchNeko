@@ -13,6 +13,7 @@ import cc.watchneko.cloud.RecordingSessions;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.MovementCollisionSolver;
 import cc.watchneko.predictionengine.MovementCollisionSolver.GroundContact;
+import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.utils.anticheat.update.*;
 import cc.watchneko.utils.blockplace.BlockPlaceResult;
 import cc.watchneko.utils.blockplace.ConsumesBlockPlace;
@@ -922,7 +923,19 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
                 player.checkManager.onBlockPlace(blockPlace);
 
-                if (event.isCancelled() || blockPlace.isCancelled() || player.getSetbackTeleportUtil().shouldBlockMovement()) { // The player tried placing blocks in air/water
+                boolean shouldBlockMovement = player.getSetbackTeleportUtil().shouldBlockMovement();
+                if (event.isCancelled() || blockPlace.isCancelled() || shouldBlockMovement) { // The player tried placing blocks in air/water
+                    if (player.checkManager.getBlockPlaceCheck(BlockRayCast.class).isDebug()) {
+                        LogUtil.info("[PlaceDebug] " + player.getName()
+                                + " cancel-place eventCancelled=" + event.isCancelled()
+                                + " blockPlaceCancelled=" + blockPlace.isCancelled()
+                                + " shouldBlockMovement=" + shouldBlockMovement
+                                + " blockOffsets=" + player.getSetbackTeleportUtil().blockOffsets
+                                + " pos=" + blockPlace.position
+                                + " face=" + blockPlace.getFace()
+                                + " seq=" + blockPlace.sequence
+                                + " item=" + placedWith.getType());
+                    }
 
                     if (!event.isCancelled()) {
                         event.setCancelled(true);
