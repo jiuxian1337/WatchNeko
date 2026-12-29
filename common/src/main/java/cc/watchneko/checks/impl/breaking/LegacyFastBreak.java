@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.breaking;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -15,8 +14,6 @@ import com.github.retrooper.packetevents.util.Vector3i;
 
 @CheckData(name = "LegacyFastBreak", description = "Repeated same-tick completion of non-instant legacy block breaks", setback = -1)
 public final class LegacyFastBreak extends Check implements PacketCheck {
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
     private Vector3i started;
     private long tick;
@@ -25,15 +22,6 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
 
     public LegacyFastBreak(PlayerData player) {
         super(player);
-    }
-
-    @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("LegacyFastBreak.enabled", true);
-    }
-
-    public boolean isConfiguredEnabled() {
-        return configEnabled && isEnabled();
     }
 
     @Override
@@ -80,13 +68,11 @@ public final class LegacyFastBreak extends Check implements PacketCheck {
     }
 
     private boolean updateContext() {
-        boolean enabled = configEnabled;
-        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
-            appliedEnabled = enabled;
+        if (lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             reset();
         }
-        if (!isConfiguredEnabled() || player.disableGrim || isExemptPermission()
+        if (!isDetectionEnabled()
                 || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
                 || player.getClientVersion() != PacketEvents.getAPI().getServerManager().getVersion().toClientVersion()
                 || player.gamemode != GameMode.SURVIVAL

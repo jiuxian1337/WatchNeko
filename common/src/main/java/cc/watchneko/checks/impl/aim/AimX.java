@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.aim;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
@@ -19,13 +18,10 @@ import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "AimX", description = "Repeated proportional turns toward the compensated target", setback = -1)
 public final class AimX extends Check implements RotationCheck {
-    private static final double MAX_TARGET_SPREAD = Math.sin(Math.toRadians(1.5));
     private static final int WINDOW_SIZE = 40;
     private static final long MAX_GAP = TimeUnit.MILLISECONDS.toNanos(750);
     private static final long MAX_WINDOW_AGE = TimeUnit.SECONDS.toNanos(10);
 
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private PacketEntity lastTarget;
     private UUID world;
     private long lastTeleport;
@@ -46,15 +42,9 @@ public final class AimX extends Check implements RotationCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("AimX.enabled", true);
-    }
-
-    @Override
     public void process(RotationUpdate update) {
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || isExemptPermission()
-                || player.disableGrim || player.inVehicle() || player.isFlying || player.isGliding
+        if (!isDetectionEnabled()
+                || player.inVehicle() || player.isFlying || player.isGliding
                 || player.gamemode != GameMode.SURVIVAL && player.gamemode != GameMode.ADVENTURE
                 || player.packetStateData.lastPacketWasTeleport || player.packetStateData.horseInteractCausedForcedRotation
                 || !player.actionManager.hasAttackedSince(1_000)) {
@@ -65,12 +55,11 @@ public final class AimX extends Check implements RotationCheck {
 
         UUID currentWorld = player.getWorldUID();
         PacketEntity target = AimTargetTraceUtil.getPlayerTarget(player);
-        if (enabled != appliedEnabled || currentWorld == null || !currentWorld.equals(world)
+        if (currentWorld == null || !currentWorld.equals(world)
                 || target != lastTarget || player.lastServerTeleport != lastTeleport) {
             resetCorrelation();
             lastTarget = target;
             world = currentWorld;
-            appliedEnabled = enabled;
             lastTeleport = player.lastServerTeleport;
         }
         if (world == null || target == null || target.type != EntityTypes.PLAYER || target.riding != null
@@ -81,16 +70,11 @@ public final class AimX extends Check implements RotationCheck {
         // player position and the entity positions available at this point on the same connection.
         SimpleCollisionBox locations = target.getPossibleLocationBoxes();
         double distance = AimTargetTraceUtil.horizontalCenterDistance(player, locations);
-        if (!hasNarrowTarget(locations, distance)) return;
+        if (!AimTargetTraceUtil.hasNarrowTarget(locations, distance)) return;
         double targetYaw = AimTargetTraceUtil.directionToCenter(player, locations);
         double expected = MathUtil.getAngleDifference((float) targetYaw, update.getFrom().getYaw());
         double observed = MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw());
         sample(expected, observed, System.nanoTime());
-    }
-
-    static boolean hasNarrowTarget(SimpleCollisionBox locations, double distance) {
-        double radius = Math.hypot(locations.maxX - locations.minX, locations.maxZ - locations.minZ) / 2;
-        return distance >= 1 && distance <= 6 && radius <= distance * MAX_TARGET_SPREAD;
     }
 
     private void sample(double expected, double observed, long now) {

@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.autoclicker;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -18,8 +17,6 @@ import java.util.Locale;
 @CheckData(name = "AutoclickerE", description = "Repeated rapid right-click intervals", setback = -1)
 public final class AutoclickerE extends Check implements PacketCheck {
     private final ClickIntervals intervals = new ClickIntervals(32, 14, 140);
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
     private Mode mode;
     private int matchingWindows;
@@ -30,22 +27,15 @@ public final class AutoclickerE extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("AutoclickerE.enabled", true);
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         var type = event.getPacketType();
         boolean placement = type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT;
         boolean itemUse = type == PacketType.Play.Client.USE_ITEM;
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
-                || enabled != appliedEnabled || lastTeleport != player.lastServerTeleport
+        if (!isDetectionEnabled()
+                || lastTeleport != player.lastServerTeleport
                 || player.packetStateData.lastPacketWasTeleport || player.inVehicle()
                 || type == PacketType.Play.Client.HELD_ITEM_CHANGE || type == PacketType.Play.Client.CLICK_WINDOW
                 || type == PacketType.Play.Client.PLAYER_DIGGING) {
-            appliedEnabled = enabled;
             lastTeleport = player.lastServerTeleport;
             resetClicks();
             return;

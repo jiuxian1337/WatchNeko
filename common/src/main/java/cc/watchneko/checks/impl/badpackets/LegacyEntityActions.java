@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.badpackets;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -14,8 +13,6 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEn
 
 @CheckData(name = "LegacyEntityActions", description = "Repeated opposite movement actions within a legacy client tick", setback = -1)
 public final class LegacyEntityActions extends Check implements PacketCheck {
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
     private int sprint = -1;
     private int sneak = -1;
@@ -28,14 +25,8 @@ public final class LegacyEntityActions extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("LegacyEntityActions.enabled", true);
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
+        if (!isDetectionEnabled()
                 || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
                 || PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)
                 || player.inVehicle() || player.packetStateData.lastPacketWasTeleport
@@ -43,8 +34,7 @@ public final class LegacyEntityActions extends Check implements PacketCheck {
             reset();
             return;
         }
-        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
-            appliedEnabled = enabled;
+        if (lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             reset();
         }

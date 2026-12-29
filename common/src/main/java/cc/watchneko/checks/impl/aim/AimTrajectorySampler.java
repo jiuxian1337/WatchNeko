@@ -45,8 +45,6 @@ public final class AimTrajectorySampler {
     private long lastTeleport;
     private int lastRespawnTick;
     private double lastEyeHeight = Double.NaN;
-    private boolean periodConfigured = true;
-    private boolean brakeConfigured = true;
     private boolean checkPeriod;
     private boolean checkBraking;
     private String lastPeriodStatus;
@@ -114,10 +112,8 @@ public final class AimTrajectorySampler {
     }
 
     private boolean prepare() {
-        boolean currentPeriod = periodicity.isConfiguredEnabled();
-        boolean currentBrake = braking.isConfiguredEnabled();
-        String periodBlock = checkBlock(currentPeriod, periodicity);
-        String brakeBlock = checkBlock(currentBrake, braking);
+        String periodBlock = checkBlock(periodicity);
+        String brakeBlock = checkBlock(braking);
         boolean usePeriod = periodBlock == null;
         boolean useBrake = brakeBlock == null;
         if (!usePeriod && !useBrake) {
@@ -136,15 +132,12 @@ public final class AimTrajectorySampler {
 
         int respawnTick = player.getRespawnTick();
         boolean teleport = player.packetStateData.lastPacketWasTeleport;
-        if (usePeriod != checkPeriod || useBrake != checkBraking || periodConfigured != currentPeriod
-                || brakeConfigured != currentBrake || !currentWorld.equals(world)
+        if (usePeriod != checkPeriod || useBrake != checkBraking || !currentWorld.equals(world)
                 || lastTeleport != player.lastServerTeleport || respawnTick < lastRespawnTick || teleport) {
             reset();
         }
         checkPeriod = usePeriod;
         checkBraking = useBrake;
-        periodConfigured = currentPeriod;
-        brakeConfigured = currentBrake;
         world = currentWorld;
         lastTeleport = player.lastServerTeleport;
         lastRespawnTick = respawnTick;
@@ -153,8 +146,7 @@ public final class AimTrajectorySampler {
         return !teleport;
     }
 
-    private static String checkBlock(boolean configuredEnabled, Check check) {
-        if (!configuredEnabled) return "disabled-in-config";
+    private static String checkBlock(Check check) {
         if (!check.isEnabled()) return "missing-punishment-group";
         return check.isExemptPermission() ? "exempt-permission" : null;
     }

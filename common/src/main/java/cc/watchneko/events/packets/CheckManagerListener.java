@@ -585,8 +585,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
         AutoclickerD miningCadence = player.checkManager.getCheck(AutoclickerD.class);
         LegacyFastBreak legacyFastBreak = player.checkManager.getCheck(LegacyFastBreak.class);
         boolean recordBaritone = baritone.isConfiguredEnabled();
-        boolean recordCadence = miningCadence.isConfiguredEnabled();
-        boolean recordLegacyTiming = legacyFastBreak.isConfiguredEnabled();
+        boolean recordCadence = miningCadence.isEnabled();
+        boolean recordLegacyTiming = legacyFastBreak.isEnabled();
         if (recordBaritone || recordCadence || recordLegacyTiming) {
             boolean breakable = blockType != null && (action != DiggingAction.START_DIGGING || BREAKABLE.apply(blockType));
             boolean nonInstant = (recordCadence || recordLegacyTiming)

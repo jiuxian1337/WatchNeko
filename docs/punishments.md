@@ -37,7 +37,7 @@
 | `Hitboxes` | Reach、Hitboxes | 2 | **10** |
 | `BlockRayCast` | 放置、点击方块和挖掘的几何违规 | 5 | 25 |
 | `Aim` | 瞄准与行为分析 | 3 | **15** |
-| `BadPackets` | BadPackets、PacketOrder | 5 | 25 |
+| `BadPackets` | BadPackets、PacketOrder、`LegacyItemRelease`、`LegacyEntityActions` | 5 | 25 |
 | `Scaffold` | 自动搭桥 | 5 | 25 |
 | `Place` | 方块放置 | 5 | 25 |
 | `Break` | 方块破坏 | 5 | 25 |
@@ -272,7 +272,7 @@ checks:
 
 - 每一项是一个检测名
 - 常规检查按检测名或别名做不区分大小写的子串匹配
-- 下文的实验性搭桥、转向和输入时序检查须按全名加入处罚组
+- 下文的实验性搭桥检查须按全名加入处罚组
 - **加感叹号 `!` 表示排除**：
 
 ```yaml
@@ -298,16 +298,15 @@ checks:
 
 检测还有一个「别名」，两个名字**任一**匹配上就算匹配。所以 `AntiKB` 和 `AntiKnockback` 都能指向同一个检测。
 
-### 实验性搭桥和转向检查
+### 实验性搭桥检查
 
-升级时保留现有 `punishments.yml`。在 `Punishments` 下加入包含检查全名的告警组，即可记录两个检查的结果。
+升级时保留现有 `punishments.yml`。在 `Punishments` 下加入包含检查全名的告警组，即可记录检查结果。
 
 ```yaml
     ExperimentalBehavior:
         remove-violations-after: 300
         checks:
             - "ScaffoldF"
-            - "AimX"
         commands:
             - "1:1 [log]"
             - "1:1 [alert]"
@@ -315,22 +314,7 @@ checks:
 
 ### 输入时序检查
 
-已有服务器可以把下面的告警组加入 `Punishments`。组里的每项检查都使用全名。
-
-```yaml
-    InputTiming:
-        remove-violations-after: 300
-        checks:
-            - "AutoclickerC"
-            - "AutoclickerD"
-            - "AutoclickerE"
-            - "LegacyItemRelease"
-            - "LegacyEntityActions"
-            - "LegacyFastBreak"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-```
+`AutoclickerB`–`E`、`LegacyItemRelease` / `LegacyEntityActions`、`LegacyFastBreak` 与 `AimX` 已移出实验性，默认分别由 `Autoclicker`、`BadPackets`、`Break` 和 `Aim` 组匹配。
 
 ### `Misc` 段
 

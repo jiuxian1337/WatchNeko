@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.autoclicker;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -17,8 +16,6 @@ import java.util.Locale;
 @CheckData(name = "AutoclickerD", description = "Repeated starts and cancellations on the same block", setback = -1)
 public final class AutoclickerD extends Check implements PacketCheck {
     private static final int WINDOW_SIZE = 24;
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
 
     private Vector3i position;
@@ -36,15 +33,6 @@ public final class AutoclickerD extends Check implements PacketCheck {
 
     public AutoclickerD(PlayerData player) {
         super(player);
-    }
-
-    @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("AutoclickerD.enabled", true);
-    }
-
-    public boolean isConfiguredEnabled() {
-        return configEnabled && isEnabled();
     }
 
     @Override
@@ -118,13 +106,11 @@ public final class AutoclickerD extends Check implements PacketCheck {
     }
 
     private boolean updateContext() {
-        boolean enabled = configEnabled;
-        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
-            appliedEnabled = enabled;
+        if (lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             resetMining();
         }
-        if (!isConfiguredEnabled() || player.disableGrim || isExemptPermission() || player.gamemode != GameMode.SURVIVAL
+        if (!isDetectionEnabled() || player.gamemode != GameMode.SURVIVAL
                 || player.inVehicle() || player.packetStateData.lastPacketWasTeleport) {
             resetMining();
             return false;

@@ -57,7 +57,7 @@ public final class AimS extends Check implements RotationCheck {
         float yawTurn = MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw());
         float pitchTurn = update.getDeltaYRotABS();
         double error = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), (float) bearing));
-        if (!continuous || !AimX.hasNarrowTarget(locations, distance) || pitchTurn >= maxDeltaY
+        if (!continuous || !AimTargetTraceUtil.hasNarrowTarget(locations, distance) || pitchTurn >= maxDeltaY
                 || Math.abs(yawTurn) <= minDeltaX || error > 0.2 || Math.abs(yawTurn - targetTurn) > 0.3) {
             window.clear();
             buffer = Math.max(buffer - 0.5, 0);

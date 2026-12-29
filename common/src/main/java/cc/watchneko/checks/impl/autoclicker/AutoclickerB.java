@@ -14,13 +14,18 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "AutoclickerB", alternativeName = "AutoclickerF", description = "Repeated ordered combat attack intervals",
-        experimental = true, setback = -1)
+        setback = -1)
 public final class AutoclickerB extends Check implements PacketCheck {
     private static final long TELEPORT_GRACE_MS = 500;
     private static final long MIN_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
 
-    private volatile Settings settings;
-    private Settings activeSettings;
+    private volatile int windowSize = 24;
+    private volatile int requiredMatches = 2;
+    private volatile long maxGapNanos = TimeUnit.MILLISECONDS.toNanos(350);
+    private volatile long combatWindowNanos = TimeUnit.MILLISECONDS.toNanos(3000);
+    private volatile double minCorrelation = 0.95;
+    private volatile double maxRelativeError = 0.10;
+    private volatile double minDeviationNanos = 4_000_000;
     private double[] first;
     private double[] second;
     private int samples;
@@ -40,31 +45,27 @@ public final class AutoclickerB extends Check implements PacketCheck {
         double correlation = config.getDoubleElse("AutoclickerB.min-correlation", 0.95);
         double relativeError = config.getDoubleElse("AutoclickerB.max-relative-error", 0.10);
         double minimumDeviation = config.getDoubleElse("AutoclickerB.min-deviation-ms", 4.0);
-        settings = new Settings(
-                config.getBooleanElse("AutoclickerB.enabled", true),
-                Math.max(16, Math.min(96, config.getIntElse("AutoclickerB.window-size", 24))),
-                Math.max(1, Math.min(10, config.getIntElse("AutoclickerB.required-matches", 2))),
-                TimeUnit.MILLISECONDS.toNanos(Math.max(50, Math.min(1500, config.getIntElse("AutoclickerB.max-gap-ms", 350)))),
-                TimeUnit.MILLISECONDS.toNanos(Math.max(250, Math.min(10_000, config.getIntElse("AutoclickerB.combat-window-ms", 3000)))),
-                correlation > 0 && correlation <= 1 ? correlation : 0.95,
-                relativeError > 0 && relativeError < 1 ? relativeError : 0.10,
-                minimumDeviation > 0 && minimumDeviation <= 100 ? minimumDeviation * 1_000_000 : 4_000_000
-        );
+        windowSize = Math.max(16, Math.min(96, config.getIntElse("AutoclickerB.window-size", 24)));
+        requiredMatches = Math.max(1, Math.min(10, config.getIntElse("AutoclickerB.required-matches", 2)));
+        maxGapNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(50, Math.min(1500, config.getIntElse("AutoclickerB.max-gap-ms", 350))));
+        combatWindowNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(250, Math.min(10_000, config.getIntElse("AutoclickerB.combat-window-ms", 3000))));
+        minCorrelation = correlation > 0 && correlation <= 1 ? correlation : 0.95;
+        maxRelativeError = relativeError > 0 && relativeError < 1 ? relativeError : 0.10;
+        minDeviationNanos = minimumDeviation > 0 && minimumDeviation <= 100 ? minimumDeviation * 1_000_000 : 4_000_000;
     }
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        Settings current = settings;
-        if (!current.enabled || !isDetectionEnabled()
+        if (!isDetectionEnabled()
                 || player.inVehicle() || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.CREATIVE) {
             endCombat();
             return;
         }
-        if (activeSettings != current) {
+        int size = windowSize;
+        if (first == null || first.length != size) {
             endCombat();
-            activeSettings = current;
-            first = new double[current.windowSize];
-            second = new double[current.windowSize];
+            first = new double[size];
+            second = new double[size];
         }
         if (teleportTime != player.lastServerTeleport) {
             teleportTime = player.lastServerTeleport;
@@ -86,7 +87,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
         }
 
         long now = System.nanoTime();
-        if (inCombat && now - lastAttack > current.combatWindowNanos) {
+        if (inCombat && now - lastAttack > combatWindowNanos) {
             endCombat();
         }
         inCombat = true;
@@ -95,7 +96,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
         long interval = now - previousTime;
         previousTime = now;
         // Coalesced arrivals cannot establish the time between client swings.
-        if (!anchored || interval < MIN_INTERVAL_NANOS || interval > current.maxGapNanos) {
+        if (!anchored || interval < MIN_INTERVAL_NANOS || interval > maxGapNanos) {
             resetWindows();
             anchored = true;
             return;
@@ -108,12 +109,12 @@ public final class AutoclickerB extends Check implements PacketCheck {
         if (++samples < first.length + second.length) return;
 
         samples = 0;
-        String match = compare(first, second, current);
+        String match = compare(first, second);
         if (match == null) {
             consecutiveMatches = 0;
             return;
         }
-        if (++consecutiveMatches >= current.requiredMatches) {
+        if (++consecutiveMatches >= requiredMatches) {
             consecutiveMatches = 0;
             flagAndAlert(match);
         }
@@ -130,10 +131,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
         anchored = false;
     }
 
-    private record Settings(boolean enabled, int windowSize, int requiredMatches, long maxGapNanos, long combatWindowNanos,
-                            double minCorrelation, double maxRelativeError, double minDeviationNanos) {}
-
-    private static String compare(double[] first, double[] second, Settings settings) {
+    private String compare(double[] first, double[] second) {
         double firstSum = 0;
         double secondSum = 0;
         double absoluteError = 0;
@@ -143,7 +141,7 @@ public final class AutoclickerB extends Check implements PacketCheck {
             absoluteError += Math.abs(first[i] - second[i]);
         }
         double error = absoluteError / ((firstSum + secondSum) * 0.5);
-        if (error > settings.maxRelativeError) return null;
+        if (error > maxRelativeError) return null;
 
         double firstMean = firstSum / first.length;
         double secondMean = secondSum / second.length;
@@ -157,13 +155,13 @@ public final class AutoclickerB extends Check implements PacketCheck {
             secondSquares += b * b;
             products += a * b;
         }
-        double deviationFloor = first.length * settings.minDeviationNanos * settings.minDeviationNanos;
+        double deviationFloor = first.length * minDeviationNanos * minDeviationNanos;
         if (firstSquares < deviationFloor || secondSquares < deviationFloor) return null;
         double correlation = products / Math.sqrt(firstSquares * secondSquares);
-        if (correlation < settings.minCorrelation || followsShortPeriod(first, firstMean, firstSquares)
+        if (correlation < minCorrelation || followsShortPeriod(first, firstMean, firstSquares)
                 || followsShortPeriod(second, secondMean, secondSquares)) return null;
         return String.format(Locale.ROOT, "corr=%.3f, error=%.3f, intervals=%d",
-                Math.min(correlation, 1.0), error, settings.windowSize * 2);
+                Math.min(correlation, 1.0), error, first.length * 2);
     }
 
     private static boolean followsShortPeriod(double[] intervals, double mean, double totalSquares) {

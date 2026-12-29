@@ -624,9 +624,9 @@ AutoclickerA:
 
 ### `AutoclickerB` — 有序点击窗口
 
-`AutoclickerB.enabled` 默认为 `true`。它采集对有效目标的攻击包到达间隔，比较两段连续、互不重叠的窗口。检查会跳过近常量窗口和具有显著短周期节拍的窗口，过短或过长的间隔会中断采样。
+它采集对有效目标的攻击包到达间隔，比较两段连续、互不重叠的窗口。检查会跳过近常量窗口和具有显著短周期节拍的窗口，过短或过长的间隔会中断采样。
 
-随包配置通过 `InputTiming` 组记录和告警。保留自定义处罚文件的服务器可将 `AutoclickerB` 加入观察组。
+随包配置通过 `Autoclicker` 组匹配。保留自定义处罚文件的服务器可将 `AutoclickerB` 加入对应组。
 
 配置只有旧的 `AutoclickerF` 区段时，插件会将它迁移至 `AutoclickerB` 并保留设置。两个区段同时存在时使用 `AutoclickerB`。旧名仍可用于自定义处罚和权限。
 
@@ -664,7 +664,7 @@ AimS:
 
 ### `AimY` 和 `AimZ`
 
-适用于客户端和服务端均为原生 Java 1.8.x 的 PvP。两项默认开启，分别通过 `AimY.enabled` 和 `AimZ.enabled` 控制。
+适用于客户端和服务端均为原生 Java 1.8.x 的 PvP。两项默认由 `Aim` 处罚组启用。
 
 | 检查 | 判定依据 |
 |---|---|
@@ -896,35 +896,19 @@ experimental-checks: false
 
 实验性检测在提醒里会带一个 `*` 号（符号可以在 `messages.yml` 的 `experimental-symbol` 里改）。
 
-`AutoclickerB` 除自身的 `enabled` 外，还要把 `experimental-checks` 设为 `true` 才会运行。
-
 `PacketOrderP` 需要客户端刻结束包。在客户端关闭服务端容器后，如果同一刻再次点击同一个容器，检查会先确认该容器确实已关闭。处罚配置使用匹配 `PacketOrder` 的规则。
 
 `PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
 
 `AimD` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
 
-### `ScaffoldF` 和 `AimX`
+### `ScaffoldF`
 
-两个检查都需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包规则为每项单独记录和告警。 [处罚配置](punishments.md#实验性搭桥和转向检查)
+该检查需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。 [处罚配置](punishments.md#实验性搭桥检查)
 
 | 检查 | 判定依据 |
 |---|---|
 | `ScaffoldF` | 目标下方和侧边的地形存在空隙，后续方块依附近期已确认放置的方块。结合放置间隔、方向变化、脚下状态与转向量评分。 |
-| `AimX` | 持续攻击同一名玩家时，对齐补偿后的目标位置，比较实际水平转向与对准目标所需转向。要求多个采样窗口内的关系稳定。 |
-
-### 连点和旧版输入时序
-
-这些检查需要把 `experimental-checks` 设为 `true` 才会运行。启用时，`punishments.yml` 的处罚组需要列出检查全名。随包的 `InputTiming` 组只记录和告警。 [处罚配置](punishments.md#输入时序检查)
-
-| 检查 | 判定依据 |
-|---|---|
-| `AutoclickerC` | 在独立窗口内分析战斗挥手间隔的相邻差分与重复上界，并筛除落在原生客户端刻上的节奏。 |
-| `AutoclickerD` | 反复开始并取消挖掘同一非瞬挖方块，需有多次缺少主手挥手的证据。 |
-| `AutoclickerE` | 持续高速且规律的主手右键。物品使用与方块交互分别取样。 |
-| `LegacyItemRelease` | 原生 1.8 及更早连接在已知空闲期间反复发送物品释放动作。 |
-| `LegacyEntityActions` | 原生 1.8 及更早客户端在同一 tick 内重复发送相反的冲刺或潜行动作。 |
-| `LegacyFastBreak` | 在原生 1.8 及更早连接中，多次在同一客户端刻开始并完成原本需要持续挖掘的方块。 |
 
 > ⚠️ **实验性检测误报率可能较高**。开之前建议先配合 `verbose` 模式观察一段时间。
 

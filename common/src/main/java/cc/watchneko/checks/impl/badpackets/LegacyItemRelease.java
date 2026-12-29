@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.badpackets;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -17,8 +16,6 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPl
 @CheckData(name = "LegacyItemRelease", description = "Repeated item releases from a known idle state", setback = -1)
 public final class LegacyItemRelease extends Check implements PacketCheck {
     private static final int REQUIRED_IDLE_TICKS = 5;
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
     private boolean possibleUse;
     private int idleTicks;
@@ -31,14 +28,8 @@ public final class LegacyItemRelease extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("LegacyItemRelease.enabled", true);
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
+        if (!isDetectionEnabled()
                 || player.getClientVersion().isNewerThan(ClientVersion.V_1_8)
                 || PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)
                 || player.gamemode != GameMode.SURVIVAL && player.gamemode != GameMode.ADVENTURE
@@ -47,8 +38,7 @@ public final class LegacyItemRelease extends Check implements PacketCheck {
             reset();
             return;
         }
-        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
-            appliedEnabled = enabled;
+        if (lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             reset();
         }

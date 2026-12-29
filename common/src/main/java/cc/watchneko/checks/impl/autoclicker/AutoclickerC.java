@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.autoclicker;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -18,8 +17,6 @@ import java.util.concurrent.TimeUnit;
 public final class AutoclickerC extends Check implements PacketCheck {
     private static final long COMBAT_GAP = TimeUnit.MILLISECONDS.toNanos(1_500);
     private final ClickIntervals intervals = new ClickIntervals(64, 12, 325);
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private long lastTeleport;
     private long lastAttack;
     private boolean inCombat;
@@ -31,21 +28,14 @@ public final class AutoclickerC extends Check implements PacketCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("AutoclickerC.enabled", true);
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || player.disableGrim || isExemptPermission()
+        if (!isDetectionEnabled()
                 || player.inVehicle() || player.gamemode == GameMode.SPECTATOR || player.gamemode == GameMode.CREATIVE
                 || player.packetStateData.lastPacketWasTeleport) {
             endCombat();
             return;
         }
-        if (enabled != appliedEnabled || lastTeleport != player.lastServerTeleport) {
-            appliedEnabled = enabled;
+        if (lastTeleport != player.lastServerTeleport) {
             lastTeleport = player.lastServerTeleport;
             endCombat();
         }
