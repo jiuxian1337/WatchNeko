@@ -119,6 +119,17 @@ public class TeamHandler extends Check implements PacketCheck {
         }
 
         skipComponent(wrapper); // display name
+        if (wrapper.getServerVersion().isNewerThanOrEquals(ServerVersion.V_26_2)) {
+            skipComponent(wrapper); // prefix
+            skipComponent(wrapper); // suffix
+            wrapper.readEnum(WrapperPlayServerTeams.NameTagVisibility.class);
+            WrapperPlayServerTeams.CollisionRule collisionRule = wrapper.readEnum(WrapperPlayServerTeams.CollisionRule.class);
+            if (wrapper.readBoolean()) {
+                wrapper.readVarInt(); // color
+            }
+            wrapper.readByte(); // options
+            return collisionRule == null ? WrapperPlayServerTeams.CollisionRule.ALWAYS : collisionRule;
+        }
         wrapper.readByte(); // options
 
         WrapperPlayServerTeams.CollisionRule collisionRule;
