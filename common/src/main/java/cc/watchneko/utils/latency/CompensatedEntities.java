@@ -176,6 +176,11 @@ public class CompensatedEntities {
 
                 // The server can set the player's sprinting attribute
                 hasSprintingAttributeEnabled = found;
+                player.uncertaintyHandler.sprintAttributeDesynced = (found != player.isSprinting);
+                if (!player.uncertaintyHandler.sprintAttributeDesynced) {
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                }
                 break;
             }
         }

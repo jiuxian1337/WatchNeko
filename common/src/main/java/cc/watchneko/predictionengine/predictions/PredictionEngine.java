@@ -122,7 +122,11 @@ public class PredictionEngine {
         }
 
         player.updateVelocityMovementSkipping();
-        player.couldSkipTick = player.couldSkipTick || player.pointThreeEstimator.determineCanSkipTick(speed, init);
+        float pointThreeSpeed = player.uncertaintyHandler.testingUncertainSprintSpeed
+                && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)
+                ? Math.max(speed, player.uncertaintyHandler.uncertainSprintMoveSpeed)
+                : speed;
+        player.couldSkipTick = player.couldSkipTick || player.pointThreeEstimator.determineCanSkipTick(pointThreeSpeed, init);
 
         // Remember, we must always try to predict explosions or knockback
         // If the player didn't skip their tick... then we can do predictions
@@ -208,11 +212,21 @@ public class PredictionEngine {
             boolean measurable = player.movementSimulation.canJudgeMovement();
 
             if (measurable && clientVelAfterInput.isKnockback()) {
-                player.checkManager.getKnockbackHandler().handlePredictionAnalysis(Math.sqrt(player.uncertaintyHandler.reduceOffset(resultAccuracy)));
+                player.checkManager.getKnockbackHandler().handlePredictionAnalysis(player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy)));
             }
 
             if (measurable && clientVelAfterInput.isExplosion()) {
-                player.checkManager.getExplosionHandler().handlePredictionAnalysis(Math.sqrt(player.uncertaintyHandler.reduceOffset(resultAccuracy)));
+                player.checkManager.getExplosionHandler().handlePredictionAnalysis(player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy)));
+            }
+
+            if (measurable && player.uncertaintyHandler.testingUncertainSprintSpeed
+                    && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)) {
+                double candidateOffset = player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy));
+                if (clientVelAfterInput.isUncertainSprint()) {
+                    player.uncertaintyHandler.uncertainSprintSpeedOffset = Math.min(player.uncertaintyHandler.uncertainSprintSpeedOffset, candidateOffset);
+                } else {
+                    player.uncertaintyHandler.uncertainWalkSpeedOffset = Math.min(player.uncertaintyHandler.uncertainWalkSpeedOffset, candidateOffset);
+                }
             }
 
             // This allows us to always check the percentage of knockback taken
@@ -234,7 +248,7 @@ public class PredictionEngine {
             // Unlike knockback/explosions, there is no reason to force collisions to run to check it.
             // As not flipping item is preferred... it gets ran before any other options
             if (measurable && player.packetStateData.isSlowedByUsingItem() && !clientVelAfterInput.isFlipItem()) {
-                player.checkManager.getNoSlow().handlePredictionAnalysis(Math.sqrt(player.uncertaintyHandler.reduceOffset(resultAccuracy)));
+                player.checkManager.getNoSlow().handlePredictionAnalysis(player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy)));
             }
 
             if (player.checkManager.getKnockbackHandler().shouldIgnoreForPrediction(clientVelAfterInput) ||
@@ -256,8 +270,10 @@ public class PredictionEngine {
                 bestInput = score;
             }
 
-            // Close enough, there's no reason to continue our predictions (if either kb or explosion will flag, continue searching)
-            if (bestInput < 1e-5 * 1e-5 && !player.checkManager.getKnockbackHandler().wouldFlag() && !player.checkManager.getExplosionHandler().wouldFlag()) {
+            // Close enough, there's no reason to continue our predictions (if either kb, explosion, or uncertain sprint needs full evaluation, continue searching)
+            boolean keepSearchingForSprintBranch = player.uncertaintyHandler.testingUncertainSprintSpeed
+                    && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed);
+            if (!keepSearchingForSprintBranch && bestInput < 1e-5 * 1e-5 && !player.checkManager.getKnockbackHandler().wouldFlag() && !player.checkManager.getExplosionHandler().wouldFlag()) {
                 break;
             }
         }
@@ -820,6 +836,9 @@ public class PredictionEngine {
         }
 
         boolean itemSlowdown = player.packetStateData.isSlowedByUsingItem();
+        boolean testSprintSpeed = player.uncertaintyHandler.testingUncertainSprintSpeed
+                && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed);
+        float altSprintSpeed = player.uncertaintyHandler.uncertainSprintMoveSpeed;
         for (int loopSlowed = 0; loopSlowed <= 1; loopSlowed++) {
             // Loop twice for the using item status if the player is using a trident
             // (Or in the future mojang desync's with another item and we can't be sure)
@@ -838,17 +857,10 @@ public class PredictionEngine {
                                 if (applyStuckSpeed == 0 && player.isForceStuckSpeed()) break;
 
                                 Vector3dm input = transformInputsToVector(player, new Vector3dm(strafe, 0, forward), itemSlowdown ^ flippedItem);
-                                VectorData result = new VectorData(possibleLastTickOutput.vector.clone()
-                                        .add(getMovementResultFromInput(player, input, speed, player.xRot)),
-                                        possibleLastTickOutput, VectorData.VectorType.InputResult);
-                                result.input = input;
-                                if (applyStuckSpeed != 0) {
-                                    result = result.returnNewModified(result.vector.clone().multiply(player.stuckSpeedMultiplier), VectorData.VectorType.StuckMultiplier);
+                                addInputCandidate(player, possibleLastTickOutput, input, speed, applyStuckSpeed, flippedItem, false, returnVectors);
+                                if (testSprintSpeed) {
+                                    addInputCandidate(player, possibleLastTickOutput, input, altSprintSpeed, applyStuckSpeed, flippedItem, true, returnVectors);
                                 }
-                                result = result.returnNewModified(handleOnClimbable(result.vector.clone(), player), VectorData.VectorType.Climbable);
-                                if (flippedItem)
-                                    result = result.returnNewModified(VectorData.VectorType.Flip_Use_Item);
-                                returnVectors.add(result);
                             }
                         }
                     }
@@ -860,6 +872,26 @@ public class PredictionEngine {
             // Who would notice a tick of non-slow movement when netcode is so terrible that it just looks normal
             player.isSlowMovement = !player.isSlowMovement;
         }
+    }
+
+    private void addInputCandidate(PlayerData player, VectorData possibleLastTickOutput, Vector3dm input,
+                                   float moveSpeed, int applyStuckSpeed, boolean flippedItem,
+                                   boolean uncertainSprint, List<VectorData> returnVectors) {
+        VectorData result = new VectorData(possibleLastTickOutput.vector.clone()
+                .add(getMovementResultFromInput(player, input, moveSpeed, player.xRot)),
+                possibleLastTickOutput, VectorData.VectorType.InputResult);
+        result.input = input;
+        if (applyStuckSpeed != 0) {
+            result = result.returnNewModified(result.vector.clone().multiply(player.stuckSpeedMultiplier), VectorData.VectorType.StuckMultiplier);
+        }
+        result = result.returnNewModified(handleOnClimbable(result.vector.clone(), player), VectorData.VectorType.Climbable);
+        if (flippedItem) {
+            result = result.returnNewModified(VectorData.VectorType.Flip_Use_Item);
+        }
+        if (uncertainSprint) {
+            result = result.returnNewModified(VectorData.VectorType.UncertainSprint);
+        }
+        returnVectors.add(result);
     }
 
     public boolean canSwimHop(PlayerData player) {

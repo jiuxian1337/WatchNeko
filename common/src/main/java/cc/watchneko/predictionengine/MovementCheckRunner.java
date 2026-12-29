@@ -337,6 +337,11 @@ public class MovementCheckRunner extends Check implements PositionCheck {
 
         if (player.isSprinting != player.lastSprinting) {
             player.compensatedEntities.hasSprintingAttributeEnabled = player.isSprinting;
+            if (!player.inVehicle()) {
+                player.uncertaintyHandler.sprintAttributeDesynced = false;
+                player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+            }
         }
 
         player.lastJumping = player.isJumping;
@@ -368,17 +373,43 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         //
         // Sprinting status itself does not desync, only the attribute as mojang forgot that the server
         // can change the attribute
+        player.uncertaintyHandler.testingUncertainSprintSpeed = false;
+        player.uncertaintyHandler.uncertainSprintMoveSpeed = Float.NaN;
+        player.uncertaintyHandler.uncertainWalkSpeedOffset = Double.MAX_VALUE;
+        player.uncertaintyHandler.uncertainSprintSpeedOffset = Double.MAX_VALUE;
         if (!player.inVehicle()) {
-            boolean guessSprint = !player.uncertaintyHandler.lastSprintChange.hasOccurredSince(2)
-                            && !player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(2)
-                            && player.isSprinting;
-            // 1.8 has no sprinting *attribute*: the client's sprint state is the only signal, and using the
-            // attribute there desyncs on every speed change. 1.9+ keeps the attribute path because its
-            // desync is rarer (and shaped differently, see Grim issue #2946).
-            boolean fixedSprint = player.getClientVersion().isOlderThan(ClientVersion.V_1_9)
-                    ? player.isSprinting
-                    : player.compensatedEntities.hasSprintingAttributeEnabled || guessSprint;
-            player.speed += fixedSprint ? player.speed * 0.3f : 0;
+            if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) {
+                // 1.8 has no sprinting *attribute*: the client's sprint state is the only signal, and using the
+                // attribute there desyncs on every speed change.
+                player.speed += player.isSprinting ? player.speed * 0.3f : 0;
+            } else {
+                boolean desyncedNoAttr = player.uncertaintyHandler.sprintAttributeDesynced
+                        && player.isSprinting
+                        && !player.compensatedEntities.hasSprintingAttributeEnabled;
+                if (desyncedNoAttr) {
+                    if (player.maxAttackSlow > 0) {
+                        // MC-30403 / 1.21.5+ vehicle sprint desync: attacking can run Player#attack setSprinting(false)
+                        // followed by same-tick LocalPlayer#aiStep setSprinting(true), restoring SPEED_MODIFIER_SPRINTING
+                        // without sending any ENTITY_ACTION packet.
+                        player.uncertaintyHandler.sprintAttributeCanRefresh = true;
+                        player.uncertaintyHandler.sprintRefreshProbeTicks = 20;
+                    } else if (player.uncertaintyHandler.lastVehicleSwitch.hasOccurredSince(0)
+                            && !player.uncertaintyHandler.sprintAttributeCanRefresh) {
+                        player.uncertaintyHandler.sprintAttributeCanRefresh = true;
+                        player.uncertaintyHandler.sprintRefreshProbeTicks = 3;
+                    }
+                } else if (!player.isSprinting || player.compensatedEntities.hasSprintingAttributeEnabled) {
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                }
+
+                if (desyncedNoAttr && player.uncertaintyHandler.sprintAttributeCanRefresh) {
+                    // Keep base walk speed on player.speed; MovementTicker/PredictionEngine evaluates both 1.0x and 1.3x.
+                    player.uncertaintyHandler.testingUncertainSprintSpeed = true;
+                } else {
+                    player.speed += player.compensatedEntities.hasSprintingAttributeEnabled ? player.speed * 0.3f : 0;
+                }
+            }
         }
 
         boolean clientClaimsRiptide = player.packetStateData.tryingToRiptide;
@@ -592,6 +623,32 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         if (setbacks.blockOffsets) offset = 0;
 
         wasChecked &= usablePosition && !setbacks.blockOffsets;
+        if (player.uncertaintyHandler.testingUncertainSprintSpeed) {
+            if (wasChecked && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)
+                    && !player.skippedTickInActualMovement) {
+                double walkErr = player.uncertaintyHandler.uncertainWalkSpeedOffset;
+                double sprintErr = player.uncertaintyHandler.uncertainSprintSpeedOffset;
+                if (sprintErr < 1e-3 && walkErr > 0.01) {
+                    // Client confirmed at 1.3x sprint speed; lock attribute back on and exit desync state.
+                    player.compensatedEntities.hasSprintingAttributeEnabled = true;
+                    player.uncertaintyHandler.sprintAttributeDesynced = false;
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                } else if (walkErr < 1e-3 && sprintErr > 0.01) {
+                    // Client confirmed still at 1.0x walk speed; close probe until next attack or sprint packet.
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                } else if (--player.uncertaintyHandler.sprintRefreshProbeTicks <= 0) {
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                }
+            } else if (--player.uncertaintyHandler.sprintRefreshProbeTicks <= 0) {
+                player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+            }
+            player.uncertaintyHandler.testingUncertainSprintSpeed = false;
+            player.uncertaintyHandler.uncertainSprintMoveSpeed = Float.NaN;
+        }
         if (reportedPosition && (player.skippedTickInActualMovement || !wasChecked))
             player.uncertaintyHandler.lastPointThree.reset();
 

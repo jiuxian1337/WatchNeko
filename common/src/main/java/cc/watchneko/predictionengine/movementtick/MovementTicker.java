@@ -455,6 +455,10 @@ public class MovementTicker {
             if (player.depthStriderLevel > 0.0F) {
                 final float divisor = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21) ? 1.0F : 3.0F;
                 swimFriction += (0.54600006F - swimFriction) * player.depthStriderLevel / divisor;
+                if (player.uncertaintyHandler.testingUncertainSprintSpeed && !player.inVehicle()) {
+                    double sprintSpeed = player.speed + player.speed * 0.3f;
+                    player.uncertaintyHandler.uncertainSprintMoveSpeed = 0.02F + (float) ((sprintSpeed - 0.02F) * player.depthStriderLevel / divisor);
+                }
                 swimSpeed += (player.speed - swimSpeed) * player.depthStriderLevel / divisor;
             }
 

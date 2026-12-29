@@ -46,9 +46,10 @@ public class GrimLog implements BuildableCommand {
             urlConn.setRequestMethod("POST");
             urlConn.addRequestProperty("User-Agent", "WatchNeko/" + WatchNekoAPI.INSTANCE.getExternalAPI().getGrimVersion());
             urlConn.addRequestProperty("Content-Type", type); // Not really yaml, but looks nicer than plaintext
-            urlConn.setRequestProperty("Content-Length", Integer.toString(log.length()));
+            byte[] payload = log.getBytes(StandardCharsets.UTF_8);
+            urlConn.setRequestProperty("Content-Length", Integer.toString(payload.length));
             try (OutputStream stream = urlConn.getOutputStream()) {
-                stream.write(log.getBytes(StandardCharsets.UTF_8));
+                stream.write(payload);
             }
             final int response = urlConn.getResponseCode();
             if (response == HttpURLConnection.HTTP_CREATED) {

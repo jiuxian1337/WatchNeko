@@ -29,6 +29,10 @@ public class MovementTickerPlayer extends MovementTicker {
 
     @Override
     public void doNormalMove(float blockFriction) {
+        if (player.uncertaintyHandler.testingUncertainSprintSpeed && player.lastOnGround && !player.inVehicle()) {
+            double sprintSpeed = player.speed + player.speed * 0.3f;
+            player.uncertaintyHandler.uncertainSprintMoveSpeed = (float) (sprintSpeed * (0.21600002f / (blockFriction * blockFriction * blockFriction)));
+        }
         new PredictionEngineNormal().guessBestMovement(BlockProperties.getFrictionInfluencedSpeed(blockFriction, player), player);
     }
 }

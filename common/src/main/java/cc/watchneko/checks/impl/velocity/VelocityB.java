@@ -38,7 +38,6 @@ public class VelocityB extends Check implements PostPredictionCheck {
     boolean explosionPointThree = false;
 
     double offsetToFlag;
-    double setbackVL;
 
     public VelocityB(PlayerData player) {
         super(player);
@@ -124,7 +123,10 @@ public class VelocityB extends Check implements PostPredictionCheck {
 
     public boolean shouldIgnoreForPrediction(VectorData data) {
         if (data.isExplosion() && data.isFirstBreadExplosion()) {
-            return player.firstBreadExplosion.offset > offsetToFlag;
+            if (player.firstBreadExplosion == null) return false;
+            double firstBreadTolerance = Math.max(offsetToFlag,
+                    Math.min(0.03, player.firstBreadExplosion.vector.length() * 0.5));
+            return player.firstBreadExplosion.offset > firstBreadTolerance;
         }
         return false;
     }
@@ -195,7 +197,10 @@ public class VelocityB extends Check implements PostPredictionCheck {
             firstBreadMap.poll(); // Remove from map so we don't pull it again
         }
 
-        if (wasZero || player.predictedVelocity.isExplosion() ||
+        if (minTrans < kbTrans && player.predictedVelocity.isKnockback()) {
+            // A newer ENTITY_VELOCITY packet overwrote this explosion on the client; VelocityA validates that tick.
+            forceExempt();
+        } else if (wasZero || player.predictedVelocity.isExplosion() ||
                 (minTrans < kbTrans)) {
             // Unsure knockback was taken
             if (player.firstBreadExplosion != null) {
@@ -264,8 +269,6 @@ public class VelocityB extends Check implements PostPredictionCheck {
     @Override
     public void onReload(ConfigManager config) {
         offsetToFlag = config.getDoubleElse("VelocityB.threshold", 0.00001);
-        setbackVL = config.getDoubleElse("VelocityB.setbackvl", 10);
-        if (setbackVL == -1) setbackVL = Double.MAX_VALUE;
     }
 
 }

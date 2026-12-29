@@ -90,6 +90,17 @@ public class UncertaintyHandler {
     public LastInstance lastStuckEast;
     public LastInstance lastSprintChange;
     public LastInstance lastVehicleSwitch;
+    // True when the client's SPEED_MODIFIER_SPRINTING attribute may be out of sync with player.isSprinting
+    // (MC-30403 vehicle dismount, 1.21.5+ silent sprint stop on non-steered vehicles, or MC-69459 attribute packets).
+    public boolean sprintAttributeDesynced = false;
+    // True when a desynced player may have silently re-applied the sprint attribute without sending ENTITY_ACTION
+    // (e.g., same-tick Player#attack setSprinting(false) -> LocalPlayer#aiStep setSprinting(true)).
+    public boolean sprintAttributeCanRefresh = false;
+    public int sprintRefreshProbeTicks = 0;
+    public boolean testingUncertainSprintSpeed = false;
+    public float uncertainSprintMoveSpeed = Float.NaN;
+    public double uncertainWalkSpeedOffset = Double.MAX_VALUE;
+    public double uncertainSprintSpeedOffset = Double.MAX_VALUE;
     public double lastHorizontalOffset = 0;
     public double lastVerticalOffset = 0;
 

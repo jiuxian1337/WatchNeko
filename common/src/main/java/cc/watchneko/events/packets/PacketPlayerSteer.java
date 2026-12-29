@@ -154,6 +154,9 @@ public class PacketPlayerSteer extends PacketListenerAbstract {
             if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
                 player.compensatedEntities.hasSprintingAttributeEnabled = false;
                 player.lastSprinting = false;
+                player.uncertaintyHandler.sprintAttributeDesynced = true;
+                player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
             }
         }
 

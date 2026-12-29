@@ -897,11 +897,18 @@ public class PlayerData implements GrimUser {
 
         latencyUtils.addRealTimeTask(lastTransactionSent.get(), () -> {
             this.vehicleData.wasVehicleSwitch = true;
-            // Pre-1.14 players desync sprinting attribute when in vehicle to be false, sprinting itself doesn't change
-            // 1.21.5 introduced this again! (only in minecarts?)
+            // Pre-1.14 players desync sprinting attribute when in vehicle to be false, sprinting itself doesn't change.
+            // 1.9-1.19.3 can also hit MC-30403 (sprinting not canceled on dismount), and 1.21.5+ re-introduced
+            // silent sprint stop on non-steered vehicles / minecarts.
             if (getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14) ||
                     (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5) && EntityTypes.MINECART == entityType)) {
                 compensatedEntities.hasSprintingAttributeEnabled = false;
+                uncertaintyHandler.sprintAttributeDesynced = true;
+                uncertaintyHandler.sprintAttributeCanRefresh = false;
+                uncertaintyHandler.sprintRefreshProbeTicks = 0;
+            } else if (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
+                    && getClientVersion().isOlderThan(ClientVersion.V_1_19_4)) {
+                uncertaintyHandler.sprintAttributeDesynced = true;
             }
         });
     }

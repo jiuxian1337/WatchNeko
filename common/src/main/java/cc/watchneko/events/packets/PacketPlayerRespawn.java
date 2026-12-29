@@ -7,6 +7,7 @@ import cc.watchneko.checks.impl.badpackets.BadPacketsG;
 import cc.watchneko.checks.impl.badpackets.BadPacketsH;
 import cc.watchneko.checks.impl.badpackets.BadPacketsM;
 import cc.watchneko.checks.impl.combat.EntityActionProcessor;
+import cc.watchneko.checks.impl.breaking.FastBreak;
 import cc.watchneko.checks.impl.elytra.ElytraC;
 import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.player.PlayerData;
@@ -201,11 +202,17 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                     }
                 } else if (player.vehicleData.lastDummy) {
                     player.isSprinting = player.lastSprinting;
+                    if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
+                        player.uncertaintyHandler.sprintAttributeDesynced = true;
+                        player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                        player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+                    }
                 }
 
                 player.checkManager.getPacketCheck(BadPacketsE.class).handleRespawn(); // Reminder ticks reset
                 player.checkManager.getPacketCheck(BadPacketsG.class).handleRespawn();
                 player.checkManager.getPacketCheck(BadPacketsM.class).handleRespawn();
+                player.checkManager.getCheck(FastBreak.class).resetDestroyDelay();
                 player.packetStateData.pendingRaycast = false;
                 player.checkManager.getPacketCheck(EntityActionProcessor.class).clearRaycasts();
                 player.checkManager.getBlockPlaceCheck(BlockRayCast.class).onWorldChange();
@@ -256,6 +263,9 @@ public class PacketPlayerRespawn extends PacketListenerAbstract {
                     // Reset attributes if not kept
                     player.compensatedEntities.self.resetAttributes();
                     player.compensatedEntities.hasSprintingAttributeEnabled = false;
+                    player.uncertaintyHandler.sprintAttributeDesynced = player.isSprinting;
+                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
                 }
             };
             if (unified) {
