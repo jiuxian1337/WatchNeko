@@ -27,7 +27,8 @@ public class DetectionContext {
     private float lastDeltaYaw;
     private float lastDeltaPitch;
     private float lastOptimalYaw;
-    private long lastMovementUpdateTime;
+    private static final double TICK_SECONDS = 0.05;
+    private boolean hasPreviousMovement;
     private double previousYaw;
     private double previousPitch;
     private double previousYawVelocity;
@@ -39,32 +40,29 @@ public class DetectionContext {
         this.playerData = playerData;
     }
 
-    public void updateMovementData(double currentYaw, double currentPitch, long currentTime) {
-        if (lastMovementUpdateTime == 0) {
-            lastMovementUpdateTime = currentTime;
+    public void updateMovementData(double currentYaw, double currentPitch) {
+        if (!hasPreviousMovement) {
+            hasPreviousMovement = true;
             previousYaw = currentYaw;
             previousPitch = currentPitch;
             return;
         }
-        double deltaTime = (currentTime - lastMovementUpdateTime) / 1000.0;
-        if (deltaTime <= 0) {
-            return;
-        }
-        double currentYawVelocity = calculateAngularVelocity(previousYaw, currentYaw, deltaTime);
-        double currentPitchVelocity = calculateAngularVelocity(previousPitch, currentPitch, deltaTime);
-        yawAcceleration = (currentYawVelocity - previousYawVelocity) / deltaTime;
-        pitchAcceleration = (currentPitchVelocity - previousPitchVelocity) / deltaTime;
+        double currentYawVelocity = MathUtil.getAngleDifference((float) currentYaw, (float) previousYaw) / TICK_SECONDS;
+        double currentPitchVelocity = (currentPitch - previousPitch) / TICK_SECONDS;
+        yawAcceleration = (currentYawVelocity - previousYawVelocity) / TICK_SECONDS;
+        pitchAcceleration = (currentPitchVelocity - previousPitchVelocity) / TICK_SECONDS;
         previousYawVelocity = currentYawVelocity;
         previousYaw = currentYaw;
         previousPitchVelocity = currentPitchVelocity;
         previousPitch = currentPitch;
-        lastMovementUpdateTime = currentTime;
     }
 
-    private double calculateAngularVelocity(double previousAngle, double currentAngle, double deltaTime) {
-        double delta = currentAngle - previousAngle;
-        delta = (delta + 180) % 360 - 180;
-        return delta / deltaTime;
+    public void resetMovementData() {
+        hasPreviousMovement = false;
+        previousYawVelocity = 0;
+        previousPitchVelocity = 0;
+        yawAcceleration = 0;
+        pitchAcceleration = 0;
     }
 
     public void flagDetection(AimDetectionStrategy strategy, String reason) {

@@ -29,7 +29,6 @@ public class AimV extends Check implements PacketCheck {
         detectionStrategies = List.of(
                 new AccelerationDetection(),
                 new AimPathAnalysis(),
-                new CorrelationAnalysis(),
                 new CoordinationDetection(),
                 new FrictionDetection()
         );
@@ -42,6 +41,9 @@ public class AimV extends Check implements PacketCheck {
         if (player.packetStateData.lastPacketWasTeleport || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
                 || !player.cameraEntity.isSelf() || player.inVehicle()) {
             resetDetectionStrategies();
+            return;
+        }
+        if (!new WrapperPlayClientPlayerFlying(event).hasRotationChanged()) {
             return;
         }
         if (!shouldModifyPackets()) {
@@ -86,7 +88,7 @@ public class AimV extends Check implements PacketCheck {
         }
         final float movedYaw = (float) MathUtil.getAngleDifference(player.getYaw(), player.getLastYaw());
         final float movedPitch = player.getPitch() - player.getLastPitch();
-        context.updateMovementData(profile.getYaw(), profile.getPitch(), time());
+        context.updateMovementData(profile.getYaw(), profile.getPitch());
         context.updateRotation(new Rotation(profile.getYaw(), profile.getPitch()));
         context.updateRotationDelta(new Rotation(movedYaw, movedPitch));
     }
@@ -98,12 +100,15 @@ public class AimV extends Check implements PacketCheck {
     }
 
     private void resetDetectionStrategies() {
+        rotations.clear();
+        context.resetMovementData();
         for (AimDetectionStrategy strategy : detectionStrategies) {
             strategy.reset();
         }
     }
 
     private void resetDetectionStrategiesChangeTarget() {
+        context.resetMovementData();
         for (AimDetectionStrategy strategy : detectionStrategies) {
             strategy.changeTarget();
         }

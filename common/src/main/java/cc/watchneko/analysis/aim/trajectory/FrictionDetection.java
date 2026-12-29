@@ -1,81 +1,23 @@
 package cc.watchneko.analysis.aim.trajectory;
 
 import cc.watchneko.player.PlayerData;
-import cc.watchneko.utils.math.MathUtil;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Queue;
 
 public class FrictionDetection implements AimDetectionStrategy {
-    private final Queue<Double> yawVelocities = new ArrayDeque<>(10);
-    private final Queue<Double> pitchVelocities = new ArrayDeque<>(10);
     private final Queue<Double> yawDeltas = new ArrayDeque<>(20);
     private final Queue<Double> pitchDeltas = new ArrayDeque<>(20);
-    private double buffer1 = 0;
-    private double buffer2 = 0;
     private double buffer3 = 0;
-    private double lastYawVelocity = 0;
-    private double lastPitchVelocity = 0;
     private double lastYawAcceleration = 0;
     private double lastPitchAcceleration = 0;
 
     @Override
     public void detect(PlayerData profile, DetectionContext context) {
-        double currentYawVelocity = context.getPreviousYawVelocity();
-        double currentPitchVelocity = context.getPreviousPitchVelocity();
         double currentYawAcceleration = context.getYawAcceleration();
         double currentPitchAcceleration = context.getPitchAcceleration();
         int senv = profile.calculateSensitivity();
-
-        yawVelocities.add(currentYawVelocity);
-        pitchVelocities.add(currentPitchVelocity);
-        if (yawVelocities.size() > 15) yawVelocities.poll();
-        else return;
-        if (pitchVelocities.size() > 15) pitchVelocities.poll();
-        else return;
-
-        double decelerationYaw = 0;
-        double decelerationPitch = 0;
-        boolean flagged = false;
-        if (Math.abs(lastYawVelocity) > 30 && Math.abs(currentYawVelocity) < 5) {
-            double expectedDeceleration = -lastYawVelocity;
-            decelerationYaw = Math.abs(currentYawVelocity - expectedDeceleration);
-            if (decelerationYaw > 200) {
-                flagged = true;
-            }
-        } else if (Math.abs(lastPitchVelocity) > 30 && Math.abs(currentPitchVelocity) < 5) {
-            double expectedDeceleration = -lastPitchVelocity;
-            decelerationPitch = Math.abs(currentPitchVelocity - expectedDeceleration);
-            if (decelerationPitch > 200) {
-                flagged = true;
-            }
-        }
-        if (flagged) {
-            if (buffer1++ > 2) {
-                // keep original commented branch
-            }
-        } else {
-            buffer1 = Math.max(buffer1 - 0.02, 0);
-        }
-
-        if ((Math.abs(currentYawVelocity) > 100 || Math.abs(currentPitchVelocity) > 100)) {
-            double correlation = MathUtil.pearsonCorrelation(
-                    yawVelocities.stream().mapToDouble(Double::doubleValue).toArray(),
-                    pitchVelocities.stream().mapToDouble(Double::doubleValue).toArray()
-            );
-            if (correlation < (senv > 80 ? -0.1 : -0.4)) {
-                buffer2 += 1.2;
-                if (buffer2 > 6) {
-                    buffer2 -= 2;
-                    context.flagDetection(this, String.format("patterned #1: %.2f, v2: %.2f, c: %.2f", currentYawVelocity, currentPitchVelocity, correlation));
-                }
-            } else {
-                buffer2 = Math.max(0, buffer2 - 1);
-            }
-        } else {
-            buffer2 = Math.max(0, buffer2 - 0.7);
-        }
 
         double deltaY = Math.abs(currentYawAcceleration - lastYawAcceleration);
         double deltaX = Math.abs(currentPitchAcceleration - lastPitchAcceleration);
@@ -120,8 +62,6 @@ public class FrictionDetection implements AimDetectionStrategy {
         }
 
         buffer3 = Math.max(0, buffer3 - 1);
-        lastYawVelocity = currentYawVelocity;
-        lastPitchVelocity = currentPitchVelocity;
         lastYawAcceleration = currentYawAcceleration;
         lastPitchAcceleration = currentPitchAcceleration;
     }
@@ -164,13 +104,15 @@ public class FrictionDetection implements AimDetectionStrategy {
 
     @Override
     public void changeTarget() {
+        reset();
     }
 
     @Override
     public void reset() {
-        yawVelocities.clear();
-        pitchVelocities.clear();
         yawDeltas.clear();
         pitchDeltas.clear();
+        buffer3 = 0;
+        lastYawAcceleration = 0;
+        lastPitchAcceleration = 0;
     }
 }
