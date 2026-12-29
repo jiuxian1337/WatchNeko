@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.stuck;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
@@ -13,21 +12,22 @@ public final class StuckA extends Check implements PacketCheck {
 
     private long lastC03;
     private int avgPing;
+    private boolean interactedDuringStuck;
 
     public StuckA(PlayerData player) {
         super(player);
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        super.onReload(config);
-    }
-
-    @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (player.onGround) return;
+        if (!isDetectionEnabled() || player.onGround) return;
         if (event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION) {
-            lastC03 = System.currentTimeMillis();
+            long now = System.currentTimeMillis();
+            if (lastC03 != 0 && avgPing > 0 && now - lastC03 > avgPing + 250 && !interactedDuringStuck) {
+                buffer = Math.max(0, buffer - 1);
+            }
+            interactedDuringStuck = false;
+            lastC03 = now;
         } else if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
                 || event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
@@ -42,9 +42,16 @@ public final class StuckA extends Check implements PacketCheck {
         } else {
             if (!player.isMoving()) return;
             long c03Delay = System.currentTimeMillis() - lastC03;
-            if (lastC03 != 0 && c03Delay > avgPing + 250 && flagAndAlert("avg=" + avgPing + "\ncurrent=" + c03Delay)) {
-                event.setCancelled(true);
-                player.mitigateDamage();
+            if (lastC03 != 0 && c03Delay > avgPing + 250) {
+                interactedDuringStuck = true;
+                buffer++;
+                if (shouldModifyPackets()) {
+                    event.setCancelled(true);
+                    player.mitigateDamage();
+                }
+                if (buffer > 3) {
+                    flagAndAlert("avg=" + avgPing + "\ncurrent=" + c03Delay);
+                }
             }
             avgPing = (avgPing + currentPing) / 2;
         }
