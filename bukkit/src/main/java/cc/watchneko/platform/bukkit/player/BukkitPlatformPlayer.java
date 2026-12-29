@@ -6,18 +6,20 @@ import cc.watchneko.platform.api.entity.GrimEntity;
 import cc.watchneko.platform.api.player.PlatformInventory;
 import cc.watchneko.platform.api.player.PlatformPlayer;
 import cc.watchneko.platform.api.sender.Sender;
-import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
 import cc.watchneko.platform.bukkit.entity.BukkitEntity;
 import cc.watchneko.platform.bukkit.utils.anticheat.MultiLibUtil;
 import cc.watchneko.platform.bukkit.utils.convert.BukkitConversionUtils;
 import cc.watchneko.platform.bukkit.utils.reflection.EntitySharedFlags;
 import cc.watchneko.platform.bukkit.utils.reflection.PaperUtils;
 import cc.watchneko.utils.math.Location;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.protocol.chat.ChatTypes;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.util.Vector3d;
+import io.github.retrooper.packetevents.adventure.serializer.legacy.LegacyComponentSerializer;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import lombok.Getter;
-import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import net.kyori.adventure.text.Component;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -30,8 +32,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 public class BukkitPlatformPlayer extends BukkitEntity implements PlatformPlayer {
-    private static final BukkitAudiences audiences = BukkitAudiences.create(WatchNekoBukkitLoaderPlugin.LOADER);
-
     @Getter
     private final Player bukkitPlayer;
     private final PlatformInventory inventory;
@@ -84,7 +84,12 @@ public class BukkitPlatformPlayer extends BukkitEntity implements PlatformPlayer
 
     @Override
     public void sendMessage(Component message) {
-        audiences.player(bukkitPlayer).sendMessage(message);
+        User user = PacketEvents.getAPI().getPlayerManager().getUser(bukkitPlayer);
+        if (user != null) {
+            user.sendMessage(message, ChatTypes.SYSTEM);
+            return;
+        }
+        bukkitPlayer.sendMessage(LegacyComponentSerializer.legacySection().serialize(message));
     }
 
     @Override

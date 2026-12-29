@@ -53,7 +53,6 @@ dependencies {
         compileOnly(libs.packetevents.spigot)
     }
     implementation(libs.cloud.paper)
-    implementation(libs.adventure.platform.bukkit)
 
     implementation(project(":common"))
     shadow(project(":common"))

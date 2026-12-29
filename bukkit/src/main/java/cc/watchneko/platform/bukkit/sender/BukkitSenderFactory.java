@@ -3,8 +3,10 @@ package cc.watchneko.platform.bukkit.sender;
 import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.platform.api.sender.Sender;
 import cc.watchneko.platform.api.sender.SenderFactory;
-import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
-import net.kyori.adventure.platform.bukkit.BukkitAudiences;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.protocol.chat.ChatTypes;
+import com.github.retrooper.packetevents.protocol.player.User;
+import io.github.retrooper.packetevents.adventure.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -18,12 +20,6 @@ import org.incendo.cloud.SenderMapper;
 import java.util.UUID;
 
 public class BukkitSenderFactory extends SenderFactory<CommandSender> implements SenderMapper<CommandSender, Sender> {
-    private final BukkitAudiences audiences;
-
-    public BukkitSenderFactory() {
-        this.audiences = BukkitAudiences.create(WatchNekoBukkitLoaderPlugin.LOADER);
-    }
-
     @Override
     protected String getName(CommandSender sender) {
         return sender instanceof Player ? sender.getName() : Sender.CONSOLE_NAME;
@@ -41,13 +37,21 @@ public class BukkitSenderFactory extends SenderFactory<CommandSender> implements
 
     @Override
     protected void sendMessage(CommandSender sender, Component message) {
+        if (sender instanceof Player player) {
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            if (user != null) {
+                user.sendMessage(message, ChatTypes.SYSTEM);
+                return;
+            }
+        }
+        String legacy = LegacyComponentSerializer.legacySection().serialize(message);
         // we can safely send async for players and the console - otherwise, send it sync
         if (sender instanceof Player || sender instanceof ConsoleCommandSender || sender instanceof RemoteConsoleCommandSender) {
-            this.audiences.sender(sender).sendMessage(message);
+            sender.sendMessage(legacy);
         } else {
             WatchNekoAPI.INSTANCE.getScheduler().getGlobalRegionScheduler().run(
                     WatchNekoAPI.INSTANCE.getGrimPlugin(),
-                    () -> this.audiences.sender(sender).sendMessage(message)
+                    () -> sender.sendMessage(legacy)
             );
         }
     }
