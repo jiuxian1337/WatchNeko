@@ -146,7 +146,7 @@ public final class AutoBlockB extends Check implements PacketCheck {
 
         if (state == State.ON_TEMP && (type == PacketType.Play.Client.INTERACT_ENTITY
                 || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
-                || type == PacketType.Play.Client.ANIMATION
+                || cc.watchneko.utils.anticheat.CombatPackets.isSwing(type)
                 || type == PacketType.Play.Client.CLICK_WINDOW)) {
             abort();
         }

@@ -232,7 +232,7 @@ public class FastBreak extends Check implements BlockBreakCheck {
 
         if (targetBlockPosition == null) return;
 
-        boolean isAnimation = type == PacketType.Play.Client.ANIMATION;
+        boolean isAnimation = cc.watchneko.utils.anticheat.CombatPackets.isSwing(type);
         boolean supportsAnimation = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9);
 
         if (isAnimation && player.lastTransactionReceived.get() > serverSwingEchoTransaction) {

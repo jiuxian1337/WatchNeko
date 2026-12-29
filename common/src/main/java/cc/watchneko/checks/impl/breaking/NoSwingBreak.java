@@ -4,9 +4,9 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.BlockBreakCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.anticheat.update.BlockBreak;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 
 @CheckData(name = "NoSwingBreak", description = "Did not swing while breaking block", experimental = true)
@@ -27,7 +27,7 @@ public class NoSwingBreak extends Check implements BlockBreakCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Client.ANIMATION) {
+        if (!event.isCancelled() && CombatPackets.isSwing(event.getPacketType())) {
             sentAnimation = true;
         }
 

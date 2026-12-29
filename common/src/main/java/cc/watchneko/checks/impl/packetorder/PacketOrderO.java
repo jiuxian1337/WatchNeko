@@ -4,6 +4,7 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
@@ -51,6 +52,6 @@ public class PacketOrderO extends Check implements PacketCheck {
         return type == PacketType.Play.Client.ATTACK || type == PacketType.Play.Client.INTERACT_ENTITY
                 || type == PacketType.Play.Client.PLAYER_DIGGING || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.ENTITY_ACTION
-                || type == PacketType.Play.Client.ANIMATION || PacketOrderProcessor.isPickItem(type);
+                || CombatPackets.isSwing(type) || PacketOrderProcessor.isPickItem(type);
     }
 }

@@ -2,6 +2,7 @@ package cc.watchneko.utils.anticheat;
 
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAnimation;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAttack;
@@ -24,7 +25,14 @@ public final class CombatPackets {
         return -1;
     }
 
+    public static boolean isSwing(PacketTypeCommon type) {
+        return type == PacketType.Play.Client.ANIMATION || type == PacketType.Play.Client.PUNCH;
+    }
+
     public static boolean isMainHandSwing(PacketReceiveEvent event) {
+        if (event.getPacketType() == PacketType.Play.Client.PUNCH) {
+            return true;
+        }
         return event.getPacketType() == PacketType.Play.Client.ANIMATION
                 && new WrapperPlayClientAnimation(event).getHand() == InteractionHand.MAIN_HAND;
     }
