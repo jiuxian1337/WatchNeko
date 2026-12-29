@@ -165,7 +165,9 @@ public final class InventoryH extends InventoryCheck {
         if (samples.size() >= WINDOW_SIZE) {
             String reason = evaluate(true);
             samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
-            if (reason != null && flagAndAlert(reason)) {
+            if (reason == null) {
+                reward();
+            } else if (flagAndAlert(reason)) {
                 pendingQuickMove = null;
                 quickMoveTick = -1L;
                 resetCursor();
@@ -254,9 +256,8 @@ public final class InventoryH extends InventoryCheck {
             verdict = String.format(Locale.ROOT, "item-speed %.2f s/s", averageSpeed);
         } else if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 15.0) {
             verdict = String.format(Locale.ROOT, "item-speed slope=%.2f speed=%.2f s/s", slope, averageSpeed);
-        } else if ((varDistance > 2.0 && varTime < 0.02)
-                || (varDistance > 1.2 && varTime < 0.006 && meanTime < 0.30)
-                || (varDistance < 0.02 && varTime > 2.0)) {
+        } else if (varDistance > 1.5 && varTime < 0.0025
+                && (varTime < 0.001 || Double.isNaN(slope) || slope < 0.2 || pearson < 0.4)) {
             verdict = String.format(Locale.ROOT, "variance-mismatch varD=%.2f varT=%.4f", varDistance, varTime);
         } else if (fullWindow && varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
             verdict = String.format(Locale.ROOT, "distance-indifferent slope=%.2f r=%.2f meanD=%.2f varD=%.2f",
