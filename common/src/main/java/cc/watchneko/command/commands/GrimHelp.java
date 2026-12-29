@@ -26,8 +26,10 @@ public class GrimHelp implements BuildableCommand {
     }
 
     private void handleHelp(@NonNull CommandContext<Sender> context) {
-        Sender sender = context.sender();
+        sendHelp(context.sender());
+    }
 
+    public static void sendHelp(@NonNull Sender sender) {
         for (String string : WatchNekoAPI.INSTANCE.getConfigManager().getConfig().getStringList("help")) {
             if (string == null) continue;
             string = MessageUtil.replacePlaceholders(sender, string);

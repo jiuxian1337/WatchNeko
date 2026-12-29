@@ -5,18 +5,16 @@ import cc.watchneko.command.SenderRequirement;
 import cc.watchneko.command.commands.*;
 import cc.watchneko.command.handler.GrimCommandFailureHandler;
 import cc.watchneko.platform.api.sender.Sender;
-import cc.watchneko.utils.anticheat.MessageUtil;
 import io.leangen.geantyref.TypeToken;
-import net.kyori.adventure.text.ComponentLike;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.incendo.cloud.CommandManager;
+import org.incendo.cloud.exception.ArgumentParseException;
 import org.incendo.cloud.exception.InvalidSyntaxException;
+import org.incendo.cloud.exception.NoSuchCommandException;
 import org.incendo.cloud.key.CloudKey;
 import org.incendo.cloud.processors.requirements.RequirementApplicable;
 import org.incendo.cloud.processors.requirements.RequirementPostprocessor;
 import org.incendo.cloud.processors.requirements.Requirements;
 
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class CommandRegister implements StartableInitable {
@@ -66,14 +64,13 @@ public class CommandRegister implements StartableInitable {
                 new GrimCommandFailureHandler()
         );
         commandManager.registerCommandPostProcessor(senderRequirementPostprocessor);
-        registerExceptionHandler(commandManager, InvalidSyntaxException.class, e -> MessageUtil.miniMessage(e.correctSyntax()));
+        commandManager.exceptionController().registerHandler(InvalidSyntaxException.class,
+                c -> GrimHelp.sendHelp(c.context().sender()));
+        commandManager.exceptionController().registerHandler(ArgumentParseException.class,
+                c -> GrimHelp.sendHelp(c.context().sender()));
+        commandManager.exceptionController().registerHandler(NoSuchCommandException.class,
+                c -> GrimHelp.sendHelp(c.context().sender()));
         commandsRegistered = true;
-    }
-
-    protected static <E extends Exception> void registerExceptionHandler(CommandManager<Sender> commandManager, Class<E> ex, Function<E, ComponentLike> toComponent) {
-        commandManager.exceptionController().registerHandler(ex,
-                (c) -> c.context().sender().sendMessage(toComponent.apply(c.exception()).asComponent().colorIfAbsent(NamedTextColor.RED))
-        );
     }
 
 
