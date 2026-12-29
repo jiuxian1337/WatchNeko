@@ -325,6 +325,7 @@ AutoclickerB:
 # 背包点击距离与耗时回归检测。设为 -1 时只记录违规。
 InventoryH:
     cancelvl: 5
+    debug: false
 
 AimS:
     # 检测一段窗口内 yaw 远强于 pitch 的异常比例模式。

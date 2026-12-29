@@ -3,6 +3,7 @@ package cc.watchneko.checks.impl.inventory;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.InventoryCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.LogUtil;
 import cc.watchneko.utils.inventory.inventory.MenuType;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
@@ -91,12 +92,18 @@ public final class InventoryH extends InventoryCheck {
             player.latencyUtils.addRealTimeTask(proof, () -> {
                 resetCursor();
                 activeLayout = layout;
+                if (isDebug()) {
+                    debug("window-sync layout=" + (layout == Layout.GRID_FALLBACK ? "GRID_FALLBACK" : "MENU(" + layout.x.length + ")"));
+                }
             });
         });
     }
 
     private void handleClickWindow(PacketReceiveEvent event, WrapperPlayClientClickWindow click) {
         if (player.gamemode == GameMode.CREATIVE) {
+            if (isDebug()) {
+                debug("skip creative");
+            }
             return;
         }
 
@@ -109,6 +116,9 @@ public final class InventoryH extends InventoryCheck {
         if (primaryQuickMove && quickMoveTick == clientTick && lastContainerId == containerId
                 && (itemType == lastClickedItemType || itemType == ItemTypes.AIR || lastClickedItemType == ItemTypes.AIR)) {
             // Shift-double-click visits matching slots in a single client tick without moving the cursor.
+            if (isDebug()) {
+                debug("skip shift-double-click slot=" + slot + " item=" + itemName(itemType) + " tick=" + clientTick);
+            }
             pendingQuickMove = null;
             lastClickedTimestamp = 0L;
             if (itemType != ItemTypes.AIR) {
@@ -124,14 +134,8 @@ public final class InventoryH extends InventoryCheck {
 
         long now = System.currentTimeMillis();
         long elapsed = now - lastClickedTimestamp;
-        if (lastClickedTimestamp != 0L && elapsed >= 0L && elapsed <= MAX_CLICK_GAP_MS
-                && containerId == lastContainerId
-                && slot != lastSlot && slot != -999 && lastSlot != -999
-                && itemType != ItemTypes.AIR
-                && clickType != WindowClickType.SWAP && clickType != WindowClickType.QUICK_CRAFT
-                && (itemType != lastClickedItemType
-                || clickType == WindowClickType.THROW
-                || clickType == WindowClickType.QUICK_MOVE)) {
+        String skipReason = skipReason(elapsed, containerId, slot, clickType, itemType);
+        if (skipReason == null) {
             Layout layout = containerId == 0 ? Layout.player(player.getClientVersion()) : activeLayout;
             double distance = Math.min(layout.distance(lastSlot, slot), MAX_DISTANCE_SLOTS);
             ClickSample sample = new ClickSample(distance, elapsed / 1000.0);
@@ -140,12 +144,27 @@ public final class InventoryH extends InventoryCheck {
             } else {
                 samples.add(sample);
             }
+            if (isDebug()) {
+                debug(String.format(Locale.ROOT,
+                        "sample type=%s btn=%d win=%d slot=%d->%d item=%s dt=%dms dist=%.2f pending=%s samples=%d/%d",
+                        clickType, click.getButton(), containerId, lastSlot, slot, itemName(itemType),
+                        elapsed, distance, primaryQuickMove, samples.size(), WINDOW_SIZE));
+            }
+        } else if (isDebug()) {
+            debug(String.format(Locale.ROOT,
+                    "ignore(%s) type=%s btn=%d win=%d slot=%d->%d item=%s->%s dt=%dms samples=%d/%d",
+                    skipReason, clickType, click.getButton(), containerId, lastSlot, slot,
+                    itemName(lastClickedItemType), itemName(itemType),
+                    lastClickedTimestamp == 0L ? -1L : elapsed, samples.size(), WINDOW_SIZE));
         }
 
         if (samples.size() >= WINDOW_SIZE) {
             String reason = evaluate();
             samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
             if (reason != null && flagAndAlert(reason) && shouldCancel()) {
+                if (isDebug()) {
+                    debug("cancel-window vl=" + violations + " modifyPackets=" + shouldModifyPackets());
+                }
                 resetCursor();
                 if (shouldModifyPackets()) {
                     event.setCancelled(true);
@@ -168,6 +187,9 @@ public final class InventoryH extends InventoryCheck {
     private void handleCloseWindow() {
         resetCursor();
         if (samples.size() < WINDOW_SIZE) {
+            if (isDebug()) {
+                debug("close-window samples=" + samples.size() + "/" + WINDOW_SIZE + " (insufficient)");
+            }
             return;
         }
         String reason = evaluate();
@@ -175,6 +197,19 @@ public final class InventoryH extends InventoryCheck {
         if (reason != null) {
             flagAndAlert(reason);
         }
+    }
+
+    private String skipReason(long elapsed, int containerId, int slot, WindowClickType clickType, ItemType itemType) {
+        if (lastClickedTimestamp == 0L) return "first";
+        if (elapsed < 0L || elapsed > MAX_CLICK_GAP_MS) return "gap";
+        if (containerId != lastContainerId) return "container";
+        if (slot == lastSlot || slot == -999 || lastSlot == -999) return "slot";
+        if (itemType == ItemTypes.AIR) return "air";
+        if (clickType == WindowClickType.SWAP || clickType == WindowClickType.QUICK_CRAFT) return "type";
+        if (itemType == lastClickedItemType
+                && clickType != WindowClickType.THROW
+                && clickType != WindowClickType.QUICK_MOVE) return "same-item";
+        return null;
     }
 
     private String evaluate() {
@@ -209,20 +244,33 @@ public final class InventoryH extends InventoryCheck {
                 : Double.NaN;
         double averageSpeed = meanDistance / (meanTime == 0.0 ? 0.01 : meanTime);
 
+        String verdict = null;
         if (averageSpeed > 20.0) {
-            return String.format(Locale.ROOT, "item-speed %.2f s/s", averageSpeed);
-        }
-        if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 15.0) {
-            return String.format(Locale.ROOT, "item-speed slope=%.2f speed=%.2f s/s", slope, averageSpeed);
-        }
-        if ((varDistance > 2.0 && varTime < 0.02) || (varDistance < 0.02 && varTime > 2.0)) {
-            return String.format(Locale.ROOT, "variance-mismatch varD=%.2f varT=%.4f", varDistance, varTime);
-        }
-        if (varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
-            return String.format(Locale.ROOT, "distance-indifferent slope=%.2f r=%.2f meanD=%.2f varD=%.2f",
+            verdict = String.format(Locale.ROOT, "item-speed %.2f s/s", averageSpeed);
+        } else if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 15.0) {
+            verdict = String.format(Locale.ROOT, "item-speed slope=%.2f speed=%.2f s/s", slope, averageSpeed);
+        } else if ((varDistance > 2.0 && varTime < 0.02) || (varDistance < 0.02 && varTime > 2.0)) {
+            verdict = String.format(Locale.ROOT, "variance-mismatch varD=%.2f varT=%.4f", varDistance, varTime);
+        } else if (varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
+            verdict = String.format(Locale.ROOT, "distance-indifferent slope=%.2f r=%.2f meanD=%.2f varD=%.2f",
                     slope, pearson, meanDistance, varDistance);
         }
-        return null;
+
+        if (isDebug()) {
+            debug(String.format(Locale.ROOT,
+                    "eval n=%d meanD=%.2f meanT=%.3f varD=%.2f varT=%.4f cov=%.4f slope=%.2f r=%.2f speed=%.2f verdict=%s",
+                    n, meanDistance, meanTime, varDistance, varTime, covariance, slope, pearson, averageSpeed,
+                    verdict != null ? verdict : "PASS"));
+        }
+        return verdict;
+    }
+
+    private void debug(String message) {
+        LogUtil.info("[InventoryH] " + player.getName() + " " + message);
+    }
+
+    private static String itemName(ItemType type) {
+        return type != null ? type.getName().toString() : "null";
     }
 
     private void finishQuickMove() {
