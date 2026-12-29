@@ -153,10 +153,6 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# 实验性检查，按服务端确认的连续搭桥放置评分。需要开启 experimental-checks。
-ScaffoldF:
-    enabled: true
-
 ScaffoldG:
     cancelvl: 5
     cancel-for-ms: 500
@@ -231,11 +227,6 @@ Hitboxes:
     # 独立 Hitboxes 检测使用的碰撞箱扩大值。
     threshold: 0.03
     debug: false
-
-# 可选 PvP 规则，结果写入服务端日志。
-# 检测挖掘和放置中的自动瞄准模式。
-Baritone:
-    enabled: true
 
 # 实验性 Crash 检查的限额。启用状态由 experimental-checks 控制。
 # 达到限额时丢弃对应数据包，并限频记录到控制台。

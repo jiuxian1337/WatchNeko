@@ -584,7 +584,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         var baritone = player.checkManager.getBaritone();
         AutoclickerD miningCadence = player.checkManager.getCheck(AutoclickerD.class);
         FastBreakB legacyFastBreak = player.checkManager.getCheck(FastBreakB.class);
-        boolean recordBaritone = baritone.isConfiguredEnabled();
+        boolean recordBaritone = baritone.isEnabled();
         boolean recordCadence = miningCadence.isEnabled();
         boolean recordLegacyTiming = legacyFastBreak.isEnabled();
         if (recordBaritone || recordCadence || recordLegacyTiming) {

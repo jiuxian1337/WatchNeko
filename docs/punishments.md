@@ -272,7 +272,6 @@ checks:
 
 - 每一项是一个检测名
 - 常规检查按检测名或别名做不区分大小写的子串匹配
-- 下文的实验性搭桥检查须按全名加入处罚组
 - **加感叹号 `!` 表示排除**：
 
 ```yaml
@@ -298,23 +297,9 @@ checks:
 
 检测还有一个「别名」，两个名字**任一**匹配上就算匹配。所以 `AntiKB` 和 `AntiKnockback` 都能指向同一个检测。
 
-### 实验性搭桥检查
-
-升级时保留现有 `punishments.yml`。在 `Punishments` 下加入包含检查全名的告警组，即可记录检查结果。
-
-```yaml
-    ExperimentalBehavior:
-        remove-violations-after: 300
-        checks:
-            - "ScaffoldF"
-        commands:
-            - "1:1 [log]"
-            - "1:1 [alert]"
-```
-
 ### 输入时序检查
 
-`AutoclickerB`–`E`、`BadPacketsAA`、`MultiActionsH`、`FastBreakB` 与 `AimX` 已移出实验性，默认分别由 `Autoclicker`、`BadPackets`、`MultiActions`、`Break` 和 `Aim` 组匹配。
+`AutoclickerB`–`E`、`BadPacketsAA`、`MultiActionsH`、`FastBreakB`、`ScaffoldF` 与 `AimX` 已移出实验性，默认分别由 `Autoclicker`、`BadPackets`、`MultiActions`、`Break`、`Scaffold` 和 `Aim` 组匹配。
 
 ### `Misc` 段
 

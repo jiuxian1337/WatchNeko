@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.baritone;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
@@ -31,8 +30,6 @@ public final class Baritone extends Check {
     private static final long CONFIRMATION_WINDOW = TimeUnit.SECONDS.toNanos(1);
     private static final int MAX_PENDING_PLACEMENTS = 16;
 
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private final Window approachWindow = new Window(10, 12, 60, 8);
     private final Window placementWindow = new Window(8, 8, 45, 0);
     private final Window traverseWindow = new Window(4, 4, 90, 0);
@@ -49,15 +46,6 @@ public final class Baritone extends Check {
 
     public Baritone(PlayerData player) {
         super(player);
-    }
-
-    @Override
-    public void onReload(ConfigManager configManager) {
-        configEnabled = configManager.getBooleanElse("Baritone.enabled", true);
-    }
-
-    public boolean isConfiguredEnabled() {
-        return configEnabled;
     }
 
     public void onMovement(boolean hasPosition, boolean hasLook) {
@@ -192,8 +180,7 @@ public final class Baritone extends Check {
     }
 
     private boolean updateContext() {
-        boolean enabled = configEnabled;
-        if (!enabled || !isEnabled() || isExemptPermission() || player.disableGrim
+        if (!isDetectionEnabled()
                 || player.inVehicle() || player.isFlying || player.isGliding || player.isInBed
                 || player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR
                 || player.packetStateData.lastPacketWasTeleport || player.packetStateData.horseInteractCausedForcedRotation
@@ -206,11 +193,10 @@ public final class Baritone extends Check {
         }
         UUID currentWorld = player.getWorldUID();
         if (currentWorld == null || !currentWorld.equals(world)
-                || lastTeleport != player.lastServerTeleport || enabled != appliedEnabled) {
+                || lastTeleport != player.lastServerTeleport) {
             clear();
             world = currentWorld;
             lastTeleport = player.lastServerTeleport;
-            appliedEnabled = enabled;
         }
         return world != null;
     }

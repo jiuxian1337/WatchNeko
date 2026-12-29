@@ -42,7 +42,7 @@ public class BukkitEventManager implements StartableInitable, Listener {
         }
         Baritone baritone = player.checkManager.getBaritone();
         ScaffoldProcessor scaffold = player.checkManager.getBlockPlaceCheck(ScaffoldProcessor.class);
-        boolean baritoneEnabled = baritone.isConfiguredEnabled();
+        boolean baritoneEnabled = baritone.isEnabled();
         Block support = event.getBlockAgainst();
         Block placed = event.getBlockPlaced();
         UUID world = placed.getWorld().getUID();

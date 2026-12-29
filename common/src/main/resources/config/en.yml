@@ -149,10 +149,6 @@ ScaffoldD:
     cancelvl: 5
     cancel-for-ms: 500
 
-# Experimental score for rapid chains of confirmed bridging placements. Requires experimental-checks.
-ScaffoldF:
-    enabled: true
-
 ScaffoldG:
     cancelvl: 5
     cancel-for-ms: 500
@@ -228,11 +224,6 @@ Hitboxes:
     # Hitbox expansion used by the independent Hitboxes check.
     threshold: 0.03
     debug: false
-
-# Optional PvP policy. Results appear in the server log.
-# Detects repeated automated mining and placement aim patterns.
-Baritone:
-    enabled: true
 
 # Limits for the experimental Crash checks. Activation follows experimental-checks.
 # Packets restricted by these limits are dropped with a rate-limited console message.

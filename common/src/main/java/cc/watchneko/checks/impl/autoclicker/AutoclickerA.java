@@ -19,7 +19,6 @@ import java.util.concurrent.TimeUnit;
 
 @CheckData(name = "AutoclickerA", description = "Stable and repeated combat swing timing")
 public final class AutoclickerA extends Check implements PacketCheck {
-    private boolean configEnabled;
     private long moveAge;
     private long attackAge;
     private ClickIntervals intervals;
@@ -44,7 +43,6 @@ public final class AutoclickerA extends Check implements PacketCheck {
         int stack = GrimMath.clamp(config.getIntElse("AutoclickerA.stack-size", 100), 20, 300);
         int window = GrimMath.clamp(config.getIntElse("AutoclickerA.window-size", 20), 5, 60);
         double maxGap = 50.0 * GrimMath.clamp(config.getIntElse("AutoclickerA.max-delay-ticks", 25), 3, 60);
-        configEnabled = config.getBooleanElse("AutoclickerA.enabled", true);
         moveAge = TimeUnit.MILLISECONDS.toNanos(Math.max(0L, Math.min(5000L, config.getLongElse("AutoclickerA.require-move-within-ms", 500))));
         attackAge = TimeUnit.MILLISECONDS.toNanos(Math.max(250L, Math.min(15000L, config.getLongElse("AutoclickerA.require-attack-within-ms", 7000))));
         intervals = new ClickIntervals(window, 8, maxGap);
@@ -57,7 +55,7 @@ public final class AutoclickerA extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (!isDetectionEnabled() || !configEnabled || event.isCancelled()) return;
+        if (!isDetectionEnabled() || event.isCancelled()) return;
 
         long now = System.nanoTime();
         if (isTickPacketIncludingNonMovement(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE) {

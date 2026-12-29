@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.scaffolding;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
@@ -14,8 +13,6 @@ public final class ScaffoldF extends Check {
     private static final long MIN_PLACEMENT_GAP = TimeUnit.MILLISECONDS.toNanos(20);
     private static final long MAX_PLACEMENT_GAP = TimeUnit.MILLISECONDS.toNanos(450);
 
-    private volatile boolean configEnabled = true;
-    private boolean appliedEnabled = true;
     private ScaffoldPlacement last;
     private ScaffoldPlacement previous;
     private int count;
@@ -25,21 +22,11 @@ public final class ScaffoldF extends Check {
         super(player);
     }
 
-    @Override
-    public void onReload(ConfigManager config) {
-        configEnabled = config.getBooleanElse("ScaffoldF.enabled", true);
-    }
-
     boolean isTracking() {
-        return configEnabled && isEnabled() && !isExemptPermission();
+        return isDetectionEnabled();
     }
 
     void onPlaceConfirmed(ScaffoldPlacement placement) {
-        boolean enabled = configEnabled;
-        if (enabled != appliedEnabled) {
-            reset();
-            appliedEnabled = enabled;
-        }
         if (!isTracking()) {
             reset();
             return;
