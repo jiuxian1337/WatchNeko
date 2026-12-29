@@ -352,21 +352,6 @@ LegacyFastBreak:
     # 旧版客户端非瞬挖方块的开始、完成与重开时序。
     enabled: true
 
-InventoryH:
-    # 基于原版 GUI 槽位像素距离与点击耗时的背包回归分析（检测 ChestStealer / InvManager）。
-    # 持续命中超过阈值后压低伤害的毫秒数。0 表示不压低伤害。
-    mitigate-damage-ms: 3000
-
-AimF:
-    # 移动目标下的相对视角锁角、单侧贴边追踪与精确几何角命中检测。
-    # 命中后玩家多少毫秒内压低伤害。0 表示不压低伤害。
-    mitigate-damage-ms: 3000
-
-AimI:
-    # 移动目标交战中高速转头或偏心瞄准同时极低挥空率的闭环检测。
-    # 命中后玩家多少毫秒内压低伤害。0 表示不压低伤害。
-    mitigate-damage-ms: 3000
-
 AimS:
     # 检测一段窗口内 yaw 远强于 pitch 的异常比例模式。
     buffer: 7

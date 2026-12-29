@@ -349,21 +349,6 @@ LegacyFastBreak:
     # Repeated same-tick completion of non-instant blocks on native legacy connections.
     enabled: true
 
-InventoryH:
-    # Regression analysis of inventory click distance and timing across vanilla GUI slot layouts.
-    # How long the player deals reduced damage after sustained flags, in milliseconds. 0 disables it.
-    mitigate-damage-ms: 3000
-
-AimF:
-    # Target-relative tracking lock, edge following, and exact geometric hits on moving targets.
-    # How long the player deals reduced damage after a flag, in milliseconds. 0 disables it.
-    mitigate-damage-ms: 3000
-
-AimI:
-    # High turn speed or off-center aim paired with an abnormally low miss rate on moving targets.
-    # How long the player deals reduced damage after a flag, in milliseconds. 0 disables it.
-    mitigate-damage-ms: 3000
-
 AimS:
     # Detect windows where yaw dominates pitch with an abnormally high ratio.
     buffer: 7

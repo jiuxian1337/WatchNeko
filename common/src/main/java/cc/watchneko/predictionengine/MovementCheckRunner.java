@@ -398,7 +398,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                         player.uncertaintyHandler.sprintAttributeCanRefresh = true;
                         player.uncertaintyHandler.sprintRefreshProbeTicks = 3;
                     }
-                } else if (!player.isSprinting || player.compensatedEntities.hasSprintingAttributeEnabled) {
+                } else {
                     player.uncertaintyHandler.sprintAttributeCanRefresh = false;
                     player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
                 }
@@ -624,25 +624,19 @@ public class MovementCheckRunner extends Check implements PositionCheck {
 
         wasChecked &= usablePosition && !setbacks.blockOffsets;
         if (player.uncertaintyHandler.testingUncertainSprintSpeed) {
-            if (wasChecked && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)
-                    && !player.skippedTickInActualMovement) {
-                double walkErr = player.uncertaintyHandler.uncertainWalkSpeedOffset;
-                double sprintErr = player.uncertaintyHandler.uncertainSprintSpeedOffset;
-                if (sprintErr < 1e-3 && walkErr > 0.01) {
-                    // Client confirmed at 1.3x sprint speed; lock attribute back on and exit desync state.
-                    player.compensatedEntities.hasSprintingAttributeEnabled = true;
-                    player.uncertaintyHandler.sprintAttributeDesynced = false;
-                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
-                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
-                } else if (walkErr < 1e-3 && sprintErr > 0.01) {
-                    // Client confirmed still at 1.0x walk speed; close probe until next attack or sprint packet.
-                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
-                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
-                } else if (--player.uncertaintyHandler.sprintRefreshProbeTicks <= 0) {
-                    player.uncertaintyHandler.sprintAttributeCanRefresh = false;
-                    player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
-                }
-            } else if (--player.uncertaintyHandler.sprintRefreshProbeTicks <= 0) {
+            boolean evaluated = wasChecked && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)
+                    && !player.skippedTickInActualMovement;
+            double walkErr = player.uncertaintyHandler.uncertainWalkSpeedOffset;
+            double sprintErr = player.uncertaintyHandler.uncertainSprintSpeedOffset;
+            if (evaluated && sprintErr < 1e-3 && walkErr > 0.01) {
+                // Client confirmed at 1.3x sprint speed; lock attribute back on and exit desync state.
+                player.compensatedEntities.hasSprintingAttributeEnabled = true;
+                player.uncertaintyHandler.sprintAttributeDesynced = false;
+                player.uncertaintyHandler.sprintAttributeCanRefresh = false;
+                player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
+            } else if ((evaluated && walkErr < 1e-3 && sprintErr > 0.01)
+                    || --player.uncertaintyHandler.sprintRefreshProbeTicks <= 0) {
+                // Client confirmed still at 1.0x walk speed or probe expired; close probe until next attack or sprint packet.
                 player.uncertaintyHandler.sprintAttributeCanRefresh = false;
                 player.uncertaintyHandler.sprintRefreshProbeTicks = 0;
             }

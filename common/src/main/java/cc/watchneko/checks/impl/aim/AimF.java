@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.aim;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
@@ -21,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 
 @CheckData(
         name = "AimF",
-        configName = "AimF",
         description = "Target-relative tracking lock, edge following, and exact geometric hits",
         decay = 0.05
 )
@@ -29,8 +27,6 @@ public final class AimF extends Check implements RotationCheck {
     private static final int WINDOW_SAMPLES = 40;
     private static final long MAX_SAMPLE_GAP_NANOS = TimeUnit.SECONDS.toNanos(1);
     private static final long EXACT_HIT_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(60);
-
-    private volatile long mitigateDamageMs = 3000L;
 
     private PacketEntity lastTarget;
     private UUID world;
@@ -56,11 +52,6 @@ public final class AimF extends Check implements RotationCheck {
 
     public AimF(PlayerData player) {
         super(player);
-    }
-
-    @Override
-    public void onReload(ConfigManager config) {
-        mitigateDamageMs = Math.max(0L, config.getLongElse("AimF.mitigate-damage-ms", 3000L));
     }
 
     @Override
@@ -98,13 +89,7 @@ public final class AimF extends Check implements RotationCheck {
         lastLocations = locations.copy();
 
         double distance = AimTargetTraceUtil.horizontalCenterDistance(player, locations);
-        if (!AimTargetTraceUtil.hasNarrowTarget(locations, distance)) {
-            hasPreviousError = false;
-            return;
-        }
-
-        boolean targetMoving = movingTicksRemaining > 0;
-        if (!targetMoving) {
+        if (!AimTargetTraceUtil.hasNarrowTarget(locations, distance) || movingTicksRemaining <= 0) {
             hasPreviousError = false;
             return;
         }
@@ -116,10 +101,6 @@ public final class AimF extends Check implements RotationCheck {
         float centerYaw = (float) AimTargetTraceUtil.directionToCenter(player, locations);
         float signedError = MathUtil.getAngleDifference(toYaw, centerYaw);
         float absError = Math.abs(signedError);
-        if (!Float.isFinite(signedError) || !Float.isFinite(deltaYaw)) {
-            resetTarget();
-            return;
-        }
 
         long now = System.nanoTime();
         checkEdgeLock(signedError, absError, deltaYaw);
@@ -166,7 +147,7 @@ public final class AimF extends Check implements RotationCheck {
     }
 
     private void checkTightWindow(float absError, float deltaYaw, long now) {
-        if (windowCount > 0 && (now - lastWindowSampleNanos <= 0 || now - lastWindowSampleNanos > MAX_SAMPLE_GAP_NANOS)) {
+        if (windowCount > 0 && now - lastWindowSampleNanos > MAX_SAMPLE_GAP_NANOS) {
             clearWindow();
         }
         lastWindowSampleNanos = now;
@@ -201,22 +182,22 @@ public final class AimF extends Check implements RotationCheck {
         SimpleCollisionBox hitbox = AimTargetTraceUtil.getTargetBox(target);
         String hitType = null;
         if (deltaYaw > 1.0f) {
-            boolean exactCenterYaw = Math.abs(MathUtil.getAngleDifference(centerYaw, toYaw)) == 0.0f
-                    && !AimTargetTraceUtil.isCardinalAngle(centerYaw);
-            double closestYaw = AimTargetTraceUtil.closestYawToBox(player, hitbox);
-            boolean exactClosestYaw = Double.isFinite(closestYaw)
-                    && Math.abs(MathUtil.getAngleDifference((float) closestYaw, toYaw)) == 0.0f
-                    && !AimTargetTraceUtil.isCardinalAngle(closestYaw);
-            if (exactCenterYaw) {
+            if (MathUtil.getAngleDifference(centerYaw, toYaw) == 0.0f
+                    && !AimTargetTraceUtil.isCardinalAngle(centerYaw)) {
                 hitType = "exact-center-yaw";
-            } else if (exactClosestYaw) {
-                hitType = "exact-closest-yaw";
+            } else {
+                double closestYaw = AimTargetTraceUtil.closestYawToBox(player, hitbox);
+                if (Double.isFinite(closestYaw)
+                        && MathUtil.getAngleDifference((float) closestYaw, toYaw) == 0.0f
+                        && !AimTargetTraceUtil.isCardinalAngle(closestYaw)) {
+                    hitType = "exact-closest-yaw";
+                }
             }
         }
         if (hitType == null && deltaPitch > 1.0f) {
             float centerPitch = AimTargetTraceUtil.commonRotations(
                     player.x, player.y + player.getEyeHeight(), player.z, hitbox).y();
-            if (Math.abs(toPitch - centerPitch) == 0.0f && Math.abs(centerPitch) > 1.0E-4f) {
+            if (toPitch == centerPitch && Math.abs(centerPitch) > 1.0E-4f) {
                 hitType = "exact-pitch";
             }
         }
@@ -235,8 +216,8 @@ public final class AimF extends Check implements RotationCheck {
     }
 
     private void report(String details) {
-        if (flagAndAlert(details) && mitigateDamageMs > 0L) {
-            player.mitigateDamage(mitigateDamageMs);
+        if (flagAndAlert(details)) {
+            player.mitigateDamage();
         }
     }
 

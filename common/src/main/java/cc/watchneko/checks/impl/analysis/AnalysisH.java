@@ -30,7 +30,6 @@ import java.util.concurrent.TimeUnit;
  */
 @CheckData(
         name = "AnalysisH",
-        configName = "AnalysisH",
         description = "isolated large yaw turn alongside an attack",
         decay = 0.05
 )
@@ -76,7 +75,7 @@ public final class AnalysisH extends Check implements RotationCheck {
 
     @Override
     public void process(final RotationUpdate update) {
-        if (AimHeuristicGate.dropRotation(player, update) || !canSample()) {
+        if (AimHeuristicGate.dropRotation(player, update) || !isDetectionEnabled()) {
             resetWindow();
             return;
         }
@@ -97,7 +96,7 @@ public final class AnalysisH extends Check implements RotationCheck {
 
     @Override
     public void onNoRotation() {
-        if (AimHeuristicGate.blocksNoRotation(player) || !canSample()) {
+        if (AimHeuristicGate.blocksNoRotation(player) || !isDetectionEnabled()) {
             resetWindow();
             return;
         }
@@ -112,7 +111,7 @@ public final class AnalysisH extends Check implements RotationCheck {
     }
 
     public void onPredictionComplete(final PredictionComplete complete) {
-        if (!canSample() || !complete.isChecked() || complete.getData().isTeleport()
+        if (!isDetectionEnabled() || !complete.isChecked() || complete.getData().isTeleport()
                 || player.inVehicle() || player.isFlying || player.isGliding) {
             hasPrevInput = false;
             return;
@@ -149,7 +148,7 @@ public final class AnalysisH extends Check implements RotationCheck {
         if (event.isCancelled()) return;
         int targetId = CombatPackets.attackTarget(event);
         if (targetId < 0) return;
-        if (AimHeuristicGate.blocksNoRotation(player) || !canSample() || player.inVehicle()) {
+        if (AimHeuristicGate.blocksNoRotation(player) || !isDetectionEnabled() || player.inVehicle()) {
             resetWindow();
             return;
         }
@@ -159,10 +158,6 @@ public final class AnalysisH extends Check implements RotationCheck {
         attackTime = now;
         attackTargetId = targetId;
         score(now);
-    }
-
-    private boolean canSample() {
-        return isEnabled() && !isExemptPermission() && !player.disableGrim;
     }
 
     private void markLatestSampleMoveFix(long sequence) {

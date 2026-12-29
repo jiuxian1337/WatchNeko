@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.aim;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
@@ -25,7 +24,6 @@ import java.util.concurrent.TimeUnit;
 
 @CheckData(
         name = "AimI",
-        configName = "AimI",
         description = "High turn or off-center aim paired with abnormally low miss rate",
         decay = 0.05
 )
@@ -36,8 +34,6 @@ public final class AimI extends Check implements RotationCheck {
     private static final long MODERN_ATTACK_WINDOW_NANOS = TimeUnit.MILLISECONDS.toNanos(1250);
     private static final long DIG_GRACE_NANOS = TimeUnit.MILLISECONDS.toNanos(300);
     private static final long SLOT_GRACE_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
-
-    private volatile long mitigateDamageMs = 3000L;
 
     private PacketEntity trackedTarget;
     private UUID world;
@@ -58,15 +54,9 @@ public final class AimI extends Check implements RotationCheck {
     private int rotationSamples;
     private double turnSum;
     private double offsetSum;
-    private double checkBuffer;
 
     public AimI(PlayerData player) {
         super(player);
-    }
-
-    @Override
-    public void onReload(ConfigManager config) {
-        mitigateDamageMs = Math.max(0L, config.getLongElse("AimI.mitigate-damage-ms", 3000L));
     }
 
     @Override
@@ -117,7 +107,7 @@ public final class AimI extends Check implements RotationCheck {
         }
 
         boolean legacy = isLegacyClient();
-        boolean activeFight = lastAttackNanos != 0L && now - lastAttackNanos <= attackWindowNanos(legacy);
+        boolean activeFight = lastAttackNanos != 0L && now - lastAttackNanos <= (legacy ? LEGACY_ATTACK_WINDOW_NANOS : MODERN_ATTACK_WINDOW_NANOS);
         attackedSinceLastRotation = true;
         lastAttackNanos = now;
 
@@ -145,7 +135,7 @@ public final class AimI extends Check implements RotationCheck {
         }
         boolean sampled = trackedTarget != null
                 && lastAttackNanos != 0L
-                && now - lastAttackNanos <= attackWindowNanos(legacy)
+                && now - lastAttackNanos <= (legacy ? LEGACY_ATTACK_WINDOW_NANOS : MODERN_ATTACK_WINDOW_NANOS)
                 && canSampleCombat(trackedTarget, now);
         if (legacy) {
             countedLegacySwing = sampled;
@@ -199,14 +189,11 @@ public final class AimI extends Check implements RotationCheck {
         }
 
         float deltaYaw = Math.abs(MathUtil.getAngleDifference(update.getTo().getYaw(), update.getFrom().getYaw()));
-        if (deltaYaw <= 5.0f || !Float.isFinite(deltaYaw)) {
+        if (deltaYaw <= 5.0f) {
             return;
         }
 
         float offset = AimTargetTraceUtil.angleToCenter(player, update.getTo().getYaw(), locations);
-        if (!Float.isFinite(offset)) {
-            return;
-        }
 
         turnSum += deltaYaw;
         offsetSum += offset;
@@ -229,15 +216,15 @@ public final class AimI extends Check implements RotationCheck {
         double missRate = Math.max(0.0, (missCount / (double) attackCount) * 100.0);
         double threshold = isLegacyClient() ? 10.0 : 12.0;
         if (missRate < 5.0 && (avgTurn > threshold || avgOffset > threshold)) {
-            if (++checkBuffer >= 2.0) {
-                checkBuffer = 0.5;
+            if (++buffer >= 2.0) {
+                buffer = 0.5;
                 String details = String.format(Locale.ROOT, "miss=%.1f%% turn=%.1f off=%.1f", missRate, avgTurn, avgOffset);
-                if (flagAndAlert(details) && mitigateDamageMs > 0L) {
-                    player.mitigateDamage(mitigateDamageMs);
+                if (flagAndAlert(details)) {
+                    player.mitigateDamage();
                 }
             }
         } else {
-            checkBuffer = Math.max(0.0, checkBuffer - 0.35);
+            buffer = Math.max(0.0, buffer - 0.35);
         }
     }
 
@@ -253,10 +240,6 @@ public final class AimI extends Check implements RotationCheck {
 
     private boolean isLegacyClient() {
         return player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8);
-    }
-
-    private static long attackWindowNanos(boolean legacy) {
-        return legacy ? LEGACY_ATTACK_WINDOW_NANOS : MODERN_ATTACK_WINDOW_NANOS;
     }
 
     private void resetWindow() {
@@ -277,6 +260,6 @@ public final class AimI extends Check implements RotationCheck {
         lastAttackNanos = 0L;
         attackedSinceLastRotation = false;
         digging = false;
-        checkBuffer = 0.0;
+        buffer = 0.0;
     }
 }

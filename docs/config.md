@@ -642,20 +642,11 @@ AutoclickerA:
 
 ### 背包点击回归检测（`InventoryH`）
 
-```yaml
-InventoryH:
-    mitigate-damage-ms: 3000
-```
-
-按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，在关闭窗口且累计超过 30 组样本后做线性回归、Pearson 相关系数、方差匹配与平均槽位速度分析，用于识别 ChestStealer / InvManager 等自动化背包操作。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认归入 `Inventory` 处罚组；累计内部 VL 超过 100 后按 `mitigate-damage-ms` 压低伤害（`0` 关闭）。
+按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，在关闭窗口且累计超过 30 组样本后做线性回归、Pearson 相关系数、方差匹配与平均槽位速度分析，用于识别 ChestStealer / InvManager 等自动化背包操作。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认归入 `Inventory` 处罚组。
 
 ### 瞄准检测
 
 ```yaml
-AimF:
-    mitigate-damage-ms: 3000
-AimI:
-    mitigate-damage-ms: 3000
 AimS:
     buffer: 7
     min-deltaX: 1.0
@@ -666,8 +657,6 @@ AimS:
 
 | 检查 | 设置 | 说明 |
 |---|---|---|
-| `AimF` | `mitigate-damage-ms` | 移动目标下的单侧贴边锁角、高速低误差追踪与非轴对齐精确几何角命中；命中后按设定毫秒数减伤（`0` 关闭） |
-| `AimI` | `mitigate-damage-ms` | 移动目标交战中高速转头或偏心瞄准同时挥空率极低的闭环检测；命中后按设定毫秒数减伤（`0` 关闭） |
 | `AimS` | `buffer` | 缓冲值 |
 | `AimS` | `min-deltaX` / `max-deltaY` | 水平/垂直转动的最小/最大变化量 |
 | `AimS` | `ratio-threshold` | yaw 与 pitch 的比值阈值 |
