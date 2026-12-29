@@ -117,7 +117,7 @@ public final class InventoryH extends InventoryCheck {
         ItemType itemType = resolveItemType(click);
 
         boolean primaryQuickMove = clickType == WindowClickType.QUICK_MOVE && click.getButton() == 0 && slot >= 0;
-        if (primaryQuickMove && quickMoveTick == clientTick && lastContainerId == containerId
+        if (primaryQuickMove && quickMoveTick == clientTick && lastContainerId == containerId && slot != lastSlot
                 && (itemType == lastClickedItemType || itemType == ItemTypes.AIR || lastClickedItemType == ItemTypes.AIR)) {
             // Shift-double-click visits matching slots in a single client tick without moving the cursor.
             if (isDebug()) {
@@ -252,14 +252,16 @@ public final class InventoryH extends InventoryCheck {
         double averageSpeed = meanDistance / (meanTime == 0.0 ? 0.01 : meanTime);
 
         String verdict = null;
-        if (averageSpeed > 20.0) {
+        double speedLimit = fullWindow ? 23.0 : 26.0;
+        if (averageSpeed > 32.0 || (averageSpeed > speedLimit && meanDistance > 1.7)) {
             verdict = String.format(Locale.ROOT, "item-speed %.2f s/s", averageSpeed);
-        } else if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 15.0) {
+        } else if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 17.0) {
             verdict = String.format(Locale.ROOT, "item-speed slope=%.2f speed=%.2f s/s", slope, averageSpeed);
         } else if (varDistance > 1.5 && varTime < 0.0025
                 && (varTime < 0.001 || Double.isNaN(slope) || slope < 0.2 || pearson < 0.4)) {
             verdict = String.format(Locale.ROOT, "variance-mismatch varD=%.2f varT=%.4f", varDistance, varTime);
-        } else if (fullWindow && varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
+        } else if (fullWindow && varDistance >= 1.5 && meanDistance >= 1.8 && averageSpeed > 12.0
+                && (slope < 0.1 || pearson < 0.1)) {
             verdict = String.format(Locale.ROOT, "distance-indifferent slope=%.2f r=%.2f meanD=%.2f varD=%.2f",
                     slope, pearson, meanDistance, varDistance);
         }
