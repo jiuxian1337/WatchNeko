@@ -7,6 +7,7 @@ import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.JumpPower;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -30,8 +31,16 @@ public class PredictionEngineNormal extends PredictionEngine {
             adjustedY -= player.gravity;
         }
 
+        double dragY = 0.98F;
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_26_2)) {
+            double modifier = player.compensatedEntities.self.getAttributeValue(Attributes.AIR_DRAG_MODIFIER);
+            if (modifier != 1.0) {
+                dragY = Math.max(0.0, 1.0 - (1.0 - 0.98F) * modifier);
+            }
+        }
+
         vector.setX(vector.getX() * player.friction);
-        vector.setY(adjustedY * 0.98F);
+        vector.setY(adjustedY * dragY);
         vector.setZ(vector.getZ() * player.friction);
     }
 

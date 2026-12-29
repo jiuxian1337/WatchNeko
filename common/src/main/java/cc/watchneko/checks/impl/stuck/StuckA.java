@@ -6,6 +6,9 @@ import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
+import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
 
 @CheckData(name = "StuckA")
 public final class StuckA extends Check implements PacketCheck {
@@ -20,22 +23,32 @@ public final class StuckA extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (!isDetectionEnabled() || player.onGround) return;
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION) {
+        if (!isDetectionEnabled() || event.isCancelled()) return;
+        PacketTypeCommon type = event.getPacketType();
+        if (WrapperPlayClientPlayerFlying.isFlying(type)
+                || type == PacketType.Play.Client.CLIENT_TICK_END
+                || type == PacketType.Play.Client.VEHICLE_MOVE) {
             long now = System.currentTimeMillis();
-            if (lastC03 != 0 && avgPing > 0 && now - lastC03 > avgPing + 250 && !interactedDuringStuck) {
+            if (!player.onGround && lastC03 != 0 && avgPing > 0 && now - lastC03 > avgPing + 250 && !interactedDuringStuck) {
                 buffer = Math.max(0, buffer - 1);
             }
             interactedDuringStuck = false;
             lastC03 = now;
-        } else if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
-                || event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
+        } else if (!player.onGround && (type == PacketType.Play.Client.INTERACT_ENTITY
+                || type == PacketType.Play.Client.ATTACK
+                || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
+                || type == PacketType.Play.Client.USE_ITEM)) {
             check(event);
         }
     }
 
     public void check(PacketReceiveEvent event) {
+        if (player.inVehicle() || player.isFlying || player.gamemode == GameMode.SPECTATOR
+                || player.packetStateData.lastPacketWasTeleport
+                || player.getSetbackTeleportUtil().shouldBlockMovement()
+                || player.canSkipTicks()) {
+            return;
+        }
         int currentPing = (player.getTransactionPing() + player.getKeepAlivePing()) / 2;
         if (avgPing <= 0) {
             avgPing = currentPing;
@@ -44,13 +57,11 @@ public final class StuckA extends Check implements PacketCheck {
             long c03Delay = System.currentTimeMillis() - lastC03;
             if (lastC03 != 0 && c03Delay > avgPing + 250) {
                 interactedDuringStuck = true;
-                buffer++;
-                if (shouldModifyPackets()) {
-                    event.setCancelled(true);
-                    player.mitigateDamage();
-                }
-                if (buffer > 3) {
-                    flagAndAlert("avg=" + avgPing + "\ncurrent=" + c03Delay);
+                if (++buffer > 3 && flagAndAlert("avg=" + avgPing + "\ncurrent=" + c03Delay)) {
+                    if (shouldModifyPackets()) {
+                        event.setCancelled(true);
+                        player.mitigateDamage();
+                    }
                 }
             }
             avgPing = (avgPing + currentPing) / 2;

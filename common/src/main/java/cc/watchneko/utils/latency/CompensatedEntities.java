@@ -215,7 +215,7 @@ public class CompensatedEntities {
 
         passenger.setPositionRaw(player, riding.getPossibleLocationBoxes().offset(0, BoundingBoxSize.getMyRidingOffset(riding) + BoundingBoxSize.getPassengerRidingOffset(player, passenger), 0));
 
-        for (PacketEntity passengerPassenger : riding.passengers) {
+        for (PacketEntity passengerPassenger : passenger.passengers) {
             tickPassenger(passenger, passengerPassenger);
         }
     }
@@ -227,8 +227,10 @@ public class CompensatedEntities {
         PacketEntity packetEntity;
         if (EntityTypes.HAPPY_GHAST.equals(entityType)) {
             packetEntity = new PacketEntityHappyGhast(player, uuid, entityType, position.getX(), position.getY(), position.getZ(), xRot);
-        } else if (EntityTypes.CAMEL.equals(entityType)) {
+        } else if (EntityTypes.isTypeInstanceOf(entityType, EntityTypes.CAMEL)) {
             packetEntity = new PacketEntityCamel(player, uuid, entityType, position.getX(), position.getY(), position.getZ(), xRot);
+        } else if (EntityTypes.isTypeInstanceOf(entityType, EntityTypes.ABSTRACT_NAUTILUS)) {
+            packetEntity = new PacketEntityNautilus(player, uuid, entityType, position.getX(), position.getY(), position.getZ(), xRot);
         } else if (EntityTypes.isTypeInstanceOf(entityType, EntityTypes.ABSTRACT_HORSE)) {
             packetEntity = new PacketEntityHorse(player, uuid, entityType, position.getX(), position.getY(), position.getZ(), xRot);
         } else if (entityType == EntityTypes.SLIME || entityType == EntityTypes.MAGMA_CUBE || entityType == EntityTypes.PHANTOM) {
@@ -249,6 +251,7 @@ public class CompensatedEntities {
                 EntityTypes.isTypeInstanceOf(entityType, EntityTypes.ABSTRACT_ARROW)
                         || EntityTypes.FIREWORK_ROCKET.equals(entityType)
                         || EntityTypes.BLOCK_DISPLAY.equals(entityType)
+                        || EntityTypes.ITEM_DISPLAY.equals(entityType)
                         || EntityTypes.TEXT_DISPLAY.equals(entityType)
                         || EntityTypes.LIGHTNING_BOLT.equals(entityType)
                         || EntityTypes.EXPERIENCE_BOTTLE.equals(entityType)
@@ -258,7 +261,9 @@ public class CompensatedEntities {
         } else if (EntityTypes.ARMOR_STAND.equals(entityType)) {
             packetEntity = new PacketEntityArmorStand(player, uuid, entityType, position.getX(), position.getY(), position.getZ(), data);
         } else if (EntityTypes.PAINTING.equals(entityType)) {
-            packetEntity = new PacketEntityPainting(player, uuid, position.x, position.y, position.z, Direction.values()[data]);
+            Direction[] dirs = Direction.values();
+            Direction dir = data >= 0 && data < dirs.length ? dirs[data] : Direction.SOUTH;
+            packetEntity = new PacketEntityPainting(player, uuid, position.x, position.y, position.z, dir);
         } else if (EntityTypes.GUARDIAN.equals(entityType)) {
             packetEntity = new PacketEntityGuardian(player, uuid, entityType, position.x, position.y, position.z, false); // can still be an Elder Guardian in 1.8-1.10.2 from entity metadata updates
         } else if (EntityTypes.ELDER_GUARDIAN.equals(entityType)) {
@@ -316,6 +321,14 @@ public class CompensatedEntities {
                 } else if (value instanceof Byte) {
                     entity.isBaby = ((Byte) value) < 0;
                 }
+            }
+        }
+
+        if (entity.type == EntityTypes.PIGLIN) {
+            int id = PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_16_5) ? 16 : 17;
+            EntityData<?> piglinBaby = WatchableIndexUtil.getIndex(watchableObjects, id);
+            if (piglinBaby != null && piglinBaby.getValue() instanceof Boolean baby) {
+                entity.isBaby = baby;
             }
         }
 
@@ -393,99 +406,109 @@ public class CompensatedEntities {
         }
 
         if (entity instanceof PacketEntityRideable rideable) {
+            ServerVersion serverVersion = PacketEvents.getAPI().getServerManager().getVersion();
             int offset = 0;
-            if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_8_8)) {
+            if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_8_8)) {
                 if (entity.type == EntityTypes.PIG) {
                     EntityData<?> pigSaddle = WatchableIndexUtil.getIndex(watchableObjects, 16);
-                    if (pigSaddle != null) {
-                        rideable.hasSaddle = ((byte) pigSaddle.getValue()) != 0;
+                    if (pigSaddle != null && pigSaddle.getValue() instanceof Byte b) {
+                        rideable.hasSaddle = b != 0;
                     }
                 }
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
                 offset = 5;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
                 offset = 4;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_14_4)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_14_4)) {
                 offset = 2;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
                 offset = 1;
+            } else if (serverVersion.isNewerThanOrEquals(ServerVersion.V_26_1)) {
+                offset = -1;
             }
 
-            if (entity.type == EntityTypes.PIG) {
-                if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_5))
-                    offset = 1;
+            if (entity.type == EntityTypes.PIG && serverVersion.isNewerThan(ServerVersion.V_1_8_8)) {
+                if (serverVersion.isNewerThanOrEquals(ServerVersion.V_1_21_5)) {
+                    // Saddle moved to equipment slot in 1.21.5; boost time shifted to 17 (18 on 26.1+ due to DATA_AGE_LOCKED).
+                    int boostIdx = serverVersion.isNewerThanOrEquals(ServerVersion.V_26_1) ? 18 : 17;
+                    EntityData<?> pigBoost = WatchableIndexUtil.getIndex(watchableObjects, boostIdx);
+                    if (pigBoost != null && pigBoost.getValue() instanceof Integer boost) {
+                        rideable.boostTimeMax = boost;
+                        rideable.currentBoostTime = 0;
+                    }
+                } else {
+                    EntityData<?> pigSaddle = WatchableIndexUtil.getIndex(watchableObjects, 17 - offset);
+                    if (pigSaddle != null && pigSaddle.getValue() instanceof Boolean saddle) {
+                        rideable.hasSaddle = saddle;
+                    }
 
-                EntityData<?> pigSaddle = WatchableIndexUtil.getIndex(watchableObjects, 17 - offset);
-                if (pigSaddle != null) {
-                    rideable.hasSaddle = (boolean) pigSaddle.getValue();
-                }
-
-                EntityData<?> pigBoost = WatchableIndexUtil.getIndex(watchableObjects, 18 - offset);
-                if (pigBoost != null) { // What does 1.9-1.10 do here? Is this feature even here?
-                    rideable.boostTimeMax = (int) pigBoost.getValue();
-                    rideable.currentBoostTime = 0;
+                    EntityData<?> pigBoost = WatchableIndexUtil.getIndex(watchableObjects, 18 - offset);
+                    if (pigBoost != null && pigBoost.getValue() instanceof Integer boost) {
+                        rideable.boostTimeMax = boost;
+                        rideable.currentBoostTime = 0;
+                    }
                 }
             } else if (entity instanceof PacketEntityStrider) {
                 EntityData<?> striderBoost = WatchableIndexUtil.getIndex(watchableObjects, 17 - offset);
-                if (striderBoost != null) {
-                    rideable.boostTimeMax = (int) striderBoost.getValue();
+                if (striderBoost != null && striderBoost.getValue() instanceof Integer boost) {
+                    rideable.boostTimeMax = boost;
                     rideable.currentBoostTime = 0;
                 }
 
                 EntityData<?> striderShaking = WatchableIndexUtil.getIndex(watchableObjects, 18 - offset);
-                if (striderShaking != null) {
-                    ((PacketEntityStrider) rideable).isShaking = (boolean) striderShaking.getValue();
+                if (striderShaking != null && striderShaking.getValue() instanceof Boolean shaking) {
+                    ((PacketEntityStrider) rideable).isShaking = shaking;
                 }
 
-                EntityData<?> striderSaddle = WatchableIndexUtil.getIndex(watchableObjects, 19 - offset);
-                if (striderSaddle != null) {
-                    rideable.hasSaddle = (boolean) striderSaddle.getValue();
+                if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_21_4)) {
+                    EntityData<?> striderSaddle = WatchableIndexUtil.getIndex(watchableObjects, 19 - offset);
+                    if (striderSaddle != null && striderSaddle.getValue() instanceof Boolean saddle) {
+                        rideable.hasSaddle = saddle;
+                    }
                 }
             }
         }
 
         if (entity instanceof PacketEntityHorse horse) {
-            if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9_4)) {
+            ServerVersion serverVersion = PacketEvents.getAPI().getServerManager().getVersion();
+            if (serverVersion.isNewerThanOrEquals(ServerVersion.V_1_9)) {
                 int offset = 0;
 
-                if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
+                if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
                     offset = 5;
-                } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
+                } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
                     offset = 4;
-                } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_14_4)) {
+                } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_14_4)) {
                     offset = 2;
-                } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
+                } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
                     offset = 1;
+                } else if (serverVersion.isNewerThanOrEquals(ServerVersion.V_26_1)) {
+                    offset = -1;
                 }
 
                 EntityData<?> horseByte = WatchableIndexUtil.getIndex(watchableObjects, 17 - offset);
-                if (horseByte != null) {
-                    byte info = (byte) horseByte.getValue();
-
+                if (horseByte != null && horseByte.getValue() instanceof Byte info) {
                     horse.isTame = (info & 0x02) != 0;
                     horse.hasSaddle = (info & 0x04) != 0;
                     horse.isRearing = (info & 0x20) != 0;
                 }
 
                 // track camel dashing
-                if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_20)) {
+                if (serverVersion.isNewerThanOrEquals(ServerVersion.V_1_20)) {
                     if (entity instanceof PacketEntityCamel camel) {
-                        EntityData<?> entityData = WatchableIndexUtil.getIndex(watchableObjects, 18);
-                        if (entityData != null) {
-                            camel.dashing = (boolean) entityData.getValue();
+                        int dashIdx = serverVersion.isNewerThanOrEquals(ServerVersion.V_26_1) ? 19 : 18;
+                        EntityData<?> entityData = WatchableIndexUtil.getIndex(watchableObjects, dashIdx);
+                        if (entityData != null && entityData.getValue() instanceof Boolean dashing) {
+                            camel.dashing = dashing;
                         }
                     }
                 }
 
             } else {
                 EntityData<?> horseByte = WatchableIndexUtil.getIndex(watchableObjects, 16);
-                if (horseByte != null) {
-                    int info = (int) horseByte.getValue();
-
+                if (horseByte != null && horseByte.getValue() instanceof Integer info) {
                     horse.isTame = (info & 0x02) != 0;
-                    // TODO: Check this
                     horse.hasSaddle = (info & 0x04) != 0;
-                    // horse.hasSaddle = (info & 0x08) != 0; // 0x08 should be hasChest
                     horse.isRearing = (info & 0x40) != 0;
                 }
             }
@@ -507,24 +530,22 @@ public class CompensatedEntities {
 
         if (entity.type == EntityTypes.FIREWORK_ROCKET) {
             int offset = 0;
-            if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_12_2)) {
+            ServerVersion serverVersion = PacketEvents.getAPI().getServerManager().getVersion();
+            if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
                 offset = 2;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
                 offset = 1;
             }
 
             EntityData<?> fireworkWatchableObject = WatchableIndexUtil.getIndex(watchableObjects, 9 - offset);
             if (fireworkWatchableObject == null) return;
 
-            if (fireworkWatchableObject.getValue() instanceof Integer) { // Pre 1.14
-                int attachedEntityID = (Integer) fireworkWatchableObject.getValue();
+            if (fireworkWatchableObject.getValue() instanceof Integer attachedEntityID) {
                 if (attachedEntityID == player.entityID) {
                     player.fireworks.addNewFirework(entityID);
                 }
-            } else { // 1.14+
-                Optional<Integer> attachedEntityID = (Optional<Integer>) fireworkWatchableObject.getValue();
-
-                if (attachedEntityID.isPresent() && attachedEntityID.get().equals(player.entityID)) {
+            } else if (fireworkWatchableObject.getValue() instanceof Optional<?> optional) {
+                if (optional.isPresent() && optional.get() instanceof Integer id && id == player.entityID) {
                     player.fireworks.addNewFirework(entityID);
                 }
             }
@@ -532,11 +553,12 @@ public class CompensatedEntities {
 
         if (entity instanceof PacketEntityHook hook) {
             int index;
-            if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
+            ServerVersion serverVersion = PacketEvents.getAPI().getServerManager().getVersion();
+            if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_9_4)) {
                 index = 5;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_14_4)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_13_2)) {
                 index = 6;
-            } else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
+            } else if (serverVersion.isOlderThanOrEquals(ServerVersion.V_1_16_5)) {
                 index = 7;
             } else {
                 index = 8;
@@ -545,8 +567,9 @@ public class CompensatedEntities {
             EntityData<?> hookWatchableObject = WatchableIndexUtil.getIndex(watchableObjects, index);
             if (hookWatchableObject == null) return;
 
-            Integer attachedEntityID = (Integer) hookWatchableObject.getValue();
-            hook.attached = attachedEntityID - 1; // the server adds 1 to the ID
+            if (hookWatchableObject.getValue() instanceof Integer attachedEntityID) {
+                hook.attached = attachedEntityID - 1; // the server adds 1 to the ID
+            }
         }
 
         if (entity instanceof PacketEntityArmorStand) {

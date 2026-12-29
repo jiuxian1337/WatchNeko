@@ -35,14 +35,13 @@ import lombok.Setter;
 
 import java.util.Collections;
 import java.util.HashSet;
+
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
     // Sync to netty
     public final ConcurrentLinkedQueue<TeleportData> pendingTeleports = new ConcurrentLinkedQueue<>();
-    public final Set<Integer> pendingConfirmIds = Collections.synchronizedSet(Collections.synchronizedSet(new HashSet<>()));
     private final Random random = new Random();
     // Sync to netty, a player MUST accept a teleport to spawn into the world
     // A teleport is used to end the loading screen.  Some cheats pretend to never end the loading screen
@@ -92,6 +91,13 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             return; // We don't care about spectators, they don't flag
         if (lastKnownGoodPosition == null) return; // Player hasn't spawned yet
         blockMovementsUntilResync(true, true);
+    }
+
+    public void executeNonSimulatingForceResync() {
+        if (player.gamemode == GameMode.SPECTATOR || player.disableGrim)
+            return; // We don't care about spectators, they don't flag
+        if (lastKnownGoodPosition == null) return; // Player hasn't spawned yet
+        blockMovementsUntilResync(false, true);
     }
 
     public void executeNonSimulatingSetback() {
@@ -219,7 +225,7 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                 if (player.compensatedEntities.serverPlayerVehicle != null) {
                     // Dismount player from vehicle
                     if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
-                        player.user.sendPacket(new WrapperPlayServerSetPassengers(vehicleId, new int[2]));
+                        player.user.sendPacket(new WrapperPlayServerSetPassengers(vehicleId, new int[0]));
                     } else {
                         player.user.sendPacket(new WrapperPlayServerAttachEntity(vehicleId, -1, false));
                     }
@@ -230,14 +236,16 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                     player.getSetbackTeleportUtil().cheatVehicleInterpolationDelay = Integer.MAX_VALUE; // Set to max until player accepts the new position
 
                     // Make sure bukkit also knows the player got teleported out of their vehicle, can't do this async
-                    WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(), () -> {
-                        if (player.platformPlayer != null) {
-                            GrimEntity vehicle = player.platformPlayer.getVehicle();
-                            if (vehicle != null) {
-                                vehicle.eject();
+                    if (player.platformPlayer != null) {
+                        WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(), () -> {
+                            if (player.platformPlayer != null) {
+                                GrimEntity vehicle = player.platformPlayer.getVehicle();
+                                if (vehicle != null) {
+                                    vehicle.eject();
+                                }
                             }
-                        }
-                    }, null, 0);
+                        }, null, 0);
+                    }
                 }
             }
 
@@ -396,10 +404,16 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
                 !player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport);
     }
 
+    public boolean isPendingTeleport(int teleportId) {
+        for (TeleportData teleport : pendingTeleports) {
+            if (teleport.getTeleportId() == teleportId) return true;
+        }
+        return false;
+    }
+
     public void addSentTeleport(Location position, Vector3d velocity, int transaction, RelativeFlag flags, boolean plugin, int teleportId) {
         TeleportData data = new TeleportData(new Vector3d(position.getX(), position.getY(), position.getZ()), velocity, flags, transaction, teleportId);
         pendingTeleports.add(data);
-        pendingConfirmIds.add(teleportId);
 
         Vector3d safePosition = new Vector3d(position.getX(), position.getY(), position.getZ());
 

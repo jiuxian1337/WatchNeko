@@ -17,6 +17,9 @@ import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.JumpPower;
 import cc.watchneko.utils.nmsutil.Riptide;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemUseEffects;
+import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 
 import java.util.*;
@@ -51,8 +54,9 @@ public class PredictionEngine {
         }
 
         if (itemSlowdown) {
-            bestPossibleX *= 0.2F;
-            bestPossibleZ *= 0.2F;
+            float slowdown = getItemUseSpeedMultiplier(player);
+            bestPossibleX *= slowdown;
+            bestPossibleZ *= slowdown;
         }
 
         Vector3dm inputVector = new Vector3dm(bestPossibleX, 0, bestPossibleZ);
@@ -69,6 +73,14 @@ public class PredictionEngine {
         return inputVector;
     }
 
+    private static float getItemUseSpeedMultiplier(PlayerData player) {
+        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_21_11)) return 0.2F;
+        ItemStack stack = player.inventory.getItemInHand(player.packetStateData.itemInUseHand);
+        if (stack == null) return 0.2F;
+        ItemUseEffects effects = stack.getComponentOr(ComponentTypes.USE_EFFECTS, null);
+        return effects != null ? effects.getSpeedMultiplier() : 0.2F;
+    }
+
     public static Vec2 modifyInput(PlayerData player, Vec2 moveVector) {
         return modifyInput(player, moveVector, player.packetStateData.isSlowedByUsingItem());
     }
@@ -79,7 +91,7 @@ public class PredictionEngine {
         } else {
             Vec2 input = moveVector.scale(0.98F);
             if (itemSlowdown && !player.inVehicle()) {
-                input = input.scale(0.2F);
+                input = input.scale(getItemUseSpeedMultiplier(player));
             }
 
             if (player.isSlowMovement) {
@@ -814,12 +826,12 @@ public class PredictionEngine {
             forwardMin = forwardMax = strafeMin = strafeMax = 0;
 
             final KnownInput knownInput = player.packetStateData.knownInput;
-            if (knownInput.forward() || player.isSprinting && !player.isSwimming) {
+            if (knownInput.forward() || (player.isSprinting && !player.isSwimming && !knownInput.backward())) {
                 forwardMax++;
                 forwardMin++;
             }
 
-            if (knownInput.backward() && (!player.isSprinting || player.isSwimming)) {
+            if (knownInput.backward() && (!player.isSprinting || player.isSwimming || knownInput.forward())) {
                 forwardMax--;
                 forwardMin--;
             }

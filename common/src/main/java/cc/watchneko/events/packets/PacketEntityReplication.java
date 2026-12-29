@@ -112,7 +112,7 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PLAYER, packetOutEntity.getPosition(), packetOutEntity.getYaw(), packetOutEntity.getPitch(), packetOutEntity.getEntityMetadata(), 0);
         } else if (event.getPacketType() == PacketType.Play.Server.SPAWN_PAINTING) {
             WrapperPlayServerSpawnPainting packetOutEntity = new WrapperPlayServerSpawnPainting(event);
-            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PAINTING, packetOutEntity.getPosition().toVector3d(), 0, 0f, null, packetOutEntity.getDirection().getHorizontalIndex());
+            addEntity(event, priorRewrite, packetOutEntity.getEntityId(), packetOutEntity.getUUID(), EntityTypes.PAINTING, packetOutEntity.getPosition().toVector3d(), 0, 0f, null, packetOutEntity.getDirection().ordinal());
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_RELATIVE_MOVE) {
             WrapperPlayServerEntityRelativeMove move = new WrapperPlayServerEntityRelativeMove(event);
             trackEntityPick(event, move, priorRewrite);
@@ -125,14 +125,12 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             WrapperPlayServerEntityTeleport move = new WrapperPlayServerEntityTeleport(event);
             trackEntityPick(event, move, priorRewrite);
             Vector3d pos = move.getPosition();
-            if (player.movementSimulation.isUnified()) {
-                TrackerData tracked = player.compensatedEntities.getTrackedEntity(move.getEntityId());
-                var relative = move.getRelativeFlags();
-                if (tracked != null && relative != null) {
-                    pos = new Vector3d(pos.x + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.X) ? tracked.getX() : 0),
-                            pos.y + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.Y) ? tracked.getY() : 0),
-                            pos.z + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.Z) ? tracked.getZ() : 0));
-                }
+            TrackerData tracked = player.compensatedEntities.getTrackedEntity(move.getEntityId());
+            var relative = move.getRelativeFlags();
+            if (tracked != null && relative != null) {
+                pos = new Vector3d(pos.x + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.X) ? tracked.getX() : 0),
+                        pos.y + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.Y) ? tracked.getY() : 0),
+                        pos.z + (relative.has(com.github.retrooper.packetevents.protocol.teleport.RelativeFlag.Z) ? tracked.getZ() : 0));
             }
             handleMoveEntity(event, move.getEntityId(), pos.getX(), pos.getY(), pos.getZ(), move.getYaw(), move.getPitch(), false, true);
         } else if (event.getPacketType() == PacketType.Play.Server.ENTITY_POSITION_SYNC) {
@@ -163,6 +161,15 @@ public class PacketEntityReplication extends Check implements PacketCheck {
         } else if (event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_POSITION
                 || event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_DISTANCE
                 || event.getPacketType() == PacketType.Play.Server.TICKING_STATE) {
+            if (event.getPacketType() == PacketType.Play.Server.TICKING_STATE) {
+                WrapperPlayServerTickingState tickingState = new WrapperPlayServerTickingState(event);
+                float tickRate = tickingState.getTickRate();
+                boolean frozen = tickingState.isFrozen();
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
+                    player.serverTickRate = tickRate;
+                    player.serverTickFrozen = frozen;
+                });
+            }
             if (tracksNativePicks()) {
                 PacketWrapper<?> control = event.getPacketType() == PacketType.Play.Server.UPDATE_VIEW_POSITION
                         ? new WrapperPlayServerUpdateViewPosition(event)
@@ -343,7 +350,8 @@ public class PacketEntityReplication extends Check implements PacketCheck {
                             }
                         }
 
-                        if (!player.inventory.getHeldItem().is(items.getItems().get(player.packetStateData.lastSlotSelected + 36).getType())) {
+                        int mainSlot = player.packetStateData.lastSlotSelected + 36;
+                        if (items.getItems().size() > mainSlot && !player.inventory.getHeldItem().is(items.getItems().get(mainSlot).getType())) {
                             if (player.packetStateData.itemInUseHand == InteractionHand.MAIN_HAND) {
                                 player.packetStateData.setSlowedByUsingItem(false);
                             }
@@ -355,6 +363,28 @@ public class PacketEntityReplication extends Check implements PacketCheck {
                     }
                 };
 
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), task);
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get() + 1, task);
+            }
+        } else if (event.getPacketType() == PacketType.Play.Server.SET_PLAYER_INVENTORY) {
+            WrapperPlayServerSetPlayerInventory slot = new WrapperPlayServerSetPlayerInventory(event);
+            final int slotIndex = slot.getSlot();
+            if (slotIndex == player.packetStateData.lastSlotSelected || slotIndex == 40) {
+                Runnable task = () -> {
+                    boolean isOffhand = slotIndex == 40;
+                    boolean changed = isOffhand
+                            ? !player.inventory.getOffHand().is(slot.getStack().getType())
+                            : slotIndex == player.packetStateData.lastSlotSelected && !player.inventory.getHeldItem().is(slot.getStack().getType());
+                    if (changed) {
+                        InteractionHand hand = isOffhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+                        if (hand == player.packetStateData.itemInUseHand) {
+                            player.packetStateData.setSlowedByUsingItem(false);
+                        }
+                        if (player.isResetItemUsageOnItemUpdate() && hand == WatchNekoAPI.INSTANCE.getItemResetHandler().getItemUsageHand(player.platformPlayer)) {
+                            WatchNekoAPI.INSTANCE.getItemResetHandler().resetItemUsage(player.platformPlayer);
+                        }
+                    }
+                };
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), task);
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get() + 1, task);
             }

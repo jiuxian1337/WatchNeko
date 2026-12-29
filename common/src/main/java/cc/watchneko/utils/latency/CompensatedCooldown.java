@@ -41,13 +41,17 @@ public class CompensatedCooldown extends Check implements PositionCheck {
             }
 
             // The client will automatically remove cooldowns after enough time
-            if (entry.getValue().getTicksRemaining() <= 0) it.remove();
+            if (entry.getValue().getTicksRemaining() <= 0
+                    || (player.canSkipTicks() && player.getPlayerClockAtLeast() >= entry.getValue().getExpiresAtNanos())) {
+                it.remove();
+            }
         }
     }
 
     // all the same to us... having a cooldown or not having one
     public boolean hasItem(ItemStack item) {
         // 1.21.2+ uses this stupid logic of cooldown groups
+        ResourceLocation key = item.getType().getName();
         if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_2)) {
             ItemUseCooldown cooldown = item.getComponentOr(ComponentTypes.USE_COOLDOWN, null);
             if (cooldown != null) {
@@ -55,22 +59,32 @@ public class CompensatedCooldown extends Check implements PositionCheck {
                 // If the cooldown group is present, it uses that.
                 // Otherwise, it uses the id of the item.
                 if (cooldownGroup.isPresent()) {
-                    return itemCooldownMap.containsKey(cooldownGroup.get());
+                    key = cooldownGroup.get();
                 }
             }
         }
 
-        return itemCooldownMap.containsKey(item.getType().getName());
+        CooldownData data = itemCooldownMap.get(key);
+        if (data == null) return false;
+        if (player.canSkipTicks() && player.getPlayerClockAtLeast() >= data.getExpiresAtNanos()) {
+            itemCooldownMap.remove(key, data);
+            return false;
+        }
+        return true;
     }
 
     // Yes, new cooldowns overwrite old ones, we don't have to check for an existing cooldown
     public void addCooldown(ResourceLocation location, int cooldown, int transaction) {
-        if (cooldown == 0) {
+        addCooldown(location, cooldown, transaction, player.getPlayerClockAtLeast());
+    }
+
+    public void addCooldown(ResourceLocation location, int cooldown, int transaction, long startClockNanos) {
+        if (cooldown <= 0) {
             removeCooldown(location);
             return;
         }
 
-        itemCooldownMap.put(location, new CooldownData(cooldown, transaction));
+        itemCooldownMap.put(location, new CooldownData(cooldown, transaction, startClockNanos + cooldown * 50_000_000L));
     }
 
     public void removeCooldown(ResourceLocation location) {

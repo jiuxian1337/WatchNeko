@@ -86,12 +86,12 @@ public final class InteractionPickState {
             }
             if (width != null || height != null) {
                 Float w = width, h = height;
-                change(receipts, id, s -> new State(s.position, s.packetBase, w == null ? s.width : w,
+                change(receipts, id, s -> s == null ? null : new State(s.position, s.packetBase, w == null ? s.width : w,
                         h == null ? s.height : h, s.min, s.max, s.stationary, s.possibleVehicles));
             }
         } else if (sent instanceof WrapperPlayServerEntityPositionSync sync) {
             var pos = sync.getValues().getPosition();
-            change(receipts, sync.getId(), s -> s.moved(pos, pos));
+            change(receipts, sync.getId(), s -> s == null ? null : s.moved(pos, pos));
         } else if (sent instanceof WrapperPlayServerEntityRelativeMove move) {
             moveRelative(receipts, move.getEntityId(), move.getDeltaX(), move.getDeltaY(), move.getDeltaZ());
         } else if (sent instanceof WrapperPlayServerEntityRelativeMoveAndRotation move) {
@@ -100,8 +100,11 @@ public final class InteractionPickState {
             var pos = teleport.getPosition();
             var relative = teleport.getRelativeFlags();
             // Teleport changes the pick position but leaves the relative move codec untouched.
-            boolean x = relative.has(RelativeFlag.X), y = relative.has(RelativeFlag.Y), z = relative.has(RelativeFlag.Z);
+            boolean x = relative != null && relative.has(RelativeFlag.X),
+                    y = relative != null && relative.has(RelativeFlag.Y),
+                    z = relative != null && relative.has(RelativeFlag.Z);
             change(receipts, teleport.getEntityId(), s -> {
+                if (s == null) return null;
                 if (!(x || y || z)) return s.moved(pos, s.packetBase);
                 var base = s.position;
                 return base == null ? s : s.moved(new Vector3d(
@@ -136,7 +139,7 @@ public final class InteractionPickState {
         receipts.packetWritten(() -> {
             var previous = entities.get(id);
             var next = change.apply(previous == null ? null : previous.state);
-            entities.put(id, slots[0] = new Slot(next));
+            if (next != null) entities.put(id, slots[0] = new Slot(next));
         }, receipt -> {
             if (slots[0] != null) slots[0].confirmed = true;
         });
@@ -144,6 +147,7 @@ public final class InteractionPickState {
 
     private void moveRelative(MovementReceipts receipts, int id, double dx, double dy, double dz) {
         change(receipts, id, s -> {
+            if (s == null) return null;
             var base = s.packetBase;
             var pos = new Vector3d(decode(base.x, dx), decode(base.y, dy), decode(base.z, dz));
             return s.moved(pos, pos);

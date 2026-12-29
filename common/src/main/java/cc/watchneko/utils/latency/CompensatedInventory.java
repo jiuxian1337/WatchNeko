@@ -67,10 +67,10 @@ public class CompensatedInventory extends Check implements PacketCheck {
         if (packetSlot <= 4) {
             return -1;
         }
-        // 5 -> 8 are armor slots in protocol, ordered helmets to boots
+        // 5 -> 8 are armor slots in protocol, ordered helmet (5) to boots (8)
         if (packetSlot <= 8) {
-            // 36 -> 39 are armor slots in bukkit, ordered boots to helmet. tbh I got this from trial and error.
-            return (7 - packetSlot) + 36;
+            // 36 -> 39 are armor slots in bukkit, ordered boots (36) to helmet (39).
+            return (8 - packetSlot) + 36;
         }
         // By a coincidence, non-hotbar inventory slots match.
         if (packetSlot <= 35) {
@@ -196,7 +196,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(final PacketReceiveEvent event) {
-        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM) {
+        if (event.getPacketType() == PacketType.Play.Client.USE_ITEM && !event.isCancelled()) {
             WrapperPlayClientUseItem item = new WrapperPlayClientUseItem(event);
 
             ItemStack use = item.getHand() == InteractionHand.MAIN_HAND ? getHeldItem() : getOffHand();
@@ -233,7 +233,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             }
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING && !event.isCancelled()) {
             WrapperPlayClientPlayerDigging dig = new WrapperPlayClientPlayerDigging(event);
 
             // 1.8 clients don't predict dropping items
@@ -282,7 +282,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             inventory.selected = slot;
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.CREATIVE_INVENTORY_ACTION) {
+        if (event.getPacketType() == PacketType.Play.Client.CREATIVE_INVENTORY_ACTION && !event.isCancelled()) {
             WrapperPlayClientCreativeInventoryAction action = new WrapperPlayClientCreativeInventoryAction(event);
             if (player.gamemode != GameMode.CREATIVE) return;
 
@@ -327,7 +327,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             }
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.CLOSE_WINDOW) {
+        if (event.getPacketType() == PacketType.Play.Client.CLOSE_WINDOW && !event.isCancelled()) {
             this.closeActiveInventory();
         }
     }
@@ -337,7 +337,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
         if (place.hand == InteractionHand.MAIN_HAND) {
             inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.HOTBAR_OFFSET + player.packetStateData.lastSlotSelected);
         } else {
-            inventory.getInventoryStorage().handleServerCorrectSlot(Inventory.SLOT_OFFHAND);
+            inventory.getInventoryStorage().handleClientClaimedSlotSet(Inventory.SLOT_OFFHAND);
         }
     }
 
@@ -458,7 +458,19 @@ public class CompensatedInventory extends Check implements PacketCheck {
         // This packet replaces SET_SLOT for player inventory for 1.21.2+
         if (event.getPacketType() == PacketType.Play.Server.SET_PLAYER_INVENTORY) {
             WrapperPlayServerSetPlayerInventory slot = new WrapperPlayServerSetPlayerInventory(event);
-            final int slotID = slot.getSlot();
+            int rawSlot = slot.getSlot();
+            final int slotID;
+            if (rawSlot >= 0 && rawSlot <= 8) {
+                slotID = rawSlot + Inventory.HOTBAR_OFFSET;
+            } else if (rawSlot >= 9 && rawSlot <= 35) {
+                slotID = rawSlot;
+            } else if (rawSlot >= 36 && rawSlot <= 39) {
+                slotID = 44 - rawSlot; // 39 helmet -> 5, 38 chest -> 6, 37 legs -> 7, 36 boots -> 8
+            } else if (rawSlot == 40) {
+                slotID = Inventory.SLOT_OFFHAND;
+            } else {
+                return;
+            }
             final ItemStack item = slot.getStack();
 
             inventory.getInventoryStorage().handleServerCorrectSlot(slotID);
@@ -466,6 +478,15 @@ public class CompensatedInventory extends Check implements PacketCheck {
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
                 if (!isPacketInventoryActive) return;
                 inventory.getSlot(slotID).set(item);
+            });
+        }
+
+        if (event.getPacketType() == PacketType.Play.Server.SET_CURSOR_ITEM) {
+            WrapperPlayServerSetCursorItem cursor = new WrapperPlayServerSetCursorItem(event);
+            final ItemStack item = cursor.getStack();
+            player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
+                if (!isPacketInventoryActive) return;
+                inventory.setCarried(item);
             });
         }
 

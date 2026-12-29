@@ -69,6 +69,7 @@ public class BlockBreakSpeed {
                         .orElse(true) ? 1 : 0;
             } else {
                 if (toolType.hasAttribute(ItemTypes.ItemAttribute.SWORD) || toolType == ItemTypes.TRIDENT
+                        || toolType.getName().getKey().endsWith("_spear")
                         || (toolType == ItemTypes.DEBUG_STICK && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_13))
                         || (toolType == ItemTypes.MACE && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5))) {
                     return 0;
@@ -112,8 +113,9 @@ public class BlockBreakSpeed {
                     // First, determine if the current rule even applies to this block.
                     if (tagKey != null) {
                         SyncedTag<StateType> playerTag = player.tagManager.block(tagKey);
-                        isMatch = (playerTag != null && playerTag.contains(block.getType()))
-                                || BlockTags.getByName(tagKey.getKey()).contains(block.getType());
+                        BlockTags builtinTag = playerTag == null ? BlockTags.getByName(tagKey.getKey()) : null;
+                        isMatch = playerTag != null ? playerTag.contains(block.getType())
+                                : (builtinTag != null && builtinTag.contains(block.getType()));
                     } else {
                         isMatch = predicate.getEntities().contains(block.getType().getMapped());
                     }
@@ -168,6 +170,11 @@ public class BlockBreakSpeed {
                 } else if (toolType.hasAttribute(ItemTypes.ItemAttribute.NETHERITE_TIER)) { // Tier 4
                     speedMultiplier = 9.0f;
                     tier = 4;
+                } else if (toolType == ItemTypes.COPPER_SWORD || toolType == ItemTypes.COPPER_SHOVEL
+                        || toolType == ItemTypes.COPPER_PICKAXE || toolType == ItemTypes.COPPER_AXE
+                        || toolType == ItemTypes.COPPER_HOE) { // Tier 1
+                    speedMultiplier = 5.0f;
+                    tier = 1;
                 }
 
                 if (tier < 3 && player.tagManager.block(SyncedTags.NEEDS_DIAMOND_TOOL).contains(block.getType())) {
@@ -199,6 +206,10 @@ public class BlockBreakSpeed {
 
             // Swords can also mine some blocks faster
             if (toolType.hasAttribute(ItemTypes.ItemAttribute.SWORD)) {
+                if ((block.getType() == StateTypes.BAMBOO || block.getType() == StateTypes.BAMBOO_SAPLING)
+                        && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_14)) {
+                    return 1;
+                }
                 if (block.getType() == StateTypes.COBWEB) {
                     speedMultiplier = 15.0f;
                 } else if (player.tagManager.block(SyncedTags.SWORD_EFFICIENT).contains(block.getType())) {

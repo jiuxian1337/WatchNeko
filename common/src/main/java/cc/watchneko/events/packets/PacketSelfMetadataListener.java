@@ -155,19 +155,24 @@ public class PacketSelfMetadataListener extends PacketListenerAbstract {
                     }
                 }
 
-                if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_13) &&
+                ServerVersion serverVersion = PacketEvents.getAPI().getServerManager().getVersion();
+                if (serverVersion.isNewerThanOrEquals(ServerVersion.V_1_9) &&
                         player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
-                    EntityData<?> riptide = WatchableIndexUtil.getIndex(entityMetadata.getEntityMetadata(), PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_17) ? 8 : 7);
+                    int handStatesIndex = serverVersion.isNewerThanOrEquals(ServerVersion.V_1_17) ? 8
+                            : serverVersion.isNewerThanOrEquals(ServerVersion.V_1_14) ? 7 : 6;
+                    EntityData<?> riptide = WatchableIndexUtil.getIndex(entityMetadata.getEntityMetadata(), handStatesIndex);
 
                     // This one only present if it changed
                     if (riptide != null && riptide.getValue() instanceof Byte) {
-                        boolean isRiptiding = (((byte) riptide.getValue()) & 0x04) == 0x04;
+                        if (serverVersion.isNewerThanOrEquals(ServerVersion.V_1_13)) {
+                            boolean isRiptiding = (((byte) riptide.getValue()) & 0x04) == 0x04;
 
-                        if (!hasSendTransaction) player.sendTransaction();
-                        hasSendTransaction = true;
+                            if (!hasSendTransaction) player.sendTransaction();
+                            hasSendTransaction = true;
 
-                        player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(),
-                                () -> player.isRiptidePose = isRiptiding);
+                            player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(),
+                                    () -> player.isRiptidePose = isRiptiding);
+                        }
 
                         // 1.9 eating:
                         // - Client: I am starting to eat

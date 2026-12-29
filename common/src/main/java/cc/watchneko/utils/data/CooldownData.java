@@ -10,6 +10,11 @@ import lombok.Setter;
 public class CooldownData {
     int ticksRemaining;
     int transaction;
+    long expiresAtNanos;
+
+    public CooldownData(int ticksRemaining, int transaction) {
+        this(ticksRemaining, transaction, Long.MAX_VALUE);
+    }
 
     public void tick() {
         ticksRemaining--;

@@ -20,10 +20,20 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class BoundingBoxSize {
 
+    private static float getBabyScale(PlayerData player, PacketEntity packetEntity) {
+        if (!packetEntity.isBaby) return 1.0f;
+        final EntityType type = packetEntity.type;
+        if (EntityTypes.HAPPY_GHAST.equals(type)) return 0.2375f;
+        if (EntityTypes.isTypeInstanceOf(type, EntityTypes.CAMEL) || EntityTypes.SNIFFER.equals(type)) return 0.45f;
+        if (EntityTypes.ARMADILLO.equals(type)) return 0.6f;
+        if (EntityTypes.DOLPHIN.equals(type) && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2)) return 0.65f;
+        return 0.5f;
+    }
+
     public static float getWidth(PlayerData player, PacketEntity packetEntity) {
         // Turtles are the only baby animal that don't follow the * 0.5 rule
         if (packetEntity.type == EntityTypes.TURTLE && packetEntity.isBaby) return 0.36f;
-        return getWidthMinusBaby(player, packetEntity) * (packetEntity.isBaby ? 0.5f : 1f);
+        return getWidthMinusBaby(player, packetEntity) * getBabyScale(player, packetEntity);
     }
 
     private static float getWidthMinusBaby(PlayerData player, PacketEntity packetEntity) {
@@ -40,6 +50,10 @@ public final class BoundingBoxSize {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 0.7f : 0.72f;
         } else if (EntityTypes.WITHER_SKULL.equals(type) || EntityTypes.SHULKER_BULLET.equals(type)) {
             return 0.3125f;
+        } else if (EntityTypes.COPPER_GOLEM.equals(type)) {
+            return 0.49f;
+        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_NAUTILUS)) {
+            return 0.875f;
         } else if (EntityTypes.HOGLIN.equals(type) || EntityTypes.ZOGLIN.equals(type)) {
             return 1.3964844f;
         } else if (EntityTypes.SKELETON_HORSE.equals(type) || EntityTypes.ZOMBIE_HORSE.equals(type) || EntityTypes.HORSE.equals(type) || EntityTypes.DONKEY.equals(type) || EntityTypes.MULE.equals(type)) {
@@ -52,7 +66,7 @@ public final class BoundingBoxSize {
             return 0.4f;
         } else if (EntityTypes.RABBIT.equals(type)) {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 0.4f : 0.6f;
-        } else if (EntityTypes.CREAKING.equals(type) || EntityTypes.STRIDER.equals(type) || EntityTypes.COW.equals(type) || EntityTypes.SHEEP.equals(type) || EntityTypes.MOOSHROOM.equals(type) || EntityTypes.PIG.equals(type) || EntityTypes.LLAMA.equals(type) || EntityTypes.DOLPHIN.equals(type) || EntityTypes.WITHER.equals(type) || EntityTypes.TRADER_LLAMA.equals(type) || EntityTypes.WARDEN.equals(type) || EntityTypes.GOAT.equals(type)) {
+        } else if (EntityTypes.CREAKING.equals(type) || EntityTypes.CREAKING_TRANSIENT.equals(type) || EntityTypes.STRIDER.equals(type) || EntityTypes.COW.equals(type) || EntityTypes.SHEEP.equals(type) || EntityTypes.MOOSHROOM.equals(type) || EntityTypes.PIG.equals(type) || EntityTypes.LLAMA.equals(type) || EntityTypes.DOLPHIN.equals(type) || EntityTypes.WITHER.equals(type) || EntityTypes.TRADER_LLAMA.equals(type) || EntityTypes.WARDEN.equals(type) || EntityTypes.GOAT.equals(type)) {
             return 0.9f;
         } else if (EntityTypes.PHANTOM.equals(type)) {
             if (packetEntity instanceof PacketEntitySizeable sizeable) {
@@ -88,7 +102,7 @@ public final class BoundingBoxSize {
             return 0.98f;
         } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.MINECART_ABSTRACT)) {
             return 0.98f;
-        } else if (EntityTypes.PLAYER.equals(type)) {
+        } else if (EntityTypes.PLAYER.equals(type) || EntityTypes.MANNEQUIN.equals(type) || EntityTypes.PARCHED.equals(type)) {
             return 0.6f;
         } else if (EntityTypes.POLAR_BEAR.equals(type)) {
             return 1.4f;
@@ -109,7 +123,7 @@ public final class BoundingBoxSize {
             return 0.3125f;
         } else if (EntityTypes.SPIDER.equals(type)) {
             return 1.4f;
-        } else if (EntityTypes.SQUID.equals(type)) {
+        } else if (EntityTypes.SQUID.equals(type) || EntityTypes.GLOW_SQUID.equals(type)) {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 0.8f : 0.95f;
         } else if (EntityTypes.TURTLE.equals(type)) {
             return 1.2f;
@@ -117,9 +131,9 @@ public final class BoundingBoxSize {
             return 0.35f;
         } else if (EntityTypes.SNIFFER.equals(type)) {
             return 1.9f;
-        } else if (EntityTypes.CAMEL.equals(type)) {
+        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.CAMEL)) {
             return 1.7f;
-        } else if (EntityTypes.WIND_CHARGE.equals(type)) {
+        } else if (EntityTypes.WIND_CHARGE.equals(type) || EntityTypes.BREEZE_WIND_CHARGE.equals(type)) {
             return 0.3125f;
         } else if (EntityTypes.ARMOR_STAND.equals(type)) {
             return 0.5F;
@@ -150,7 +164,9 @@ public final class BoundingBoxSize {
                 if (!entity.passengers.isEmpty()) {
                     int i = entity.passengers.indexOf(player.compensatedEntities.self);
 
-                    if (i == 0) {
+                    if (EntityTypes.isTypeInstanceOf(entity.type, EntityTypes.CHEST_BOAT)) {
+                        f = 0.15f;
+                    } else if (i == 0) {
                         f = 0.2f;
                     } else if (i == 1) {
                         f = -0.6f;
@@ -188,7 +204,7 @@ public final class BoundingBoxSize {
     public static float getHeight(PlayerData player, PacketEntity packetEntity) {
         // Turtles are the only baby animal that don't follow the * 0.5 rule
         if (packetEntity.type == EntityTypes.TURTLE && packetEntity.isBaby) return 0.12f;
-        return getHeightMinusBaby(player, packetEntity) * (packetEntity.isBaby ? 0.5f : 1f);
+        return getHeightMinusBaby(player, packetEntity) * getBabyScale(player, packetEntity);
     }
 
     public static double getMyRidingOffset(PacketEntity packetEntity) {
@@ -219,10 +235,12 @@ public final class BoundingBoxSize {
         final EntityType type = packetEntity.type;
         if (EntityTypes.isTypeInstanceOf(type, EntityTypes.MINECART_ABSTRACT)) {
             return 0;
+        } else if (EntityTypes.BAMBOO_RAFT.equals(type) || EntityTypes.BAMBOO_CHEST_RAFT.equals(type)) {
+            return 0.15;
         } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.BOAT)) {
             return -0.1;
         } else if (EntityTypes.HAPPY_GHAST.equals(type)) {
-            return 0.5;
+            return getHeight(player, packetEntity) * 0.95;
         } else if (EntityTypes.HOGLIN.equals(type) || EntityTypes.ZOGLIN.equals(type)) {
             return getHeight(player, packetEntity) - (packetEntity.isBaby ? 0.2 : 0.15);
         } else if (EntityTypes.LLAMA.equals(type)) {
@@ -251,12 +269,20 @@ public final class BoundingBoxSize {
             return 0.6f;
         } else if (EntityTypes.EVOKER_FANGS.equals(type) || EntityTypes.VEX.equals(type)) {
             return 0.8f;
-        } else if (EntityTypes.SQUID.equals(type)) {
+        } else if (EntityTypes.SQUID.equals(type) || EntityTypes.GLOW_SQUID.equals(type)) {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 0.8f : 0.95f;
+        } else if (EntityTypes.COPPER_GOLEM.equals(type)) {
+            return 0.98f;
+        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_NAUTILUS)) {
+            return 0.95f;
         } else if (EntityTypes.PARROT.equals(type) || EntityTypes.BAT.equals(type) || EntityTypes.PIG.equals(type) || EntityTypes.SPIDER.equals(type)) {
             return 0.9f;
         } else if (EntityTypes.WITHER_SKULL.equals(type) || EntityTypes.SHULKER_BULLET.equals(type)) {
             return 0.3125f;
+        } else if (EntityTypes.COPPER_GOLEM.equals(type)) {
+            return 0.49f;
+        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_NAUTILUS)) {
+            return 0.875f;
         } else if (EntityTypes.BLAZE.equals(type)) {
             return 1.8f;
         } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.BOAT)) {
@@ -307,7 +333,7 @@ public final class BoundingBoxSize {
             return 1.6f;
         } else if (EntityTypes.IRON_GOLEM.equals(type)) {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 2.7f : 2.9f;
-        } else if (EntityTypes.CREAKING.equals(type)) {
+        } else if (EntityTypes.CREAKING.equals(type) || EntityTypes.CREAKING_TRANSIENT.equals(type)) {
             return 2.7f;
         } else if (EntityTypes.LLAMA.equals(type) || EntityTypes.TRADER_LLAMA.equals(type)) {
             return 1.87f;
@@ -339,7 +365,7 @@ public final class BoundingBoxSize {
             }
 
             return 1.8f;
-        } else if (EntityTypes.PLAYER.equals(type)) {
+        } else if (EntityTypes.PLAYER.equals(type) || EntityTypes.MANNEQUIN.equals(type)) {
             return 1.8f;
         } else if (EntityTypes.POLAR_BEAR.equals(type)) {
             return 1.4f;
@@ -357,7 +383,7 @@ public final class BoundingBoxSize {
             return 2f;
         } else if (EntityTypes.SILVERFISH.equals(type)) {
             return 0.3f;
-        } else if (EntityTypes.SKELETON.equals(type)) {
+        } else if (EntityTypes.SKELETON.equals(type) || EntityTypes.PARCHED.equals(type)) {
             return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? 1.99f : 1.95f;
         } else if (EntityTypes.SKELETON_HORSE.equals(type)) {
             return 1.6f;
@@ -391,13 +417,13 @@ public final class BoundingBoxSize {
             return 0.3f;
         } else if (EntityTypes.SNIFFER.equals(type)) {
             return 1.75f;
-        } else if (EntityTypes.CAMEL.equals(type)) {
+        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.CAMEL)) {
             return 2.375f;
         } else if (EntityTypes.BREEZE.equals(type)) {
             return 1.77f;
         } else if (EntityTypes.BOGGED.equals(type)) {
             return 1.99f;
-        } else if (EntityTypes.WIND_CHARGE.equals(type)) {
+        } else if (EntityTypes.WIND_CHARGE.equals(type) || EntityTypes.BREEZE_WIND_CHARGE.equals(type)) {
             return 0.3125f;
         } else if (EntityTypes.ARMOR_STAND.equals(type)) {
             return 1.975F;

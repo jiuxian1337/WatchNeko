@@ -15,10 +15,10 @@ import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import cc.watchneko.utils.nmsutil.raycast.RaySegment;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
-import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -66,7 +66,8 @@ public final class AimTrajectorySampler {
 
     public void onPacketReceive(PacketReceiveEvent event) {
         boolean movement = WrapperPlayClientPlayerFlying.isFlying(event.getPacketType());
-        boolean interaction = event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY;
+        boolean interaction = event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
+                || event.getPacketType() == PacketType.Play.Client.ATTACK;
         if (!movement && !interaction) return;
 
         AttackAnchor attack = tracker.takePendingAttack();
@@ -249,10 +250,11 @@ public final class AimTrajectorySampler {
     }
 
     private boolean couldReach(Vector3dm eye, Vector3dm look) {
-        double reach = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
+        double reach = Raycast.entityInteractionRange(player);
         RaySegment ray = RaySegment.from(eye, look, reach);
+        double margin = Raycast.entityHitboxMargin(player);
         for (SimpleCollisionBox box : movementBoxes) {
-            if (intersects(box.expand(LEGACY_COLLISION_BORDER), ray)) return true;
+            if (intersects(box.expand(LEGACY_COLLISION_BORDER + margin), ray)) return true;
         }
         return false;
     }

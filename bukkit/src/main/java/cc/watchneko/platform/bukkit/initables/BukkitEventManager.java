@@ -7,6 +7,7 @@ import cc.watchneko.manager.init.start.StartableInitable;
 import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
 import cc.watchneko.platform.bukkit.events.DamageMitigationEvent;
 import cc.watchneko.platform.bukkit.events.PistonEvent;
+import cc.watchneko.platform.bukkit.world.BukkitPlatformWorld;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.LogUtil;
 import com.github.retrooper.packetevents.PacketEvents;
@@ -18,6 +19,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 
 import java.util.UUID;
 
@@ -28,6 +31,24 @@ public class BukkitEventManager implements StartableInitable, Listener {
         Bukkit.getPluginManager().registerEvents(new PistonEvent(), WatchNekoBukkitLoaderPlugin.LOADER);
         Bukkit.getPluginManager().registerEvents(new DamageMitigationEvent(), WatchNekoBukkitLoaderPlugin.LOADER);
         Bukkit.getPluginManager().registerEvents(this, WatchNekoBukkitLoaderPlugin.LOADER);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        updatePlayerWorld(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
+        updatePlayerWorld(event.getPlayer());
+    }
+
+    private void updatePlayerWorld(org.bukkit.entity.Player bukkitPlayer) {
+        User user = PacketEvents.getAPI().getPlayerManager().getUser(bukkitPlayer);
+        PlayerData player = user == null ? null : WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(user);
+        if (player != null) {
+            player.setCachedWorld(new BukkitPlatformWorld(bukkitPlayer.getWorld()));
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -26,7 +26,7 @@ public class BadPacketsJ extends Check implements PacketCheck {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (player.gamemode == GameMode.SPECTATOR) {
+        if (player.gamemode == GameMode.SPECTATOR || player.packetStateData.lastPacketWasTeleport) {
             rotations.clear();
             return;
         }

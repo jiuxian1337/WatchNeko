@@ -4,12 +4,12 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.CombatPackets;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 
 @CheckData(name = "PacketOrderB", description = "Did not swing for attack")
 public class PacketOrderB extends Check implements PacketCheck {
@@ -47,22 +47,19 @@ public class PacketOrderB extends Check implements PacketCheck {
             return;
         }
 
-        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
-            WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
-            if (packet.getAction() == WrapperPlayClientInteractEntity.InteractAction.ATTACK) {
-                sentAttack = true;
+        if (CombatPackets.attackTarget(event) >= 0) {
+            sentAttack = true;
 
-                if (is1_9 ? !sentAnimationSinceLastAttack : !sentAnimation) {
-                    sentAttack = false; // don't flag twice
-                    if (flagAndAlert("pre-attack") && shouldModifyPackets()) {
-                        event.setCancelled(true);
-                        player.onPacketCancel();
-                    }
+            if (is1_9 ? !sentAnimationSinceLastAttack : !sentAnimation) {
+                sentAttack = false; // don't flag twice
+                if (flagAndAlert("pre-attack") && shouldModifyPackets()) {
+                    event.setCancelled(true);
+                    player.onPacketCancel();
                 }
-
-                sentAnimationSinceLastAttack = sentAnimation = sentSlotSwitch = false;
-                return;
             }
+
+            sentAnimationSinceLastAttack = sentAnimation = sentSlotSwitch = false;
+            return;
         }
 
         if (event.getPacketType() == PacketType.Play.Client.HELD_ITEM_CHANGE && !is1_9 && !sentSlotSwitch) {

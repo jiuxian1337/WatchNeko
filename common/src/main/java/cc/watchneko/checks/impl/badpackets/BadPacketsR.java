@@ -33,7 +33,7 @@ public class BadPacketsR extends Check implements PacketCheck {
                 && !player.getSetbackTeleportUtil().shouldBlockMovement()
                 && player.gamemode != GameMode.SPECTATOR && !player.isInBed
                 && !player.compensatedEntities.self.isDead && !player.inVehicle()
-                && !player.canSkipTicks();
+                && !player.canSkipTicks() && !player.serverTickFrozen;
         if (!canObserve || lastTeleport != player.lastServerTeleport) {
             observedWindow = false;
             lastTeleport = player.lastServerTeleport;

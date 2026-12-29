@@ -15,6 +15,7 @@ import cc.watchneko.utils.latency.PlayerPickPositions;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.Materials;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -594,7 +595,7 @@ public final class Raycast {
             var looks = RaycastContext.historicalLooks(client, current, previous);
             return new EntityFrame(actionFrame, client,
                     new Vector3d(player.x, player.y, player.z),
-                    player.getPossibleEyeHeights(), player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE),
+                    player.getPossibleEyeHeights(), entityInteractionRange(player),
                     actionFrame.movementThreshold(), actionFrame.positionReported(), actionFrame.canSkipTicks(),
                     looks, boxes, complete ? target.getPossibleCollisionBoxes() : null);
         }
@@ -635,7 +636,7 @@ public final class Raycast {
         boolean collectGeometry = shadowLog || profile.incomplete().isEmpty();
         var incomplete = EnumSet.noneOf(RaycastCompleteness.class);
         var otherEntities = new ArrayList<EntityCandidate>();
-        double border = entityPickBorder(profile.client());
+        double border = entityPickBorder(profile.client()) + entityHitboxMargin(player);
         var eyes = input.eyeHeights();
         double blockRange = pickRange(player, PickProfile.CROSSHAIR);
         double entityRange = profile.usesLegacyCrosshair() ? legacyEntityRange(player) : input.range();
@@ -1163,7 +1164,7 @@ public final class Raycast {
         // Item use performs its own block/fluid raycast. A use-on or digging action originates at the crosshair.
         double entityRange = blockRange;
         if (!profile.itemUse) {
-            entityRange = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
+            entityRange = entityInteractionRange(player);
             boolean legacy = versionProfile.usesLegacyCrosshair();
             if (legacy) entityRange = legacyEntityRange(player);
             double border = legacy ? .1f : action != RaycastContext.Action.BLOCK_BREAK
@@ -1285,9 +1286,34 @@ public final class Raycast {
         return new RaycastHit.Ambiguous(List.copyOf(observations), incomplete);
     }
 
+    public static double entityInteractionRange(PlayerData player) {
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_11)) {
+            var attackRange = player.inventory.getHeldItem().getComponentOr(ComponentTypes.ATTACK_RANGE, null);
+            if (attackRange != null) {
+                return player.gamemode == GameMode.CREATIVE ? attackRange.getMaxCreativeRange() : attackRange.getMaxRange();
+            }
+        }
+        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5) && player.gamemode == GameMode.CREATIVE) {
+            return 5.0;
+        }
+        return player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
+    }
+
+    public static double entityHitboxMargin(PlayerData player) {
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_11)) {
+            var attackRange = player.inventory.getHeldItem().getComponentOr(ComponentTypes.ATTACK_RANGE, null);
+            if (attackRange != null) {
+                return attackRange.getHitboxMargin();
+            }
+        }
+        return 0.0;
+    }
+
     private static double pickRange(PlayerData player, PickProfile profile) {
         if (profile.itemUse && player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5)) return 5;
-        if (player.getClientVersion() == ClientVersion.V_1_8) return player.gamemode == GameMode.CREATIVE ? 5 : 4.5;
+        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5)) {
+            return player.gamemode == GameMode.CREATIVE ? 5 : 4.5;
+        }
         return player.compensatedEntities.self.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
     }
 

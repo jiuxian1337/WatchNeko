@@ -31,14 +31,15 @@ public final class ScaffoldA extends ScaffoldCheck {
     @Override
     public void onBlockPlace(final BlockPlace place) {
         if (!isDetectionEnabled() || place.isCancelled() || !place.isBlock || !place.hasPlacementPosition()
-                || place.replaceClicked || place.position.y >= player.y) {
+                || place.replaceClicked || place.position.y >= player.y || player.serverTickFrozen) {
             return;
         }
 
         final BlockFace face = place.getFace();
+        double tickScale = 20.0 / Math.max(1.0F, player.serverTickRate);
 
         if (!continuesBridge(place, WatchNekoAPI.INSTANCE.getTickManager().currentTick)
-                || now() - lastPlacementPacketAt > (player.onGround ? 500 : 2000)) {
+                || now() - lastPlacementPacketAt > (player.onGround ? 500 : 2000) * tickScale) {
             buffer = 0;
         }
 
@@ -70,7 +71,8 @@ public final class ScaffoldA extends ScaffoldCheck {
     public void onPacketReceive(PacketReceiveEvent event) {
 
         if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
-            if ((now() - lastPlacementPacketAt) > DRAG_CLICK_INTERVAL_MS) {
+            long dragIntervalMs = Math.round(DRAG_CLICK_INTERVAL_MS * (20.0 / Math.max(1.0F, player.serverTickRate)));
+            if ((now() - lastPlacementPacketAt) > dragIntervalMs) {
                 dragClick = Math.max(0.0, dragClick - 1.0);
             } else {
                 dragClick = Math.min(20.0, dragClick + 1.0);

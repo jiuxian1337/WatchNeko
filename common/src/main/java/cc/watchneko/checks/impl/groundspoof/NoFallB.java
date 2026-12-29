@@ -1,9 +1,11 @@
 package cc.watchneko.checks.impl.groundspoof;
 
 import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PostPredictionCheck;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import cc.watchneko.utils.math.Vector3dm;
@@ -30,8 +32,11 @@ public class NoFallB extends Check implements PostPredictionCheck {
     @Override
     public void onPredictionComplete(PredictionComplete predictionComplete) {
         Player bukkitPlayer = player.bukkitPlayer;
-        if (bukkitPlayer == null || !isDetectionEnabled() || !predictionComplete.isChecked()
+        if (bukkitPlayer == null || WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA
+                || !isDetectionEnabled() || !predictionComplete.isChecked()
                 || player.getSetbackTeleportUtil().blockOffsets
+                || player.inVehicle()
+                || player.compensatedEntities.getSlowFallingAmplifier().isPresent()
                 || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_17)
                 || player.getClientVersion().isOlderThan(ClientVersion.V_1_17)) {
             lastFallDistance = 0;

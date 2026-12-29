@@ -1,5 +1,7 @@
 package cc.watchneko.platform.bukkit.player;
 
+import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.platform.api.entity.GrimEntity;
 import cc.watchneko.platform.api.player.PlatformInventory;
 import cc.watchneko.platform.api.player.PlatformPlayer;
@@ -67,6 +69,11 @@ public class BukkitPlatformPlayer extends BukkitEntity implements PlatformPlayer
 
     @Override
     public void resyncSharedFlags() {
+        if (WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA) {
+            WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(
+                    this, WatchNekoAPI.INSTANCE.getGrimPlugin(), () -> EntitySharedFlags.resync(bukkitPlayer), null, 0);
+            return;
+        }
         EntitySharedFlags.resync(bukkitPlayer);
     }
 

@@ -29,6 +29,11 @@ public final class AimW extends Check implements RotationCheck {
 
     @Override
     public void process(RotationUpdate update) {
+        if (!player.cameraEntity.isSelf() || player.inVehicle()
+                || player.packetStateData.lastPacketWasTeleport
+                || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
+            return;
+        }
         if (player.actionManager.hasAttackedSince(1200L)) {
             double deltaYaw = update.getProcessor().getDeltaYaw();
             double deltaPitch = update.getProcessor().getDeltaPitch();

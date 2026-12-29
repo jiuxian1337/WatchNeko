@@ -47,8 +47,8 @@ public final class Cinematic extends Check implements RotationCheck {
 
         final float deltaYaw = Math.abs(to.getYaw() - from.getYaw());
         final float deltaPitch = Math.abs(to.getPitch() - from.getPitch());
-        final float lastDeltaYaw = rotationUpdate.getProcessor().getLastLastYaw();
-        final float lastDeltaPitch = rotationUpdate.getProcessor().getLastLastPitch();
+        final float lastDeltaYaw = rotationUpdate.getProcessor().getLastDeltaYaw();
+        final float lastDeltaPitch = rotationUpdate.getProcessor().getLastDeltaPitch();
         final double differenceYaw = Math.abs(deltaYaw - lastDeltaYaw);
         final double differencePitch = Math.abs(deltaPitch - lastDeltaPitch);
         final double joltYaw = Math.abs(differenceYaw - deltaYaw);
@@ -67,9 +67,9 @@ public final class Cinematic extends Check implements RotationCheck {
                 Set<Double> shannonPitch = new HashSet<>();
                 List<Double> stackYaw = new ArrayList<>();
                 List<Double> stackPitch = new ArrayList<>();
-                for (Double yawSample : this.yawSamples) {
-                    stackYaw.add(yawSample);
-                    stackPitch.add(yawSample);
+                for (int i = 0; i < this.yawSamples.size(); i++) {
+                    stackYaw.add(this.yawSamples.get(i));
+                    stackPitch.add(this.pitchSamples.get(i));
                     if (stackYaw.size() >= 10 && stackPitch.size() >= 10) {
                         shannonYaw.add(MathUtil.getShannonEntropy(stackYaw));
                         shannonPitch.add(MathUtil.getShannonEntropy(stackPitch));

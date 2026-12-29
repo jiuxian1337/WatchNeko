@@ -4,8 +4,20 @@ import cc.watchneko.platform.api.player.PlatformInventory;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.InventoryView;
+
+import java.lang.reflect.Method;
 
 public class BukkitPlatformInventory implements PlatformInventory {
+    private static final Method GET_VIEW_TYPE = resolveGetViewType();
+
+    private static Method resolveGetViewType() {
+        try {
+            return InventoryView.class.getMethod("getType");
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
 
     private final Player bukkitPlayer;
 
@@ -61,6 +73,11 @@ public class BukkitPlatformInventory implements PlatformInventory {
 
     @Override
     public String getOpenInventoryKey() {
-        return bukkitPlayer.getOpenInventory().getType().toString();
+        if (GET_VIEW_TYPE == null) return "OTHER";
+        try {
+            return String.valueOf(GET_VIEW_TYPE.invoke(bukkitPlayer.getOpenInventory()));
+        } catch (ReflectiveOperationException e) {
+            return "OTHER";
+        }
     }
 }

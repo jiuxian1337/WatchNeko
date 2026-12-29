@@ -99,7 +99,8 @@ public class PacketServerTeleport extends PacketListenerAbstract {
             if (STUPID_TELEPORT_SYSTEM && player.inVehicle()) {
                 boolean relativeDeltaX = teleport.isRelativeFlag(RelativeFlag.DELTA_X),
                         relativeDeltaY = teleport.isRelativeFlag(RelativeFlag.DELTA_Y),
-                        relativeDeltaZ = teleport.isRelativeFlag(RelativeFlag.DELTA_Z);
+                        relativeDeltaZ = teleport.isRelativeFlag(RelativeFlag.DELTA_Z),
+                        rotateDelta = teleport.isRelativeFlag(RelativeFlag.ROTATE_DELTA);
 
                 if (relativeDeltaX) {
                     teleport.setRelative(RelativeFlag.DELTA_X, false);
@@ -113,7 +114,11 @@ public class PacketServerTeleport extends PacketListenerAbstract {
                     teleport.setRelative(RelativeFlag.DELTA_Z, false);
                 }
 
-                if (relativeDeltaX || relativeDeltaY || relativeDeltaZ) {
+                if (rotateDelta) {
+                    teleport.setRelative(RelativeFlag.ROTATE_DELTA, false);
+                }
+
+                if (relativeDeltaX || relativeDeltaY || relativeDeltaZ || rotateDelta) {
                     teleport.setDeltaMovement(Vector3d.zero());
                     event.markForReEncode(true);
                 }
@@ -124,8 +129,8 @@ public class PacketServerTeleport extends PacketListenerAbstract {
             event.getTasksAfterSend().add(player::sendTransaction);
 
             if (teleport.isDismountVehicle()) {
-                // Remove player from vehicle
-                event.getTasksAfterSend().add(() -> player.compensatedEntities.self.eject());
+                // Remove player from vehicle when the client processes the teleport transaction
+                player.latencyUtils.addRealTimeTask(lastTransactionSent, () -> player.compensatedEntities.self.eject());
             }
 
             // For some reason teleports on 1.7 servers are offset by 1.62?

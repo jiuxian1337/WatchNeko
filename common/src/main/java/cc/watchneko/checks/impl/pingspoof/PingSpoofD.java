@@ -12,9 +12,9 @@ import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.ReachUtils;
+import cc.watchneko.utils.nmsutil.raycast.Raycast;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
-import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -75,10 +75,11 @@ public final class PingSpoofD extends Check implements PacketCheck {
         int pendingTransactions = Math.max(0, sent - player.getLastTransactionReceived());
         int ping = player.getTransactionPing();
         if (ping <= 0) return;
-        int pingTicks = Math.max(1, Math.min(maxPingTicks, (int) Math.ceil(ping / 50.0D)));
+        double tickMillis = player.getTickNanos() / 1_000_000.0;
+        int pingTicks = Math.max(1, Math.min(maxPingTicks, (int) Math.ceil(ping / tickMillis)));
         int allowedPending = basePendingAllowance + pingTicks + 2;
 
-        int allowanceMillis = Math.max(250, pingTicks * 50 + 100);
+        int allowanceMillis = Math.max(250, (int) Math.round(pingTicks * tickMillis + 100));
         long now = System.nanoTime();
         if (pendingTransactions < allowedPending + 2) {
             rewardBufferAndVL();
@@ -86,7 +87,7 @@ public final class PingSpoofD extends Check implements PacketCheck {
         }
 
         if (sent == lastEvidenceReceipt) return;
-        double reach = player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) + REACH_LENIENCY;
+        double reach = Raycast.entityInteractionRange(player) + Raycast.entityHitboxMargin(player) + REACH_LENIENCY;
         double distance = lagReach(targetId, entity, now, allowanceMillis, reach);
         if (Double.isNaN(distance)) {
             rewardBufferAndVL();

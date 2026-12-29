@@ -11,6 +11,7 @@ public class MovementTickerHappyGhast extends MovementTickerLivingVehicle {
     public MovementTickerHappyGhast(PlayerData player) {
         super(player);
 
+        this.movementInput = new Vector3dm();
         PacketEntityHappyGhast happyGhastPacket = (PacketEntityHappyGhast) player.compensatedEntities.self.getRiding();
         if (!happyGhastPacket.isControllingPassenger()) return;
 

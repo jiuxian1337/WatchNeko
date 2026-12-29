@@ -39,7 +39,9 @@ public final class AimHeuristicGate {
                 || player.vehicleData.wasVehicleSwitch
                 || player.packetStateData.horseInteractCausedForcedRotation
                 || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
-                || player.compensatedEntities.self.getRiding() != null) {
+                || player.compensatedEntities.self.getRiding() != null
+                || !player.cameraEntity.isSelf()
+                || player.isInBed) {
             return true;
         }
         return System.currentTimeMillis() - player.lastServerTeleport < TELEPORT_GRACE_MS;

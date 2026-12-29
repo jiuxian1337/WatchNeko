@@ -49,7 +49,7 @@ public class SpectateManager implements StartableInitable, ReloadableInitable {
         return !Objects.equals(uuid, receiver.uuid) // don't hide to yourself
                 && (spectatingPlayers.containsKey(uuid) || hiddenPlayers.contains(uuid)) //hide if you are a spectator
                 && !(receiver.uuid != null && (spectatingPlayers.containsKey(receiver.uuid) || hiddenPlayers.contains(receiver.uuid))) // don't hide to other spectators
-                && (!checkWorld || (receiver.platformPlayer != null && allowedWorlds.contains(receiver.platformPlayer.getWorld().getName()))); // hide if you are in a specific world
+                && (!checkWorld || (receiver.getWorldName() != null && allowedWorlds.contains(receiver.getWorldName()))); // hide if you are in a specific world
     }
 
     public boolean enable(PlatformPlayer platformPlayer) {

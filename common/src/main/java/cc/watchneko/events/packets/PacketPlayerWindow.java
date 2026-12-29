@@ -140,7 +140,7 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             MenuType type = MenuType.getMenuType(open.getType());
             menuSlots = switch (type) {
                 case GENERIC_9x1, GENERIC_9x2, GENERIC_9x3, GENERIC_9x4, GENERIC_9x5, GENERIC_9x6 -> 9 * (type.getId() + 1);
-                case GENERIC_3x3 -> 9;
+                case GENERIC_3x3, CRAFTER_3x3 -> 9;
                 case HOPPER -> 5;
                 case SHULKER_BOX -> 27;
                 default -> 0;

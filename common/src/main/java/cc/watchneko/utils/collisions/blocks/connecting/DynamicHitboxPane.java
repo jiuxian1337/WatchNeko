@@ -103,7 +103,7 @@ public class DynamicHitboxPane extends DynamicConnecting implements HitBoxFactor
 
     @Override
     public boolean checkCanConnect(PlayerData player, WrappedBlockState state, StateType one, StateType two, BlockFace direction) {
-        if (BlockTags.GLASS_PANES.contains(one) || one == StateTypes.IRON_BARS) {
+        if (BlockTags.GLASS_PANES.contains(one) || BlockTags.BARS.contains(one) || one == StateTypes.IRON_BARS) {
             return true;
         } else {
             return CollisionData.getData(one)

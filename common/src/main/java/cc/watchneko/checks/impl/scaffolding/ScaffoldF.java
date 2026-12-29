@@ -27,11 +27,12 @@ public final class ScaffoldF extends Check {
     }
 
     void onPlaceConfirmed(ScaffoldPlacement placement) {
-        if (!isTracking()) {
+        if (!isTracking() || player.serverTickFrozen) {
             reset();
             return;
         }
-        long gap = last == null ? 0 : placement.nanos() - last.nanos();
+        double tickScale = player.serverTickRate / 20.0;
+        long gap = last == null ? 0 : Math.round((placement.nanos() - last.nanos()) * tickScale);
         if (gap < MIN_PLACEMENT_GAP || gap > MAX_PLACEMENT_GAP || !continuesBridge(placement)) {
             reset();
             last = placement;

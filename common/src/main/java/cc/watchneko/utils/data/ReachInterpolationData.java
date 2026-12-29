@@ -61,9 +61,9 @@ public class ReachInterpolationData {
         }
 
         if (entity.isBoat) {
-            interpolationSteps = 10;
+            interpolationSteps = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5) ? 3 : 10;
         } else if (entity.isMinecart) {
-            interpolationSteps = 5;
+            interpolationSteps = player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5) ? 3 : 5;
         } else if (entity.type == EntityTypes.SHULKER) {
             interpolationSteps = 1;
         } else if (entity.isLivingEntity) {

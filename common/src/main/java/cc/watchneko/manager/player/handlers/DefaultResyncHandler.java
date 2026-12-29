@@ -2,6 +2,7 @@ package cc.watchneko.manager.player.handlers;
 
 import ac.grim.grimac.api.handler.ResyncHandler;
 import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.platform.api.world.PlatformChunk;
 import cc.watchneko.platform.api.world.PlatformWorld;
 import cc.watchneko.player.PlayerData;
@@ -31,14 +32,37 @@ public class DefaultResyncHandler implements ResyncHandler {
                 || !player.compensatedWorld.isChunkLoaded(maxBlockX >> 4, minBlockZ >> 4) || !player.compensatedWorld.isChunkLoaded(maxBlockX >> 4, maxBlockZ >> 4))
             return;
 
-        if (player.platformPlayer == null) return;
-        // TODO this is not technically thread safe
-        final PlatformWorld world = player.platformPlayer.getWorld();
+        final PlatformWorld world = player.getCachedWorld();
+        if (world == null) return;
 
-        // Takes 0.15ms or so to complete. Not bad IMO. Unsure how I could improve this other than sending packets async.
-        // But that's on PacketEvents.
+        int minChunkX = minBlockX >> 4;
+        int maxChunkX = maxBlockX >> 4;
+        int minChunkZ = minBlockZ >> 4;
+        int maxChunkZ = maxBlockZ >> 4;
+
+        if (WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA && (minChunkX != maxChunkX || minChunkZ != maxChunkZ)) {
+            for (int currChunkZ = minChunkZ; currChunkZ <= maxChunkZ; ++currChunkZ) {
+                int minZ = currChunkZ == minChunkZ ? minBlockZ & 15 : 0;
+                int maxZ = currChunkZ == maxChunkZ ? maxBlockZ & 15 : 15;
+                for (int currChunkX = minChunkX; currChunkX <= maxChunkX; ++currChunkX) {
+                    int minX = currChunkX == minChunkX ? minBlockX & 15 : 0;
+                    int maxX = currChunkX == maxChunkX ? maxBlockX & 15 : 15;
+                    int cMinX = (currChunkX << 4) + minX;
+                    int cMaxX = (currChunkX << 4) + maxX;
+                    int cMinZ = (currChunkZ << 4) + minZ;
+                    int cMaxZ = (currChunkZ << 4) + maxZ;
+                    resyncChunkArea(player, world, currChunkX, currChunkZ, cMinX, mY, cMinZ, cMaxX, mxY, cMaxZ);
+                }
+            }
+            return;
+        }
+        resyncChunkArea(player, world, minChunkX, minChunkZ, minBlockX, mY, minBlockZ, maxBlockX, mxY, maxBlockZ);
+    }
+
+    private static void resyncChunkArea(PlayerData player, PlatformWorld world, int regionChunkX, int regionChunkZ,
+                                        int minBlockX, int mY, int minBlockZ, int maxBlockX, int mxY, int maxBlockZ) {
         WatchNekoAPI.INSTANCE.getScheduler().getRegionScheduler().execute(WatchNekoAPI.INSTANCE.getGrimPlugin(), world,
-                minBlockX >> 4, minBlockZ >> 4, () -> {
+                regionChunkX, regionChunkZ, () -> {
                     // Player hasn't spawned, don't spam packets
                     if (!player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport) return;
 
@@ -122,14 +146,8 @@ public class DefaultResyncHandler implements ResyncHandler {
         final int chunkZ = z >> 4;
         if (!player.compensatedWorld.isChunkLoaded(chunkX, chunkZ)) return;
 
-        // TODO this is not technically thread safe, but to trigger race condition requires
-        // 0. Client to flag a Blockbreak check (to trigger calling this method)
-        // 1. Get World (netty thread accessing main/region thread resource)
-        // 2. main/region thread world changes
-        // 3. Scheduler executes on wrong region thread (old world)
-        // In other words they need to flag a blockbreak check at just the right moment while transitioning between worlds
-        // In the future we should replace with completable-future for getting player world that runs on the region thread
-        final PlatformWorld world = player.platformPlayer.getWorld();
+        final PlatformWorld world = player.getCachedWorld();
+        if (world == null) return;
 
         WatchNekoAPI.INSTANCE.getScheduler().getRegionScheduler().execute(WatchNekoAPI.INSTANCE.getGrimPlugin(), world, chunkX, chunkZ, () -> {
             if (!player.platformPlayer.isOnline() || !player.getSetbackTeleportUtil().hasAcceptedSpawnTeleport)

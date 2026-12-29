@@ -373,6 +373,7 @@ public class CompensatedWorld {
             updateBlock(blockX, blockY, blockZ, data.getGlobalId());
         } else if (BlockTags.BUTTONS.contains(type)) {
             data.setPowered(true);
+            updateBlock(blockX, blockY, blockZ, data.getGlobalId());
         }
     }
 
@@ -392,7 +393,7 @@ public class CompensatedWorld {
         for (PistonData data : activePistons) {
             for (SimpleCollisionBox box : data.boxes) {
                 if (playerBox.isCollided(box)) {
-                    if (data.hasSlimeBlock || (data.hasHoneyBlock && player.getClientVersion().isOlderThan(ClientVersion.V_1_15_2))) {
+                    if (data.hasSlimeBlock || (data.hasHoneyBlock && player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14_4))) {
                         player.uncertaintyHandler.slimePistonBounces.add(data.direction);
                     }
                     if (player.movementSimulation.isUnified() && blockMotion.hasPiston(data.base)) break;
@@ -430,7 +431,7 @@ public class CompensatedWorld {
             if (direction.getModX() == -1 || direction.getModY() == -1 || direction.getModZ() == -1) {
                 shulkerCollision.expandMin(direction.getModX(), direction.getModY(), direction.getModZ());
             } else {
-                shulkerCollision.expandMax(direction.getModZ(), direction.getModY(), direction.getModZ());
+                shulkerCollision.expandMax(direction.getModX(), direction.getModY(), direction.getModZ());
             }
 
             if (playerBox.isCollided(shulkerCollision)) {
@@ -439,7 +440,7 @@ public class CompensatedWorld {
                 modZ = Math.max(modZ, Math.abs(direction.getModZ() * 0.51D));
 
                 playerBox.expandMax(modX, modY, modZ);
-                playerBox.expandMin(modX, modY, modZ);
+                playerBox.expandMin(-modX, -modY, -modZ);
 
                 player.uncertaintyHandler.isSteppingNearShulker = true;
             }

@@ -6,6 +6,7 @@ import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.wrapper.configuration.client.WrapperConfigClientSettings;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientSettings;
 
 @CheckData(name = "CrashE")
@@ -23,6 +24,15 @@ public class CrashE extends Check implements PacketCheck {
             if (viewDistance < 2) {
                 flagAndAlert("distance=" + viewDistance);
                 wrapper.setViewDistance(2);
+                event.markForReEncode(true);
+            }
+        } else if (event.getPacketType() == PacketType.Configuration.Client.CLIENT_SETTINGS) {
+            WrapperConfigClientSettings wrapper = new WrapperConfigClientSettings(event);
+            int viewDistance = wrapper.getViewDistance();
+            if (viewDistance < 2) {
+                flagAndAlert("distance=" + viewDistance);
+                wrapper.setViewDistance(2);
+                event.markForReEncode(true);
             }
         }
     }

@@ -2,6 +2,8 @@ package cc.watchneko.utils.nmsutil;
 
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.data.MainSupportingBlockData;
+import cc.watchneko.utils.data.attribute.ValuedAttribute;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.data.packetentity.PacketEntityHorse;
 import cc.watchneko.utils.data.packetentity.PacketEntityStrider;
 import cc.watchneko.utils.math.GrimMath;
@@ -157,6 +159,14 @@ public class BlockProperties {
                 friction = 0.989f;
         }
 
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_26_2)) {
+            PacketEntity entity = player.inVehicle() ? player.compensatedEntities.self.getRiding() : player.compensatedEntities.self;
+            float modifier = entity.getAttribute(Attributes.FRICTION_MODIFIER).map(ValuedAttribute::get).orElse(1.0).floatValue();
+            if (modifier != 1.0F) {
+                friction = GrimMath.clamp(1.0F - (1.0F - friction) * modifier, 0.0F, 1.0F);
+            }
+        }
+
         return friction;
     }
 
@@ -209,6 +219,9 @@ public class BlockProperties {
 
     private static float getModernVelocityMultiplier(PlayerData player, float blockSpeedFactor) {
         if (player.getClientVersion().isOlderThan(ClientVersion.V_1_21)) return blockSpeedFactor;
-        return (float) GrimMath.lerp((float) player.compensatedEntities.self.getAttributeValue(Attributes.MOVEMENT_EFFICIENCY), blockSpeedFactor, 1.0F);
+        float efficiency = player.inVehicle()
+                ? player.compensatedEntities.self.getRiding().getAttribute(Attributes.MOVEMENT_EFFICIENCY).map(ValuedAttribute::get).orElse(0.0).floatValue()
+                : (float) player.compensatedEntities.self.getAttributeValue(Attributes.MOVEMENT_EFFICIENCY);
+        return (float) GrimMath.lerp(efficiency, blockSpeedFactor, 1.0F);
     }
 }

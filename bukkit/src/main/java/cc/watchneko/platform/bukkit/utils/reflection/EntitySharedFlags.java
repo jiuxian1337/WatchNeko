@@ -36,29 +36,18 @@ public final class EntitySharedFlags {
             if (craftEntity != null) {
                 nmsPackage = null;
             } else {
-                nmsPackage = Bukkit.getServer().getClass().getPackageName().split("\\.")[3];
+                String[] parts = Bukkit.getServer().getClass().getPackageName().split("\\.");
+                if (parts.length <= 3) {
+                    throw new IllegalStateException("unsupported CraftBukkit package: " + Bukkit.getServer().getClass().getPackageName());
+                }
+                nmsPackage = parts[3];
                 craftEntity = Class.forName("org.bukkit.craftbukkit." + nmsPackage + ".entity.CraftEntity");
             }
 
             final Method getHandle = craftEntity.getMethod("getHandle");
             final Class<?> entity = getHandle.getReturnType();
 
-            final Method getDataWatcher = entity.getMethod(nmsPackage != null ? switch (nmsPackage) {
-                case "v1_8_R3", "v1_9_R1", "v1_9_R2", "v1_10_R1",
-                     "v1_11_R1", "v1_12_R1", "v1_13_R1", "v1_13_R2",
-                     "v1_14_R1", "v1_15_R1", "v1_16_R1", "v1_16_R2",
-                     "v1_16_R3", "v1_17_R1" -> "getDataWatcher";
-                case "v1_18_R1", "v1_18_R2", "v1_19_R1" -> "ai";
-                case "v1_19_R2", "v1_20_R2" -> "al";
-                case "v1_19_R3", "v1_20_R1" -> "aj";
-                case "v1_20_R3" -> "an";
-                case "v1_20_R4" -> "ap";
-                case "v1_21_R1", "v1_21_R4" -> "ar";
-                case "v1_21_R2", "v1_21_R3", "v1_21_R5" -> "au";
-                case "v1_21_R6" -> "aC";
-                case "v1_21_R7" -> "aD";
-                default -> throw new IllegalStateException("unsupported server version: " + nmsPackage);
-            } : "getEntityData");
+            final Method getDataWatcher = nmsPackage != null ? resolveGetDataWatcher(entity, nmsPackage) : entity.getMethod("getEntityData");
 
             final Class<?> dataWatcher = getDataWatcher.getReturnType();
 
@@ -69,24 +58,7 @@ public final class EntitySharedFlags {
                 markDirty = dataWatcher.getMethod("update", int.class);
                 sharedFlagsId = 0;
             } else {
-                final Field field = entity.getDeclaredField(nmsPackage != null ? switch (nmsPackage) {
-                    case "v1_9_R1" -> "ax";
-                    case "v1_9_R2" -> "ay";
-                    case "v1_10_R1", "v1_18_R1" -> "aa";
-                    case "v1_11_R1", "v1_12_R1", "v1_17_R1",
-                         "v1_18_R2", "v1_19_R1", "v1_19_R2" -> "Z";
-                    case "v1_13_R1", "v1_13_R2" -> "ac";
-                    case "v1_14_R1" -> "W";
-                    case "v1_15_R1", "v1_16_R1" -> "T";
-                    case "v1_16_R2", "v1_16_R3" -> "S";
-                    case "v1_19_R3", "v1_20_R1" -> "an";
-                    case "v1_20_R2", "v1_20_R3" -> "ao";
-                    case "v1_20_R4", "v1_21_R1" -> "ap";
-                    case "v1_21_R2", "v1_21_R3", "v1_21_R4" -> "am";
-                    case "v1_21_R5" -> "az";
-                    case "v1_21_R6", "v1_21_R7" -> "aA";
-                    default -> throw new IllegalStateException("unsupported server version: " + nmsPackage);
-                } : "DATA_SHARED_FLAGS_ID");
+                final Field field = nmsPackage != null ? resolveSharedFlagsField(entity, nmsPackage) : entity.getDeclaredField("DATA_SHARED_FLAGS_ID");
                 field.setAccessible(true);
 
                 markDirty = dataWatcher.getMethod("markDirty", field.getType());
@@ -107,6 +79,52 @@ public final class EntitySharedFlags {
         }
 
         RESYNC = resync;
+    }
+
+    private static Method resolveGetDataWatcher(Class<?> entity, String nmsPackage) throws NoSuchMethodException {
+        Method unobfuscated = ReflectionUtils.getMethod(entity, "getEntityData");
+        if (unobfuscated != null) return unobfuscated;
+        return entity.getMethod(switch (nmsPackage) {
+            case "v1_8_R3", "v1_9_R1", "v1_9_R2", "v1_10_R1",
+                 "v1_11_R1", "v1_12_R1", "v1_13_R1", "v1_13_R2",
+                 "v1_14_R1", "v1_15_R1", "v1_16_R1", "v1_16_R2",
+                 "v1_16_R3", "v1_17_R1" -> "getDataWatcher";
+            case "v1_18_R1", "v1_18_R2", "v1_19_R1" -> "ai";
+            case "v1_19_R2", "v1_20_R2" -> "al";
+            case "v1_19_R3", "v1_20_R1" -> "aj";
+            case "v1_20_R3" -> "an";
+            case "v1_20_R4" -> "ap";
+            case "v1_21_R1", "v1_21_R4" -> "ar";
+            case "v1_21_R2", "v1_21_R3", "v1_21_R5" -> "au";
+            case "v1_21_R6" -> "aC";
+            case "v1_21_R7" -> "aD";
+            default -> throw new IllegalStateException("unsupported server version: " + nmsPackage);
+        });
+    }
+
+    private static Field resolveSharedFlagsField(Class<?> entity, String nmsPackage) throws NoSuchFieldException {
+        try {
+            return entity.getDeclaredField("DATA_SHARED_FLAGS_ID");
+        } catch (NoSuchFieldException ignored) {
+            return entity.getDeclaredField(switch (nmsPackage) {
+                case "v1_9_R1" -> "ax";
+                case "v1_9_R2" -> "ay";
+                case "v1_10_R1", "v1_18_R1" -> "aa";
+                case "v1_11_R1", "v1_12_R1", "v1_17_R1",
+                     "v1_18_R2", "v1_19_R1", "v1_19_R2" -> "Z";
+                case "v1_13_R1", "v1_13_R2" -> "ac";
+                case "v1_14_R1" -> "W";
+                case "v1_15_R1", "v1_16_R1" -> "T";
+                case "v1_16_R2", "v1_16_R3" -> "S";
+                case "v1_19_R3", "v1_20_R1" -> "an";
+                case "v1_20_R2", "v1_20_R3" -> "ao";
+                case "v1_20_R4", "v1_21_R1" -> "ap";
+                case "v1_21_R2", "v1_21_R3", "v1_21_R4" -> "am";
+                case "v1_21_R5" -> "az";
+                case "v1_21_R6", "v1_21_R7" -> "aA";
+                default -> throw new IllegalStateException("unsupported server version: " + nmsPackage);
+            });
+        }
     }
 
     private EntitySharedFlags() {

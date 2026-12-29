@@ -190,12 +190,17 @@ public class FastBreak extends Check implements BlockBreakCheck {
     }
 
     private void scoreFinish(BlockBreak blockBreak) {
+        if (player.serverTickFrozen) {
+            blockBreakBalance = Math.min(blockBreakBalance, 0);
+            return;
+        }
+        double tickMillis = player.getTickNanos() / 1_000_000.0;
         double elapsedTicks = computeElapsedTicks(startTick, startClockNanos, player.getPlayerClockAtLeast());
         // Minecraft#startAttack swings once after START; continueAttack swings again in the same tick only
         // when continueDestroyBlock ran. 1.8 ViaVersion can reorder ANIMATION, so grant the 1-tick credit there.
         double startTickCredit = (player.getClientVersion().isOlderThan(ClientVersion.V_1_9) || startTickSwings >= 2) ? 1.0 : 0.0;
         double predictedTicks = progressTicks((float) maximumBlockDamage) + startDestroyDelay - startTickCredit;
-        double diff = (predictedTicks - elapsedTicks) * MILLISECONDS_PER_TICK;
+        double diff = (predictedTicks - elapsedTicks) * tickMillis;
 
         clampBalance();
 
@@ -237,7 +242,7 @@ public class FastBreak extends Check implements BlockBreakCheck {
             if (awaitingSwing && supportsAnimation) {
                 // Resume after CANCELLED_DIGGING when the client swings at the same block again.
                 startTick = Math.max(0L, clientTicks - 1);
-                startClockNanos = player.getPlayerClockAtLeast() - (long) NANOS_PER_TICK;
+                startClockNanos = player.getPlayerClockAtLeast() - player.getTickNanos();
                 startTickSwings = 1;
                 awaitingSwing = false;
             }
@@ -290,7 +295,7 @@ public class FastBreak extends Check implements BlockBreakCheck {
         }
         // 1.9-1.21.1 clients can skip flying packets while standing still (including during destroyDelay).
         // Fall back to transaction-paced player clock (immune to outbound packet bursts/blink) as a floor.
-        double clockDelta = Math.max(0.0, (nowClockNanos - fromClockNanos) / NANOS_PER_TICK);
+        double clockDelta = Math.max(0.0, (nowClockNanos - fromClockNanos) / (double) player.getTickNanos());
         return Math.max(tickDelta, clockDelta);
     }
 

@@ -10,8 +10,9 @@ public class ItemBehaviourRegistry {
 
     private static final Map<ItemType, ItemBehaviour> ITEM_MAPPING = Map.of(
             ItemTypes.GOAT_HORN, AlwaysUseItem.INSTANCE,
-            ItemTypes.SHIELD, AlwaysUseItem.INSTANCE,
+            ItemTypes.SHIELD, ItemBehaviour.INSTANCE,
             ItemTypes.SPYGLASS, AlwaysUseItem.INSTANCE,
+            ItemTypes.BRUSH, AlwaysUseItem.INSTANCE,
             ItemTypes.CROSSBOW, UnsupportedItem.INSTANCE,
             ItemTypes.BOW, UnsupportedItem.INSTANCE,
             ItemTypes.TRIDENT, TridentItem.INSTANCE

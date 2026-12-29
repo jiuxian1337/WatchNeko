@@ -84,8 +84,9 @@ public class TeamHandler extends Check implements PacketCheck {
                 || teamMode == WrapperPlayServerTeams.TeamMode.ADD_ENTITIES
                 || teamMode == WrapperPlayServerTeams.TeamMode.REMOVE_ENTITIES) {
             int size = wrapper.getServerVersion().isOlderThanOrEquals(ServerVersion.V_1_7_10) ? wrapper.readShort() : wrapper.readVarInt();
+            int maxEntryLength = wrapper.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_18) ? 32767 : 40;
             for (int i = 0; i < size; i++) {
-                players.add(wrapper.readString(40));
+                players.add(wrapper.readString(maxEntryLength));
             }
         }
 

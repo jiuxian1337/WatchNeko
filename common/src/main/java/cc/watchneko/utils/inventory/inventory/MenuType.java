@@ -40,18 +40,8 @@ public enum MenuType {
     private static final MenuType[] MENU_BY_ID_ARRAY;
 
     static {
-        ServerVersion version = PacketEvents.getAPI().getServerManager().getVersion();
         MenuType[] menuTypes = MenuType.values();
-
-        int menuIdLimit;
-
-        if (version.isOlderThan(ServerVersion.V_1_20_3)) {
-            // versions under 1.20.3
-            menuIdLimit = 23;
-        } else {
-            // 1.20.3 & greater
-            menuIdLimit = menuTypes.length - 1; // Don't iterate the UNKNOWN menu type
-        }
+        int menuIdLimit = menuTypes.length - 1; // Don't iterate the UNKNOWN menu type
 
         MENU_BY_ID_ARRAY = new MenuType[menuIdLimit];
 
@@ -66,11 +56,13 @@ public enum MenuType {
         }
 
         ServerVersion version = PacketEvents.getAPI().getServerManager().getVersion();
-        // versions under 1.20.3
-        if (version.isOlderThan(ServerVersion.V_1_20_3)) { // TODO: Can this be moved to the static block?
-            if (id >= 7) {
-                id++;
-            }
+        // versions under 1.20.3 lack CRAFTER_3x3 (7)
+        if (version.isOlderThan(ServerVersion.V_1_20_3) && id >= 7) {
+            id++;
+        }
+        // versions under 1.16 also lack SMITHING (21)
+        if (version.isOlderThan(ServerVersion.V_1_16) && id >= 21) {
+            id++;
         }
 
         if (id >= MENU_BY_ID_ARRAY.length) {
@@ -84,6 +76,7 @@ public enum MenuType {
         return switch (type) {
             case GENERIC_9x1, GENERIC_9x2, GENERIC_9x3, GENERIC_9x4, GENERIC_9x5, GENERIC_9x6 ->
                     new BasicInventoryMenu(player, playerInventory, type.getId() + 1);
+            case SHULKER_BOX -> new BasicInventoryMenu(player, playerInventory, 3);
             case GENERIC_3x3 -> new DispenserMenu(player, playerInventory);
             case HOPPER -> new HopperMenu(player, playerInventory);
             default -> new NotImplementedMenu(player, playerInventory);

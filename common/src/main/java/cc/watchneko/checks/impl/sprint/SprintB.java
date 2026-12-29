@@ -32,7 +32,8 @@ public class SprintB extends Check implements PostPredictionCheck {
             }
 
             // https://github.com/GrimAnticheat/Grim/issues/1948
-            if (version == ClientVersion.V_1_21_4 && (Collections.max(player.uncertaintyHandler.pistonX) != 0
+            if (version == ClientVersion.V_1_21_4 && (player.compensatedWorld.blockMotion.isActive()
+                    || Collections.max(player.uncertaintyHandler.pistonX) != 0
                     || Collections.max(player.uncertaintyHandler.pistonY) != 0
                     || Collections.max(player.uncertaintyHandler.pistonZ) != 0)) {
                 return;

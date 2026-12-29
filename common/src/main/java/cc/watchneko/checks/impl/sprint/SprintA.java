@@ -17,8 +17,8 @@ public class SprintA extends Check implements PacketCheck {
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
-            // Players can sprint if they're able to fly (MCP)
-            if (player.canFly) return;
+            // Players can sprint if they're able to fly (MCP) or in a vehicle
+            if (player.canFly || player.inVehicle()) return;
 
             if (player.food < 6.0F && player.isSprinting) {
                 if (flagAndAlert("hunger=" + player.food)) {

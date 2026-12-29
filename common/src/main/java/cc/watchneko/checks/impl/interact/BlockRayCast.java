@@ -11,6 +11,7 @@ import cc.watchneko.utils.nmsutil.raycast.RaycastContext;
 import cc.watchneko.utils.nmsutil.raycast.RaycastDecision;
 import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.util.Vector3i;
 
@@ -19,12 +20,12 @@ import java.util.ArrayDeque;
 @CheckData(name = "BlockRayCast", description = "Block placement, interaction and digging geometry", decay = 0.05)
 public final class BlockRayCast extends BlockPlaceCheck {
     private static final int MAX_PENDING_RAYCASTS = 32;
-    private record Pending(String action, Vector3i position, BlockFace face, Raycast.BlockEvidence evidence) {}
+    private record Pending(String action, Vector3i position, BlockFace face, int sequence, InteractionHand hand, Raycast.BlockEvidence evidence) {}
 
     private final ArrayDeque<Pending> pending = new ArrayDeque<>();
     private BlockBreak start;
     private Vector3i interruptedDig;
-    private boolean cancelNextPlace;
+    private InteractionHand cancelNextPlaceHand;
     private long startTeleport;
 
     public BlockRayCast(PlayerData player) {
@@ -44,11 +45,12 @@ public final class BlockRayCast extends BlockPlaceCheck {
     public void onWorldChange() {
         start = null;
         interruptedDig = null;
-        cancelNextPlace = false;
+        cancelNextPlaceHand = null;
         clearPendingRaycasts();
     }
 
     public void clearPendingRaycasts() {
+        cancelNextPlaceHand = null;
         pending.clear();
     }
 
@@ -67,9 +69,9 @@ public final class BlockRayCast extends BlockPlaceCheck {
                     if (action.action().equals(DiggingAction.START_DIGGING.name())) {
                         interruptedDig = action.position();
                         start = null;
-                        player.resyncPosition(interruptedDig);
+                        player.resyncPosition(interruptedDig, action.sequence());
                     } else {
-                        cancelNextPlace = true;
+                        cancelNextPlaceHand = action.hand();
                     }
                 }
             } else {
@@ -83,15 +85,15 @@ public final class BlockRayCast extends BlockPlaceCheck {
     @Override
     public void onBlockPlace(BlockPlace place) {
         if (!active() || place.isCancelled() || place.raycastEvidence == null) return;
-        if (cancelNextPlace) {
-            cancelNextPlace = false;
+        if (cancelNextPlaceHand == place.hand) {
+            cancelNextPlaceHand = null;
             place.resync();
             return;
         }
         RaycastDecision decision = place.raycastEvidence.result();
         if (isDebug()) Raycast.log(place.raycastEvidence);
         if (place.raycastEvidence.canReplay() && !decision.definiteMatch()) {
-            defer(new Pending("place", place.position, place.getFace(), place.raycastEvidence));
+            defer(new Pending("place", place.position, place.getFace(), place.sequence, place.hand, place.raycastEvidence));
         } else if (decision.definiteFailure()) {
             if (flagAndAlert(message("place", place.position, place.getFace(), decision))
                     && shouldModifyPackets() && shouldCancel()) {
@@ -126,7 +128,7 @@ public final class BlockRayCast extends BlockPlaceCheck {
 
         if (active()) {
             if (dig.raycastEvidence.canReplay() && !dig.raycastEvidence.received().definiteMatch()) {
-                defer(new Pending(dig.action.name(), dig.position, dig.face, dig.raycastEvidence));
+                defer(new Pending(dig.action.name(), dig.position, dig.face, dig.sequence, null, dig.raycastEvidence));
             } else {
                 evaluateBreak(dig, dig.raycastEvidence.received());
             }

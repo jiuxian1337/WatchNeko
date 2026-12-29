@@ -198,8 +198,9 @@ public class MovementTicker {
         // This is how the player checks for fall damage
         // By running fluid pushing for the player
         final PacketEntity riding = player.compensatedEntities.self.getRiding();
-        // this needs to be looked at for 1.21.2+ (especially when riding entities, as Mojang has changed this logic a few times).
-        if (player.getClientVersion() != ClientVersion.V_1_21_4 && (!player.wasTouchingWater && (riding == null || (!riding.isBoat && !riding.isHappyGhast)))) {
+        // 1.21.4+ moved fluid pushing out of Entity.move()
+        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_21_4)
+                && (!player.wasTouchingWater && (riding == null || (!riding.isBoat && !riding.isHappyGhast)))) {
             PlayerBaseTick.updateInWaterStateAndDoWaterCurrentPushing(player);
         }
 
@@ -252,6 +253,10 @@ public class MovementTicker {
                     player.clientVelocity.setY(-player.clientVelocity.getY() * 0.6600000262260437 *
                             (riding != null && !riding.isLivingEntity ? 0.8 : 1.0));
                 }
+            } else if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_26_2)
+                    && (riding == null ? player.compensatedEntities.self : riding).getAttributeValue(Attributes.BOUNCINESS) > 0.0) {
+                double bounciness = (riding == null ? player.compensatedEntities.self : riding).getAttributeValue(Attributes.BOUNCINESS);
+                player.clientVelocity.setY(player.clientVelocity.getY() < 0.0 ? -player.clientVelocity.getY() * bounciness : 0.0);
             } else {
                 player.clientVelocity.setY(0);
             }

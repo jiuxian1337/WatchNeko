@@ -61,6 +61,9 @@ import java.util.function.Function;
 
 public class CheckManagerListener extends PacketListenerAbstract {
 
+    // 26.3+ puts the position into the teleport confirmation packet instead of sending a separate C03
+    private static final boolean TELEPORT_CONTAINS_POSITION = PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3);
+
     // Manual filter on FINISH_DIGGING to prevent clients setting non-breakable blocks to air
     private static final Function<StateType, Boolean> BREAKABLE = type -> !type.isAir() && type.getHardness() != -1.0f && type != StateTypes.WATER && type != StateTypes.LAVA;
 
@@ -730,12 +733,13 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
         player.packetStateData.inboundOrder++;
+        boolean isFlying = WrapperPlayClientPlayerFlying.isFlying(event.getPacketType());
         // Cancelled input must not enter the simulation
         if (event.isCancelled()
+                && (isFlying
                 || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
-                || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
-                && WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
-            if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())
+                || event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM)) {
+            if (isFlying
                     || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE
                     || event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) discardLookBoundary(player);
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
@@ -751,9 +755,9 @@ public class CheckManagerListener extends PacketListenerAbstract {
         }
 
         TeleportAcceptData teleportData = null;
-        if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
-                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)) {
-            WrapperPlayClientTeleportConfirm teleportConfirm = new WrapperPlayClientTeleportConfirm(event);
+        WrapperPlayClientTeleportConfirm teleportConfirm = null;
+        if (TELEPORT_CONTAINS_POSITION && event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM) {
+            teleportConfirm = new WrapperPlayClientTeleportConfirm(event);
 
             if (!Double.isFinite(teleportConfirm.getX()) || !Double.isFinite(teleportConfirm.getY()) || !Double.isFinite(teleportConfirm.getZ()) || !Float.isFinite(teleportConfirm.getYaw()) || !Float.isFinite(teleportConfirm.getPitch())) {
                 event.setCancelled(true);
@@ -761,38 +765,30 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 return;
             }
 
-            if (player.getSetbackTeleportUtil().pendingTeleports.isEmpty()) {
-                event.setCancelled(true);
-                player.onPacketCancel();
-                return;
-            }
-
-            boolean realTp = player.getSetbackTeleportUtil().pendingConfirmIds.remove(teleportConfirm.getTeleportId());
-
-            if (!realTp
-                    // On 26.3+ the confirmation is not followed by a C03 packet
-                    && !PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3)) {
-                event.setCancelled(true);
-                player.onPacketCancel();
-                return;
-            }
-
-            // The server may stop updating the entity position while the client continues sending movement.
-            // Resolve the confirmation through the teleport queue before processing that movement.
             Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
             teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
             player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
+        } else if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
+                && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9)) {
+            WrapperPlayClientTeleportConfirm confirm = new WrapperPlayClientTeleportConfirm(event);
+            if (!player.getSetbackTeleportUtil().pendingTeleports.isEmpty()
+                    && !player.getSetbackTeleportUtil().isPendingTeleport(confirm.getTeleportId())) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
         }
 
-        if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
+        if (isFlying) {
             player.serverOpenedInventoryThisTick = false;
 
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
             recordRawMovement(player, event, flying);
 
             Vector3d position = VectorUtils.clampVector(flying.getLocation().getPosition());
-            // Teleports must be POS LOOK
-            teleportData = flying.hasPositionChanged() && flying.hasRotationChanged() ? player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ()) : new TeleportAcceptData();
+            // Teleports must be POS LOOK. On 26.3+ the confirmation packet carries the position instead.
+            teleportData = !TELEPORT_CONTAINS_POSITION && flying.hasPositionChanged() && flying.hasRotationChanged() ? player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ()) : new TeleportAcceptData();
             player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
 
             if (flying.hasRotationChanged() && !flying.hasPositionChanged() && !flying.isOnGround() && !flying.isHorizontalCollision()) {
@@ -820,7 +816,8 @@ public class CheckManagerListener extends PacketListenerAbstract {
             player.packetStateData.lastPacketWasOnePointSeventeenDuplicate = isMojangStupid(player, event, flying);
         }
 
-        if (player.inVehicle() ? event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE : WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate) {
+        if ((teleportConfirm != null && teleportData != null && teleportData.isTeleport())
+                || (player.inVehicle() ? event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE : isFlying && !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate)) {
             // Update knockback and explosions immediately, before anything can setback
             int kbEntityId = player.inVehicle() ? player.getRidingVehicleId() : player.entityID;
 
@@ -838,7 +835,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
         player.checkManager.onPrePredictionReceivePacket(event);
 
         // The player flagged crasher or timer checks, therefore we must protect predictions against these attacks
-        if (event.isCancelled() && (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType()) || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
+        if (event.isCancelled() && (teleportConfirm != null || isFlying || event.getPacketType() == PacketType.Play.Client.VEHICLE_MOVE)) {
             discardLookBoundary(player);
             player.packetStateData.cancelDuplicatePacket = false;
             player.checkManager.getCheck(PacketOrderP.class).onUncertainTick();
@@ -848,7 +845,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
             return;
         }
 
-        if (WrapperPlayClientPlayerFlying.isFlying(event.getPacketType())) {
+        if (teleportConfirm != null && teleportData != null && teleportData.isTeleport()) {
+            player.serverOpenedInventoryThisTick = false;
+            handleFlying(player, teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ(), teleportConfirm.getYaw(), teleportConfirm.getPitch(), true, true, false, teleportData, event);
+        }
+
+        if (isFlying) {
             WrapperPlayClientPlayerFlying flying = new WrapperPlayClientPlayerFlying(event);
             Location pos = flying.getLocation();
             boolean ignoreRotation = player.packetStateData.lastPacketWasOnePointSeventeenDuplicate && player.isIgnoreDuplicatePacketRotation();
@@ -930,12 +932,12 @@ public class CheckManagerListener extends PacketListenerAbstract {
                     }
 
                     // Stop inventory desync from cancelling place
-                    if (player.platformPlayer != null) {
+                    if (player.user != null) {
                         if (packet.getHand() == InteractionHand.MAIN_HAND) {
-                            ItemStack mainHand = player.platformPlayer.getInventory().getItemInHand();
+                            ItemStack mainHand = player.inventory.getHeldItem();
                             player.user.sendPacket(new WrapperPlayServerSetSlot(0, player.inventory.stateID, 36 + player.packetStateData.lastSlotSelected, mainHand));
                         } else {
-                            ItemStack offHand = player.platformPlayer.getInventory().getItemInOffHand();
+                            ItemStack offHand = player.inventory.getOffHand();
                             player.user.sendPacket(new WrapperPlayServerSetSlot(0, player.inventory.stateID, 45, offHand));
                         }
                     }

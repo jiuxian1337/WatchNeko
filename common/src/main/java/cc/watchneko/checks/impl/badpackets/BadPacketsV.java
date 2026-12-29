@@ -32,7 +32,7 @@ public class BadPacketsV extends Check implements PacketCheck {
             noReminderTicks = 0;
             return;
         }
-        if (event.isCancelled() || player.canSkipTicks()
+        if (event.isCancelled() || player.canSkipTicks() || player.serverTickFrozen
                 || player.getClientVersion() != event.getServerVersion().toClientVersion() || !isTickPacket(type)) {
             return;
         }

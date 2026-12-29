@@ -152,8 +152,8 @@ public class DynamicCollisionWall extends DynamicConnecting implements Collision
                 WrappedBlockState currBlock = player.compensatedWorld.getBlock(x, y, z);
                 StateType currType = currBlock.getType();
 
-                boolean selfNorth = currType == player.compensatedWorld.getBlock(x, y, z + 1).getType();
-                boolean selfSouth = currType == player.compensatedWorld.getBlock(x, y, z - 1).getType();
+                boolean selfNorth = currType == player.compensatedWorld.getBlock(x, y, z - 1).getType();
+                boolean selfSouth = currType == player.compensatedWorld.getBlock(x, y, z + 1).getType();
                 boolean selfWest = currType == player.compensatedWorld.getBlock(x - 1, y, z).getType();
                 boolean selfEast = currType == player.compensatedWorld.getBlock(x + 1, y, z).getType();
 

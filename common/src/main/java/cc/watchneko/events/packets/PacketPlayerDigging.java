@@ -11,6 +11,7 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ChargedProjectiles;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.FoodProperties;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemConsumable;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
@@ -53,6 +54,11 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
 
         // Check for data component stuff on 1.21.4+ (older versions are pain in the ass to support)
         if (RELIABLE_COMPONENT_SYSTEM && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_4)) {
+            if (material == ItemTypes.SHIELD && player.getClientVersion().isOlderThan(ClientVersion.V_1_21_5)) {
+                player.packetStateData.setSlowedByUsingItem(true);
+                player.packetStateData.setItemInUseHand(hand);
+                return;
+            }
             ItemBehaviour itemBehaviour = ItemBehaviourRegistry.getItemBehaviour(material);
 
             if (itemBehaviour.canUse(item, player.compensatedWorld, player, hand)) {
@@ -60,6 +66,9 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
                 player.packetStateData.setItemInUseHand(hand);
             } else {
                 player.packetStateData.setSlowedByUsingItem(false);
+                if (material == ItemTypes.TRIDENT) {
+                    player.packetStateData.setItemInUseHand(hand);
+                }
             }
 
             return;
@@ -71,8 +80,13 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
 
         // The food component can override the consumable component, as it provides conditions for using the item
         if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) && consumable != null && foodComponent == null) {
-            player.packetStateData.setSlowedByUsingItem(true);
-            player.packetStateData.setItemInUseHand(hand);
+            if ((int) (consumable.getConsumeSeconds() * 20.0F) > 0) {
+                player.packetStateData.setSlowedByUsingItem(true);
+                player.packetStateData.setItemInUseHand(hand);
+            } else {
+                player.packetStateData.setSlowedByUsingItem(false);
+            }
+            return;
         }
 
         // Check for data component stuff on 1.20.5+
@@ -127,19 +141,24 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
         }
 
         // Avoid releasing crossbow as being seen as slowing player
-        final NBTCompound nbt = item.getNBT(); // How can this be null?
-        if (material == ItemTypes.CROSSBOW && nbt != null && nbt.getBoolean("Charged")) {
-            player.packetStateData.setSlowedByUsingItem(false); // TODO: Fix this
-            return;
+        if (material == ItemTypes.CROSSBOW) {
+            ChargedProjectiles charged = item.getComponentOr(ComponentTypes.CHARGED_PROJECTILES, null);
+            final NBTCompound nbt = item.getNBT();
+            if ((charged != null && !charged.getItems().isEmpty())
+                    || (nbt != null && nbt.getBoolean("Charged"))) {
+                player.packetStateData.setSlowedByUsingItem(false);
+                return;
+            }
         }
 
         // The client and server don't agree on trident status because mojang is incompetent at netcode.
         if (material == ItemTypes.TRIDENT
-                && item.getDamageValue() < item.getMaxDamage() - 1 // Player can't use item if it's "about to break"
-                && (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_13_2)
+                && (!item.isDamageableItem() || item.getDamageValue() < item.getMaxDamage() - 1)
+                && (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_13)
                 || player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8))) {
             player.packetStateData.setSlowedByUsingItem(item.getEnchantmentLevel(EnchantmentTypes.RIPTIDE) <= 0);
             player.packetStateData.setItemInUseHand(hand);
+            return;
         }
 
         // Players in survival can't use a bow without an arrow
@@ -161,19 +180,27 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
         if (material == ItemTypes.SPYGLASS && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_17)) {
             player.packetStateData.setSlowedByUsingItem(true);
             player.packetStateData.setItemInUseHand(hand);
+            return;
         }
 
         if (material == ItemTypes.GOAT_HORN && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_19)) {
             player.packetStateData.setSlowedByUsingItem(true);
             player.packetStateData.setItemInUseHand(hand);
+            return;
+        }
+
+        if (material == ItemTypes.BRUSH && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_19_4)) {
+            player.packetStateData.setSlowedByUsingItem(true);
+            player.packetStateData.setItemInUseHand(hand);
+            return;
         }
 
         // Only 1.8 and below players can block with swords
         if (material.hasAttribute(ItemTypes.ItemAttribute.SWORD)) {
-            if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8) || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9))
+            if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_8) || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) {
                 player.packetStateData.setSlowedByUsingItem(true);
-//            else if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_9)) // ViaVersion stuff
-//                player.packetStateData.setSlowedByUsingItem(false);
+                player.packetStateData.setItemInUseHand(hand);
+            }
         }
     }
 

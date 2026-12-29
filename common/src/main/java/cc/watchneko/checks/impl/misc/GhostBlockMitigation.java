@@ -21,7 +21,8 @@ public class GhostBlockMitigation extends BlockPlaceCheck {
     public void onBlockPlace(final BlockPlace place) {
         if (allow || player.platformPlayer == null || !place.hasPlacementPosition()) return;
 
-        PlatformWorld world = player.platformPlayer.getWorld();
+        PlatformWorld world = player.getCachedWorld();
+        if (world == null) return;
         Vector3i pos = place.getPlacedBlockPos();
         Vector3i posAgainst = place.position;
 

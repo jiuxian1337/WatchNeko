@@ -101,6 +101,14 @@ public class PistonEvent implements Listener {
                     .offset(piston.getX() + face.getModX(),
                             piston.getY() + face.getModY(),
                             piston.getZ() + face.getModZ()));
+        } else {
+            // When retracting blocks, Bukkit sets direction to the retraction vector (opposite piston facing),
+            // so the retracting piston head starts at piston - face.
+            Block piston = event.getBlock();
+            boxes.add(new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true)
+                    .offset(piston.getX() - face.getModX(),
+                            piston.getY() - face.getModY(),
+                            piston.getZ() - face.getModZ()));
         }
 
         for (Block block : event.getBlocks()) {
@@ -134,7 +142,7 @@ public class PistonEvent implements Listener {
         for (PlayerData player : WatchNekoAPI.INSTANCE.getPlayerDataManager().getEntries()) {
             int transaction = player.lastTransactionSent.get();
             player.latencyUtils.addRealTimeTaskAsync(transaction, () -> {
-                if (player.platformPlayer == null || !worldId.equals(player.platformPlayer.getWorld().getUID())
+                if (player.platformPlayer == null || !worldId.equals(player.getWorldUID())
                         || !player.compensatedWorld.isChunkLoaded(base.x >> 4, base.z >> 4)
                         || !isCloseEnough(base, player.compensatedEntities.self.trackedServerPosition.getPos())) return;
                 player.compensatedWorld.activePistons.add(new PistonData(base, face, boxes, transaction, extending, slime, honey));

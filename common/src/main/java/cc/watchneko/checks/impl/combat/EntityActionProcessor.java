@@ -35,9 +35,15 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
 
     public void clearRaycasts() {
         pending.clear();
+        reach.clearPendingAttacks();
+        hitboxes.clearPendingAttacks();
     }
 
     public void finishRaycasts(RaycastContext.Turn turn) {
+        boolean canCheck = !player.compensatedWorld.isReplacingWorld()
+                && (turn == null || !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate);
+        reach.finishPendingAttacks(canCheck);
+        hitboxes.finishPendingAttacks(canCheck);
         if (pending.isEmpty()) return;
         if (player.compensatedWorld.isReplacingWorld()) {
             pending.clear();
@@ -55,8 +61,6 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
     public void onPacketReceive(PacketReceiveEvent event) {
         if (event.isCancelled()) return;
         var type = event.getPacketType();
-        reach.advance(type);
-        hitboxes.advance(type);
 
         InteractionHand hand = InteractionHand.MAIN_HAND;
         Vector3d declaredPoint = null;

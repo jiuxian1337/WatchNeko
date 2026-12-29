@@ -55,11 +55,15 @@ abstract class AttackCheck extends Check {
         this.violation = violation;
     }
 
-    void advance(PacketTypeCommon type) {
+    void clearPendingAttacks() {
+        playerAttackQueue.clear();
+    }
+
+    void finishPendingAttacks(boolean canCheck) {
         if (playerAttackQueue.isEmpty()) return;
-        if (!isDetectionEnabled() || player.packetStateData.lastPacketWasTeleport) {
+        if (!canCheck || !isDetectionEnabled() || player.packetStateData.lastPacketWasTeleport) {
             playerAttackQueue.clear();
-        } else if (finishesPendingAttacks(type, player.packetStateData.lastPacketWasOnePointSeventeenDuplicate)) {
+        } else {
             checkPendingAttacks();
         }
     }
@@ -147,7 +151,7 @@ abstract class AttackCheck extends Check {
             targetBox.expand(0.1f);
         }
 
-        targetBox.expand(threshold);
+        targetBox.expand(threshold + Raycast.entityHitboxMargin(player));
 
         // At attack time the last movement packet describes the origin captured for the attack.
         if (!frame.positionReported() || frame.canSkipTicks()) {

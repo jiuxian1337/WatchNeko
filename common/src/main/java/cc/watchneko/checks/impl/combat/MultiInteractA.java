@@ -7,6 +7,7 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
@@ -32,6 +33,9 @@ public class MultiInteractA extends Check implements PostPredictionCheck {
         }
         boolean dedicatedAttack = event.getPacketType() == PacketType.Play.Client.ATTACK;
         if (!event.isCancelled() && (dedicatedAttack || event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY)) {
+            if (dedicatedAttack && player.inventory.getHeldItem().hasComponent(ComponentTypes.PIERCING_WEAPON)) {
+                return;
+            }
             WrapperPlayClientInteractEntity packet = dedicatedAttack ? null : new WrapperPlayClientInteractEntity(event);
             int entity = packet == null ? CombatPackets.attackTarget(event) : packet.getEntityId();
             boolean sneaking = packet == null ? player.isSneaking : packet.isSneaking().orElse(false);

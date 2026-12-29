@@ -25,14 +25,17 @@ public class PacketPlayerCooldown extends PacketListenerAbstract {
             int lastTransactionSent = player.lastTransactionSent.get();
 
             if (cooldown.getCooldownTicks() == 0) { // for removing the cooldown
-                player.latencyUtils.addRealTimeTask(lastTransactionSent + 1,
+                player.sendTransaction();
+                int tx = player.lastTransactionSent.get();
+                player.latencyUtils.addRealTimeTask(tx,
                         () -> player.checkManager.getCompensatedCooldown().removeCooldown(cooldown.getCooldownGroup()));
             } else { // Not for removing the cooldown
                 player.latencyUtils.addRealTimeTask(lastTransactionSent,
                         () -> player.checkManager.getCompensatedCooldown().addCooldown(
                                 cooldown.getCooldownGroup(),
                                 cooldown.getCooldownTicks(),
-                                lastTransactionSent
+                                lastTransactionSent,
+                                player.getPlayerClockAtLeast()
                         )
                 );
             }

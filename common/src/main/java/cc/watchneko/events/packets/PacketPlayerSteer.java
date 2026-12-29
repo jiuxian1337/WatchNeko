@@ -6,7 +6,9 @@ import cc.watchneko.predictionengine.predictions.PredictionEngine;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.data.KnownInput;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
+import cc.watchneko.utils.data.packetentity.PacketEntityHappyGhast;
 import cc.watchneko.utils.data.packetentity.PacketEntityHorse;
+import cc.watchneko.utils.data.packetentity.PacketEntityNautilus;
 import cc.watchneko.utils.math.Vec2;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
@@ -95,8 +97,11 @@ public class PacketPlayerSteer extends PacketListenerAbstract {
         if (player.packetStateData.receivedSteerVehicle && riding != null) {
             // Horse and boat have first passenger in control
             // If the player is the first passenger, disregard this attempt to have the server control the entity
-            if ((riding.isBoat || riding.isHappyGhast || (riding instanceof PacketEntityHorse horse && horse.hasSaddle())) &&
-                    riding.passengers.get(0) == player.compensatedEntities.self &&
+            if ((riding.isBoat
+                    || (riding instanceof PacketEntityHappyGhast ghast && ghast.isWearingBodyArmor())
+                    || (riding instanceof PacketEntityHorse horse && horse.hasSaddle())
+                    || (riding instanceof PacketEntityNautilus nautilus && nautilus.hasSaddle())) &&
+                    !riding.passengers.isEmpty() && riding.passengers.get(0) == player.compensatedEntities.self &&
                     // Although if the player has server controlled entities
                     player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) &&
                     // or the server controls the entities, then this is vanilla logic so allow it

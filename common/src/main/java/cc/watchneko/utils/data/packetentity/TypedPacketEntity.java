@@ -16,7 +16,6 @@ public abstract class TypedPacketEntity {
         this.isAgeable = // armor stands are not included here because it has a separate tag called isSmall, though it does the same thing
                 (EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_AGEABLE) && !(EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_PARROT) || type == EntityTypes.FROG))
                         || EntityTypes.isTypeInstanceOf(type, EntityTypes.ZOMBIE)
-                        || EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_PIGLIN)
                         || type == EntityTypes.ZOGLIN;
         this.isAnimal = EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_ANIMAL);
         this.isBoat = EntityTypes.isTypeInstanceOf(type, EntityTypes.BOAT);

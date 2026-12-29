@@ -120,16 +120,16 @@ public class DynamicChorusPlant implements CollisionFactory {
             faces.add(BlockFace.UP);
         }
         if (northBlock == StateTypes.CHORUS_PLANT || northBlock == versionFlower) {
-            faces.add(BlockFace.EAST);
+            faces.add(BlockFace.NORTH);
         }
         if (eastBlock == StateTypes.CHORUS_PLANT || eastBlock == versionFlower) {
             faces.add(BlockFace.EAST);
         }
         if (southBlock == StateTypes.CHORUS_PLANT || southBlock == versionFlower) {
-            faces.add(BlockFace.NORTH);
+            faces.add(BlockFace.SOUTH);
         }
         if (westBlock == StateTypes.CHORUS_PLANT || westBlock == versionFlower) {
-            faces.add(BlockFace.NORTH);
+            faces.add(BlockFace.WEST);
         }
 
         return faces;

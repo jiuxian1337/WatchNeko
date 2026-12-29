@@ -14,7 +14,9 @@ import cc.watchneko.events.packets.CheckManagerListener;
 import cc.watchneko.manager.*;
 import cc.watchneko.manager.player.features.FeatureManagerImpl;
 import cc.watchneko.manager.player.handlers.DefaultResyncHandler;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.platform.api.player.PlatformPlayer;
+import cc.watchneko.platform.api.world.PlatformWorld;
 import cc.watchneko.predictionengine.MovementCheckRunner;
 import cc.watchneko.predictionengine.MovementSimulation;
 import cc.watchneko.predictionengine.PointThreeEstimator;
@@ -244,6 +246,8 @@ public class PlayerData implements GrimUser {
     public GameMode gamemode;
     public DimensionType dimensionType;
     public @Nullable String worldName;
+    @Setter
+    private volatile @Nullable PlatformWorld cachedWorld;
     public Vector3d bedPosition;
     public long lastBlockPlaceUseItem = 0;
     public long lastBlockBreak = 0;
@@ -266,6 +270,12 @@ public class PlayerData implements GrimUser {
     public boolean ignoreNextRotation;
     public MainSupportingBlockData mainSupportingBlockData = new MainSupportingBlockData(null, false);
     public int totalFlyingPacketsSent;
+    public float serverTickRate = 20.0F;
+    public boolean serverTickFrozen = false;
+
+    public long getTickNanos() {
+        return (long) (1_000_000_000.0 / Math.max(1.0F, serverTickRate));
+    }
     /**
      * Ordered rotation-update stream plus the attack signal anchored in it.
      */
@@ -364,7 +374,8 @@ public class PlayerData implements GrimUser {
     }
 
     private static boolean isGlider(ItemStack stack, EquipmentSlot slot) {
-        if (!stack.hasComponent(ComponentTypes.GLIDER) || stack.getDamageValue() >= (stack.getMaxDamage() - 1)) {
+        if (!stack.hasComponent(ComponentTypes.GLIDER)
+                || (stack.isDamageableItem() && stack.getDamageValue() >= (stack.getMaxDamage() - 1))) {
             return false;
         }
 
@@ -567,7 +578,8 @@ public class PlayerData implements GrimUser {
     }
 
     public double getEyeHeight() {
-        return getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9) ? pose.eyeHeight
+        return getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
+                ? pose.eyeHeight * compensatedEntities.self.getAttributeValue(Attributes.SCALE)
                 : isSneaking ? 1.54f : 1.62f;
     }
 
@@ -660,6 +672,7 @@ public class PlayerData implements GrimUser {
         if (platformPlayer == null) return;
         try {
             WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(), () -> {
+                this.cachedWorld = platformPlayer.getWorld();
                 this.noModifyPacketPermission = platformPlayer.hasPermission("watchneko.nomodifypacket");
                 this.noSetbackPermission = platformPlayer.hasPermission("watchneko.nosetback");
                 for (AbstractCheck check : checkManager.allChecks.values()) {
@@ -735,19 +748,19 @@ public class PlayerData implements GrimUser {
     }
 
     public float getPitch() {
-        return xRot;
-    }
-
-    public float getYaw() {
         return yRot;
     }
 
+    public float getYaw() {
+        return xRot;
+    }
+
     public float getLastPitch() {
-        return lastXRot;
+        return lastYRot;
     }
 
     public float getLastYaw() {
-        return lastYRot;
+        return lastXRot;
     }
 
     public double getDeltaXZ() {
@@ -857,6 +870,7 @@ public class PlayerData implements GrimUser {
                 // And if the vehicle is a type of vehicle that we track
                 if (EntityTypes.isTypeInstanceOf(data.getEntityType(), EntityTypes.BOAT) ||
                         EntityTypes.isTypeInstanceOf(data.getEntityType(), EntityTypes.ABSTRACT_HORSE) ||
+                        EntityTypes.isTypeInstanceOf(data.getEntityType(), EntityTypes.ABSTRACT_NAUTILUS) ||
                         data.getEntityType() == EntityTypes.PIG ||
                         data.getEntityType() == EntityTypes.STRIDER ||
                         data.getEntityType() == EntityTypes.CAMEL ||
@@ -901,7 +915,8 @@ public class PlayerData implements GrimUser {
             // 1.9-1.19.3 can also hit MC-30403 (sprinting not canceled on dismount), and 1.21.5+ re-introduced
             // silent sprint stop on non-steered vehicles / minecarts.
             if (getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14) ||
-                    (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5) && EntityTypes.MINECART == entityType)) {
+                    (getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)
+                            && EntityTypes.isTypeInstanceOf(entityType, EntityTypes.MINECART_ABSTRACT))) {
                 compensatedEntities.hasSprintingAttributeEnabled = false;
                 uncertaintyHandler.sprintAttributeDesynced = true;
                 uncertaintyHandler.sprintAttributeCanRefresh = false;
@@ -921,12 +936,10 @@ public class PlayerData implements GrimUser {
             return chestPlate.getType() == ItemTypes.ELYTRA && chestPlate.getDamageValue() < chestPlate.getMaxDamage() - 1;
         }
 
-        // PacketEvents mappings are wrong
-        // TODO https://github.com/retrooper/packetevents/pull/1125
-        return isGlider(inventory.getHelmet(), EquipmentSlot.CHEST_PLATE)
-                || isGlider(inventory.getChestplate(), EquipmentSlot.LEGGINGS)
-                || isGlider(inventory.getLeggings(), EquipmentSlot.BOOTS)
-                || isGlider(inventory.getBoots(), EquipmentSlot.OFF_HAND);
+        return isGlider(inventory.getHelmet(), EquipmentSlot.HELMET)
+                || isGlider(inventory.getChestplate(), EquipmentSlot.CHEST_PLATE)
+                || isGlider(inventory.getLeggings(), EquipmentSlot.LEGGINGS)
+                || isGlider(inventory.getBoots(), EquipmentSlot.BOOTS);
     }
 
     /**
@@ -998,14 +1011,24 @@ public class PlayerData implements GrimUser {
         return checkManager.getPacketCheck(ClientBrand.class).getBrand();
     }
 
+    public @Nullable PlatformWorld getCachedWorld() {
+        PlatformWorld world = cachedWorld;
+        if (world != null) return world;
+        return platformPlayer != null && WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA ? platformPlayer.getWorld() : null;
+    }
+
     @Override
     public @Nullable String getWorldName() {
-        return platformPlayer != null ? platformPlayer.getWorld().getName() : null;
+        PlatformWorld world = cachedWorld;
+        if (world != null) return world.getName();
+        return platformPlayer != null && WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA ? platformPlayer.getWorld().getName() : worldName;
     }
 
     @Override
     public @Nullable UUID getWorldUID() {
-        return platformPlayer != null ? platformPlayer.getWorld().getUID() : null;
+        PlatformWorld world = cachedWorld;
+        if (world != null) return world.getUID();
+        return platformPlayer != null && WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA ? platformPlayer.getWorld().getUID() : null;
     }
 
     @Override
@@ -1124,9 +1147,8 @@ public class PlayerData implements GrimUser {
         this.movementThisTick.add(movement);
     }
 
-    // TODO (Cross-platform) keep track of world at packet level; do not rely on potentially non-lag-compensated platformPlayer.getWorld()
     public Location getLocation() {
-        return new Location(platformPlayer.getWorld(), this.x, this.y, this.z, this.xRot, this.yRot);
+        return new Location(getCachedWorld(), this.x, this.y, this.z, this.xRot, this.yRot);
     }
 
     public int getViaTranslatedClientBlockID(int blockStateId) {

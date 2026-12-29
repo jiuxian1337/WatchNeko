@@ -11,6 +11,7 @@ import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.BlockProperties;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
@@ -203,7 +204,12 @@ public class PredictionEngineBoat extends PredictionEngine {
     @Override
     public void endOfTick(PlayerData player, double d) {
         super.endOfTick(player, d);
-        Collisions.handleInsideBlocks(player);
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2)) {
+            player.stuckSpeedMultiplier = new Vector3dm(1, 1, 1);
+            Collisions.applyEffectsFromBlocks(player);
+        } else {
+            Collisions.handleInsideBlocks(player);
+        }
     }
 
     @Override

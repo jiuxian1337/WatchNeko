@@ -63,7 +63,7 @@ final class BlockSelectionShapes {
                 || type == StateTypes.CAULDRON || type == StateTypes.HOPPER || type == StateTypes.PALE_MOSS_CARPET
                 || BlockTags.BEDS.contains(type) || type == StateTypes.REDSTONE_WIRE || type == StateTypes.VINE
                 || type == StateTypes.LECTERN || type == StateTypes.CHORUS_PLANT
-                || OTHER_OUTLINES.contains(type)
+                || OTHER_OUTLINES.contains(type) || BlockTags.LANTERNS.contains(type)
                 || BlockTags.STANDING_SIGNS.contains(type) || BlockTags.WALL_SIGNS.contains(type)
                 || BlockTags.WALL_HANGING_SIGNS.contains(type) || type.getName().endsWith("_banner");
     }

@@ -20,6 +20,8 @@ public class ItemBehaviour {
         ItemConsumable consumable = item.getComponentOr(ComponentTypes.CONSUMABLE, null);
         if (consumable != null) {
             return this.testConsumableComponent(item, world, player, hand, consumable);
+        } else if (item.hasComponent(ComponentTypes.KINETIC_WEAPON)) {
+            return true;
         } else {
             if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
                 final ItemBlocksAttacks blocksAttacks = item.getComponentOr(ComponentTypes.BLOCKS_ATTACKS, null);
@@ -37,7 +39,7 @@ public class ItemBehaviour {
             return false;
         }
 
-        return (consumable.getConsumeSeconds() * 20.0F) > 0;
+        return (int) (consumable.getConsumeSeconds() * 20.0F) > 0;
     }
 
     protected boolean testFoodComponent(ItemStack item, CompensatedWorld world, PlayerData player, InteractionHand hand) {

@@ -45,7 +45,8 @@ public final class SuperDebug extends Check implements PostPredictionCheck {
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
         if (!predictionComplete.isChecked()) return;
 
-        Location location = new Location(player.x, player.y, player.z, player.xRot, player.yRot, player.platformPlayer == null ? "null" : player.platformPlayer.getWorld().getName());
+        String worldName = player.getWorldName();
+        Location location = new Location(player.x, player.y, player.z, player.xRot, player.yRot, worldName == null ? "null" : worldName);
 
         for (Iterator<Object2IntMap.Entry<StringBuilder>> it = continuedDebug.object2IntEntrySet().iterator(); it.hasNext(); ) {
             Map.Entry<StringBuilder, Integer> debug = it.next();

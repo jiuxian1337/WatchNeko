@@ -104,11 +104,11 @@ public class Inventory extends AbstractContainerMenu {
 
     public int getSlotWithRemainingSpace(ItemStack toAdd) {
         if (this.hasRemainingSpaceForItem(getHeldItem(), toAdd)) {
-            return this.selected;
+            return this.selected + HOTBAR_OFFSET;
         } else if (this.hasRemainingSpaceForItem(getOffhandItem(), toAdd)) {
-            return 40;
+            return SLOT_OFFHAND;
         } else {
-            for (int i = ITEMS_START; i <= ITEMS_END; ++i) {
+            for (int i = ITEMS_START; i < ITEMS_END; ++i) {
                 if (this.hasRemainingSpaceForItem(inventoryStorage.getItem(i), toAdd)) {
                     return i;
                 }

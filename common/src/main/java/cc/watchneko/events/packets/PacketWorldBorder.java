@@ -4,13 +4,16 @@ import cc.watchneko.checks.Check;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.math.GrimMath;
+import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.server.*;
 import lombok.Getter;
 import org.jetbrains.annotations.Contract;
 
 public class PacketWorldBorder extends Check implements PacketCheck {
+    private static final boolean LERP_IN_TICKS = PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_9);
     @Getter
     private double centerX;
     @Getter
@@ -122,6 +125,6 @@ public class PacketWorldBorder extends Check implements PacketCheck {
         this.oldDiameter = oldDiameter;
         this.newDiameter = newDiameter;
         this.startTime = System.currentTimeMillis();
-        this.endTime = this.startTime + length;
+        this.endTime = this.startTime + (LERP_IN_TICKS ? length * 50L : length);
     }
 }

@@ -632,6 +632,27 @@ public enum HitboxData implements HitBoxFactory {
             ? new SimpleCollisionBox(0.0625, 0, 0.0625, 0.9375, 0.75, 0.9375)
             : CORAL_FAN.box.copy(), StateTypes.CACTUS_FLOWER),
 
+    CEILING_HANGING_SIGN((player, item, version, data, isTargetBlock, x, y, z)
+            -> data.isAttached()
+            ? new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true)
+            : new SimpleCollisionBox(0.0625, 0, 0.0625, 0.9375, 0.625, 0.9375),
+            StateTypes.OAK_HANGING_SIGN, StateTypes.SPRUCE_HANGING_SIGN, StateTypes.BIRCH_HANGING_SIGN,
+            StateTypes.JUNGLE_HANGING_SIGN, StateTypes.ACACIA_HANGING_SIGN, StateTypes.DARK_OAK_HANGING_SIGN,
+            StateTypes.MANGROVE_HANGING_SIGN, StateTypes.CHERRY_HANGING_SIGN, StateTypes.BAMBOO_HANGING_SIGN,
+            StateTypes.CRIMSON_HANGING_SIGN, StateTypes.WARPED_HANGING_SIGN, StateTypes.PALE_OAK_HANGING_SIGN),
+
+    FIREFLY_BUSH((player, item, version, data, isTargetBlock, x, y, z)
+            -> version.isNewerThan(ClientVersion.V_1_21_4)
+            ? new SimpleCollisionBox(0.125, 0, 0.125, 0.875, 0.8125, 0.875)
+            : CORAL_FAN.box.copy(), StateTypes.FIREFLY_BUSH),
+
+    PALE_HANGING_MOSS((player, item, version, data, isTargetBlock, x, y, z)
+            -> version.isNewerThan(ClientVersion.V_1_21_2)
+            ? (data.isTip()
+            ? new SimpleCollisionBox(0.0625, 0.125, 0.0625, 0.9375, 1, 0.9375)
+            : new SimpleCollisionBox(0.0625, 0, 0.0625, 0.9375, 1, 0.9375))
+            : new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true), StateTypes.PALE_HANGING_MOSS),
+
     // always a fullblock hitbox. Via replacement is obsidian
     SCULK_SHRIEKER(new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true), StateTypes.SCULK_SHRIEKER);
 

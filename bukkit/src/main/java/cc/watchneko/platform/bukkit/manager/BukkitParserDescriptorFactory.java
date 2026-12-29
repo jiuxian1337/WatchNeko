@@ -1,5 +1,7 @@
 package cc.watchneko.platform.bukkit.manager;
 
+import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.platform.api.command.PlayerSelector;
 import cc.watchneko.platform.api.manager.CommandAdapter;
 import cc.watchneko.platform.api.sender.Sender;
@@ -32,9 +34,10 @@ public class BukkitParserDescriptorFactory implements CommandAdapter {
         return (context, input) -> {
             List<Suggestion> suggestions = new ArrayList<>();
 
+            boolean checkCanSee = WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA;
+            CommandSender bukkit = context.get(BukkitCommandContextKeys.BUKKIT_COMMAND_SENDER);
             for (Player player : Bukkit.getOnlinePlayers()) {
-                CommandSender bukkit = context.get(BukkitCommandContextKeys.BUKKIT_COMMAND_SENDER);
-                if (!(bukkit instanceof Player) || ((Player) bukkit).canSee(player)) {
+                if (!(bukkit instanceof Player) || !checkCanSee || ((Player) bukkit).canSee(player)) {
                     suggestions.add(Suggestion.suggestion(player.getName()));
                 }
             }

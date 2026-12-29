@@ -10,8 +10,6 @@ import cc.watchneko.utils.lists.RunningMode;
 import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.ray.RayUtils;
 import lombok.Getter;
-import org.bukkit.Location;
-import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -164,7 +162,7 @@ public class AimProcessor extends Check implements RotationCheck {
         this.lastDeltaYaw = deltaYaw;
         this.lastDeltaPitch = deltaPitch;
 
-        this.deltaYaw = Math.abs(yaw - lastYaw);
+        this.deltaYaw = Math.abs(MagicValue(yaw, lastYaw));
         this.deltaPitch = Math.abs(MagicValue(pitch, lastPitch));
 
         this.lastPitchAccel = pitchAccel;
@@ -196,18 +194,20 @@ public class AimProcessor extends Check implements RotationCheck {
         lastOptimalYaw = optimalYaw;
 
         if (player.getTarget() != null) {
-            Location playerLoc = player.getLocation().toLocation(player.bukkitPlayer);
-            Vector targetVec = new Vector(player.getTarget().trackedServerPosition.getPos().x, player.getTarget().trackedServerPosition.getPos().y, player.getTarget().trackedServerPosition.getPos().z);
-            if (playerLoc != null) {
-                optimalYaw = playerLoc.setDirection(targetVec.subtract(playerLoc.toVector())).getYaw() % 360.0F;
+            var targetPos = player.getTarget().trackedServerPosition.getPos();
+            double dx = targetPos.x - player.x;
+            double dz = targetPos.z - player.z;
+            if (dx != 0.0 || dz != 0.0) {
+                float rawYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                optimalYaw = ((rawYaw + 360.0F) % 360.0F) % 360.0F;
             }
         }
-        divisorX = MathUtil.gcd(deltaPitch, lastYaw);
+        divisorX = MathUtil.gcd(deltaYaw, lastDeltaYaw);
         if (deltaYaw > 0 && deltaYaw < 5 && divisorX > MathUtil.MINIMUM_DIVISOR) {
             yawMode.add(divisorX);
         }
 
-        divisorY = MathUtil.gcd(deltaPitch, lastPitch);
+        divisorY = MathUtil.gcd(deltaPitch, lastDeltaPitch);
         if (deltaPitch > 0 && deltaPitch < 5 && divisorY > MathUtil.MINIMUM_DIVISOR) {
             pitchMode.add(divisorY);
         }

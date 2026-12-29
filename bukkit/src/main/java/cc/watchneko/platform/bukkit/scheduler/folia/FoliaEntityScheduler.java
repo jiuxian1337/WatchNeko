@@ -17,19 +17,20 @@ public class FoliaEntityScheduler implements EntityScheduler {
     }
 
     @Override
-    public TaskHandle run(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired) {
-        return new FoliaTaskHandle(((BukkitEntity) entity).getBukkitEntity().getScheduler().run(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired));
+    public @Nullable TaskHandle run(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired) {
+        var scheduled = ((BukkitEntity) entity).getBukkitEntity().getScheduler().run(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired);
+        return scheduled == null ? null : new FoliaTaskHandle(scheduled);
     }
 
     @Override
-    public TaskHandle runDelayed(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired, long delayTicks) {
-        return new FoliaTaskHandle(
-                ((BukkitEntity) entity).getBukkitEntity().getScheduler().runDelayed(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired, delayTicks)
-        );
+    public @Nullable TaskHandle runDelayed(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired, long delayTicks) {
+        var scheduled = ((BukkitEntity) entity).getBukkitEntity().getScheduler().runDelayed(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired, delayTicks);
+        return scheduled == null ? null : new FoliaTaskHandle(scheduled);
     }
 
     @Override
-    public TaskHandle runAtFixedRate(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired, long initialDelayTicks, long periodTicks) {
-        return new FoliaTaskHandle(((BukkitEntity) entity).getBukkitEntity().getScheduler().runAtFixedRate(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired, initialDelayTicks, periodTicks));
+    public @Nullable TaskHandle runAtFixedRate(@NotNull GrimEntity entity, @NotNull GrimPlugin plugin, @NotNull Runnable task, @Nullable Runnable retired, long initialDelayTicks, long periodTicks) {
+        var scheduled = ((BukkitEntity) entity).getBukkitEntity().getScheduler().runAtFixedRate(WatchNekoBukkitLoaderPlugin.LOADER, (ignored) -> task.run(), retired, initialDelayTicks, periodTicks);
+        return scheduled == null ? null : new FoliaTaskHandle(scheduled);
     }
 }

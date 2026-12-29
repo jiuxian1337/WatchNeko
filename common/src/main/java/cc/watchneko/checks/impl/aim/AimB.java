@@ -5,6 +5,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.RotationCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
+import cc.watchneko.utils.math.MathUtil;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 
 @CheckData(
@@ -44,7 +45,7 @@ public final class AimB extends Check implements RotationCheck {
         }
 
         float deltaPitch = Math.abs(player.getPitch() - player.getLastPitch());
-        float deltaYaw = Math.abs(player.getYaw() - player.getLastYaw());
+        float deltaYaw = Math.abs(MathUtil.getAngleDifference(player.getYaw(), player.getLastYaw()));
         float lastDeltaPitch = rotationUpdate.getProcessor().getLastDeltaPitch();
         float pitchDifference = Math.abs(lastDeltaPitch - deltaPitch);
         float yawDifference = Math.abs(lastDeltaYaw - deltaYaw);

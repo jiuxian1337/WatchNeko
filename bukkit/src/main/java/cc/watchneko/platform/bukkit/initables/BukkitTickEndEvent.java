@@ -113,10 +113,7 @@ public class BukkitTickEndEvent extends AbstractTickEndEvent implements Listener
             unsafeField.setAccessible(true);
             Unsafe unsafe = (Unsafe) unsafeField.get(null);
             unsafe.putObject(connection, unsafe.objectFieldOffset(connectionsList), wrapper);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            LogUtil.error("Failed to inject into the end of tick event via reflection", e);
-            return false;
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             // Anything else — a field that moved, a mapping change, an Unsafe that refuses the write —
             // must fall back to the Paper event instead of escaping start().
             LogUtil.error("Failed to inject into the end of tick event via reflection", e);

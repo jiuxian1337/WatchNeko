@@ -2,6 +2,9 @@ package cc.watchneko.utils.data;
 
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.math.Vector3dm;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.teleport.RelativeFlag;
 import com.github.retrooper.packetevents.util.Vector3d;
 import lombok.AllArgsConstructor;
@@ -11,6 +14,8 @@ import lombok.Setter;
 @AllArgsConstructor
 @Getter
 public class TeleportData {
+    private static final boolean SERVER_STUPID_TELEPORT_SYSTEM = PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_2);
+
     Vector3d location;
     Vector3d velocity;
     RelativeFlag flags;
@@ -20,7 +25,8 @@ public class TeleportData {
     int teleportId;
 
     public void modifyVector(PlayerData player, Vector3dm vector) {
-        final boolean isStupidTeleportSystem = player.supportsEndTick();
+        final boolean isStupidTeleportSystem = SERVER_STUPID_TELEPORT_SYSTEM
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2);
         if (!isStupidTeleportSystem) {
             if (!isRelativeX()) {
                 vector.setX(0);
@@ -38,6 +44,20 @@ public class TeleportData {
         }
 
         if (velocity != null && isStupidTeleportSystem) {
+            if (flags.has(RelativeFlag.ROTATE_DELTA)) {
+                double pitchRad = Math.toRadians(player.lastYRot - player.yRot);
+                double yawRad = Math.toRadians(player.lastXRot - player.xRot);
+                double pCos = Math.cos(pitchRad);
+                double pSin = Math.sin(pitchRad);
+                double vx = vector.getX();
+                double yAfterPitch = vector.getY() * pCos + vector.getZ() * pSin;
+                double zAfterPitch = vector.getZ() * pCos - vector.getY() * pSin;
+                double yCos = Math.cos(yawRad);
+                double ySin = Math.sin(yawRad);
+                vector.setX(vx * yCos + zAfterPitch * ySin);
+                vector.setY(yAfterPitch);
+                vector.setZ(zAfterPitch * yCos - vx * ySin);
+            }
             // WHAT WAS MOJANG THINKING MAKING TELEPORTS A REPLACEMENT PACKET FOR EXPLOSION VELOCITY /s
             if (isRelativeDeltaX()) {
                 vector.setX(vector.getX() + velocity.getX());

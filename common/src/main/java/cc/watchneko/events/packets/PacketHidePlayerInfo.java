@@ -83,9 +83,10 @@ public class PacketHidePlayerInfo extends PacketListenerAbstract {
                                     entry.getLatency(),
                                     GameMode.SURVIVAL,
                                     entry.getDisplayName(),
-                                    entry.getChatSession()
+                                    entry.getChatSession(),
+                                    entry.getListOrder(),
+                                    entry.isShowHat()
                             );
-                            modified.add(modifiedPacket);
                         }
                     }
 

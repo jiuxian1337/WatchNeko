@@ -62,7 +62,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                             player.getClientVersion().isOlderThan(ClientVersion.V_1_9));
 
             if (!invalidVehicle && !data.isTeleport()) {
-                player.getSetbackTeleportUtil().executeNonSimulatingSetback();
+                player.getSetbackTeleportUtil().executeNonSimulatingForceResync();
             }
         }
 
@@ -501,6 +501,9 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         player.startTickClientVel = player.clientVelocity;
 
         boolean wasChecked = false;
+        if (riding != null) {
+            player.depthStriderLevel = 0;
+        }
 
         // Exempt if the player is dead or is riding a dead entity
         if (player.compensatedEntities.self.isDead || (riding != null && riding.isDead)) {
@@ -581,6 +584,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                 Collisions.handleInsideBlocks(player);
             } else {
                 wasChecked = false;
+                player.predictedVelocity = new VectorData(player.actualMovement, VectorData.VectorType.Normal);
             }
         } // If it isn't any of these cases, the player is on a mob they can't control and therefore is exempt
 

@@ -131,8 +131,8 @@ public class BasePacketWorldReader extends PacketListenerAbstract {
         addChunkToCache(event, player, chunks, isGroundUp, chunkX, chunkZ, true);
     }
 
-    private void addChunkToCache(PacketSendEvent event, PlayerData player, BaseChunk[] chunks, boolean isGroundUp,
-                                 int chunkX, int chunkZ, boolean originalKnown) {
+    void addChunkToCache(PacketSendEvent event, PlayerData player, BaseChunk[] chunks, boolean isGroundUp,
+                         int chunkX, int chunkZ, boolean originalKnown) {
         BaseChunk[] sections = ChunkSectionPool.shareSections(CompensatedWorld.blockVersion, chunks);
         if (player.movementSimulation.isUnified()) {
             var world = player.compensatedWorld;
@@ -275,7 +275,7 @@ public class BasePacketWorldReader extends PacketListenerAbstract {
         });
     }
 
-    private static boolean hasEncodingWrapper(PacketSendEvent event) {
+    protected static boolean hasEncodingWrapper(PacketSendEvent event) {
         return event.needsReEncode() && event.getLastUsedWrapper() != null;
     }
 

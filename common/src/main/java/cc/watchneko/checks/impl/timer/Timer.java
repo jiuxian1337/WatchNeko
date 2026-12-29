@@ -65,7 +65,7 @@ public class Timer extends Check implements PacketCheck {
         if (!shouldCountPacketForTimer(event.getPacketType())) return;
 
         hasGottenMovementAfterTransaction = true;
-        timerBalanceRealTime += 50e6;
+        timerBalanceRealTime += player.getTickNanos();
 
         doCheck(event);
     }
@@ -85,7 +85,7 @@ public class Timer extends Check implements PacketCheck {
             }
 
             // Reset the violation by 1 movement
-            timerBalanceRealTime -= 50e6;
+            timerBalanceRealTime -= player.getTickNanos();
         }
 
         limitFallBehind();

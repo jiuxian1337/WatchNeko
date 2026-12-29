@@ -50,25 +50,23 @@ public class VelocityB extends Check implements PostPredictionCheck {
 
             // Since 1.21.2, the server will instead send these changes via block change packets
             final boolean hasBlocks = PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_21_2);
-            if (hasBlocks) {
-                this.handleBlockExplosions(explosion);
-            }
+            boolean sentTransaction = hasBlocks && this.handleBlockExplosions(explosion);
 
             Vector3d velocity = explosion.getKnockback();
             if (velocity != null && (velocity.x != 0 || velocity.y != 0 || velocity.z != 0)) {
                 // No need to spam transactions
-                if (!hasBlocks || explosion.getRecords().isEmpty()) player.sendTransaction();
+                if (!sentTransaction) player.sendTransaction();
                 addPlayerExplosion(player.lastTransactionSent.get(), velocity);
                 event.getTasksAfterSend().add(player::sendTransaction);
             }
         }
     }
 
-    private void handleBlockExplosions(WrapperPlayServerExplosion explosion) {
+    private boolean handleBlockExplosions(WrapperPlayServerExplosion explosion) {
         final @Nullable WrapperPlayServerExplosion.BlockInteraction blockInteraction = explosion.getBlockInteraction();
         final boolean shouldDestroy = blockInteraction != WrapperPlayServerExplosion.BlockInteraction.KEEP_BLOCKS;
         if (explosion.getRecords().isEmpty() || !shouldDestroy) {
-            return;
+            return false;
         }
 
         player.sendTransaction();
@@ -99,6 +97,7 @@ public class VelocityB extends Check implements PostPredictionCheck {
                 }
             }
         });
+        return true;
     }
 
     public VelocityData getFutureExplosion() {

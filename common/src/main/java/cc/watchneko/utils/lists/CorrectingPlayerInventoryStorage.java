@@ -1,9 +1,14 @@
 package cc.watchneko.utils.lists;
 
 import cc.watchneko.WatchNekoAPI;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.inventory.Inventory;
 import cc.watchneko.utils.inventory.InventoryStorage;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.component.ComponentType;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 
 import java.util.*;
@@ -86,6 +91,14 @@ public class CorrectingPlayerInventoryStorage extends InventoryStorage {
         super.setItem(item, stack);
     }
 
+    private static final List<ComponentType<?>> SYNCED_COMPONENTS = List.of(
+            ComponentTypes.GLIDER, ComponentTypes.EQUIPPABLE, ComponentTypes.CONSUMABLE,
+            ComponentTypes.FOOD, ComponentTypes.TOOL, ComponentTypes.BLOCKS_ATTACKS,
+            ComponentTypes.USE_COOLDOWN, ComponentTypes.USE_EFFECTS, ComponentTypes.ATTACK_RANGE,
+            ComponentTypes.KINETIC_WEAPON, ComponentTypes.PIERCING_WEAPON,
+            ComponentTypes.ENCHANTMENTS, ComponentTypes.CHARGED_PROJECTILES
+    );
+
     /**
      * Checks that the specified slot is in sync with the server's and resyncs if needed.
      *
@@ -101,15 +114,40 @@ public class CorrectingPlayerInventoryStorage extends InventoryStorage {
         int bukkitSlot = player.inventory.getBukkitSlot(slot); // 8 -> 39, should be 36
 
         if (bukkitSlot != -1) {
-            ItemStack existing = getItem(slot);
+            if (WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA) {
+                WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(), () -> {
+                    if (player.platformPlayer == null || !player.inventory.isPacketInventoryActive) return;
+                    ItemStack toPE = player.platformPlayer.getInventory().getStack(bukkitSlot, slot);
+                    player.runSafely(() -> compareAndResyncSlot(slot, toPE));
+                }, null, 0);
+                return;
+            }
             ItemStack toPE = player.platformPlayer.getInventory().getStack(bukkitSlot, slot);
+            compareAndResyncSlot(slot, toPE);
+        }
+    }
 
-            if (existing.getType() != toPE.getType() || existing.getAmount() != toPE.getAmount()) {
-                WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(),
-                        () -> player.platformPlayer.updateInventory(), null, 0);
-                setItem(slot, toPE);
+    private void compareAndResyncSlot(int slot, ItemStack toPE) {
+        ItemStack existing = getItem(slot);
+        if (!isItemSynced(existing, toPE)) {
+            WatchNekoAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, WatchNekoAPI.INSTANCE.getGrimPlugin(),
+                    () -> player.platformPlayer.updateInventory(), null, 0);
+            setItem(slot, toPE);
+        }
+    }
+
+    private static boolean isItemSynced(ItemStack existing, ItemStack toPE) {
+        if (existing.getType() != toPE.getType() || existing.getAmount() != toPE.getAmount()) {
+            return false;
+        }
+        if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_20_5)) {
+            for (ComponentType<?> component : SYNCED_COMPONENTS) {
+                if (!Objects.equals(existing.getComponent(component), toPE.getComponent(component))) {
+                    return false;
+                }
             }
         }
+        return true;
     }
 
     public void tickWithBukkit() {

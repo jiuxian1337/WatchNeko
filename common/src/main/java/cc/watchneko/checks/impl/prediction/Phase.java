@@ -7,6 +7,7 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.nmsutil.Collisions;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.defaulttags.BlockTags;
@@ -18,6 +19,7 @@ import java.util.List;
 @CheckData(name = "Phase", setback = 1, decay = 0.005)
 public class Phase extends Check implements PostPredictionCheck {
     SimpleCollisionBox oldBB;
+    private double lastScale = 1.0;
 
     public Phase(PlayerData player) {
         super(player);
@@ -26,7 +28,8 @@ public class Phase extends Check implements PostPredictionCheck {
 
     @Override
     public void onPredictionComplete(final PredictionComplete predictionComplete) {
-        if (!player.getSetbackTeleportUtil().blockOffsets && !predictionComplete.getData().isTeleport() && predictionComplete.isChecked()) { // Not falling through world
+        double scale = player.compensatedEntities.self.getAttributeValue(Attributes.SCALE);
+        if (scale <= lastScale && !player.getSetbackTeleportUtil().blockOffsets && !predictionComplete.getData().isTeleport() && predictionComplete.isChecked()) { // Not falling through world
             SimpleCollisionBox newBB = player.boundingBox;
 
             List<SimpleCollisionBox> boxes = new ArrayList<>();
@@ -42,11 +45,13 @@ public class Phase extends Check implements PostPredictionCheck {
                         }
                     }
                     flagAndAlertWithSetback();
+                    lastScale = scale;
                     return;
                 }
             }
         }
 
+        lastScale = scale;
         oldBB = player.boundingBox;
         reward();
     }

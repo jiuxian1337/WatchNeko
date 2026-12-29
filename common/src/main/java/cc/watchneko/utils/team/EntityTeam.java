@@ -43,11 +43,14 @@ public final class EntityTeam {
 
                 for (UserProfile profile : player.compensatedEntities.profiles.values()) {
                     if (profile.getName() != null && profile.getName().equals(teamPlayer)) {
-                        teamHandler.addEntityToTeam(profile.getUUID().toString(), this);
+                        String uuid = profile.getUUID().toString();
+                        entries.add(uuid);
+                        teamHandler.addEntityToTeam(uuid, this);
                         continue label;
                     }
                 }
 
+                entries.add(teamPlayer);
                 teamHandler.addEntityToTeam(teamPlayer, this);
             }
         } else if (mode == WrapperPlayServerTeams.TeamMode.REMOVE_ENTITIES) {
