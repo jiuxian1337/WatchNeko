@@ -23,3 +23,15 @@ Five canonical triage roles map to same-named GitHub labels (`needs-triage`, `ne
 ### Test code
 
 可以在本地编写、修改和运行测试。禁止将新增或修改的测试代码、测试数据、测试专用辅助工具及快照暂存或提交到仓库。提交前检查暂存区，确保提交内容不包含这些改动。
+
+提交前必须先删除本地新增的测试代码、测试数据、测试专用辅助工具及快照（含未跟踪的 `src/test/` 文件），再暂存并提交。禁止使用 `git add -A` / `git add .`，只按具体路径暂存，并在提交前运行 `git diff --cached --stat` 确认。
+
+### Code style
+
+- 代码保持最精简：不写多余的判断、多余的防御性代码或意义不大的包装；不要给检查额外套 `Settings` 记录类或多余的独立 `enabled` 开关（遵循现有检查风格）。
+- 结构扁平化：不要将单一检查的逻辑包装进单实例内部 `Tracker` / 状态机子类，直接展平写在检查类中。
+- 调试日志开关统一：各检查自身的调试日志统一通过 `config.yml` 中对应检查节点下的 `<CheckName>.debug` 控制（由基类 `Check` 统一加载），不散落成独立 JVM 参数或各自命名的 `debug-log` 键。
+
+### Commits
+
+- 每次有代码或文档改动的对话结束前，在验证通过后按具体路径暂存并提交到本地分支（遵循上述 `Test code` 规则，不主动 `git push`）。
