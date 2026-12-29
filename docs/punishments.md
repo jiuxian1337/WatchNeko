@@ -37,7 +37,7 @@
 | `Hitboxes` | Reach、Hitboxes | 2 | **10** |
 | `BlockRayCast` | 放置、点击方块和挖掘的几何违规 | 5 | 25 |
 | `Aim` | 瞄准与行为分析 | 3 | **15** |
-| `BadPackets` | BadPackets、PacketOrder、`LegacyItemRelease`、`LegacyEntityActions` | 5 | 25 |
+| `BadPackets` | BadPackets、PacketOrder | 5 | 25 |
 | `Scaffold` | 自动搭桥 | 5 | 25 |
 | `Place` | 方块放置 | 5 | 25 |
 | `Break` | 方块破坏 | 5 | 25 |
@@ -314,7 +314,7 @@ checks:
 
 ### 输入时序检查
 
-`AutoclickerB`–`E`、`LegacyItemRelease` / `LegacyEntityActions`、`LegacyFastBreak` 与 `AimX` 已移出实验性，默认分别由 `Autoclicker`、`BadPackets`、`Break` 和 `Aim` 组匹配。
+`AutoclickerB`–`E`、`BadPacketsAA`、`MultiActionsH`、`FastBreakB` 与 `AimX` 已移出实验性，默认分别由 `Autoclicker`、`BadPackets`、`MultiActions`、`Break` 和 `Aim` 组匹配。
 
 ### `Misc` 段
 

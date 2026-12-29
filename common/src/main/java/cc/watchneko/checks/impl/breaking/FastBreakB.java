@@ -12,15 +12,15 @@ import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.util.Vector3i;
 
-@CheckData(name = "LegacyFastBreak", description = "Repeated same-tick completion of non-instant legacy block breaks", setback = -1)
-public final class LegacyFastBreak extends Check implements PacketCheck {
+@CheckData(name = "FastBreakB", description = "Repeated same-tick completion of non-instant legacy block breaks", setback = -1)
+public final class FastBreakB extends Check implements PacketCheck {
     private long lastTeleport;
     private Vector3i started;
     private long tick;
     private long startTick;
     private int sameTickFinishes;
 
-    public LegacyFastBreak(PlayerData player) {
+    public FastBreakB(PlayerData player) {
         super(player);
     }
 

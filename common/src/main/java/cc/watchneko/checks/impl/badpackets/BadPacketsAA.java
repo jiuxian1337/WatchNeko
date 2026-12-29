@@ -13,8 +13,8 @@ import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 
-@CheckData(name = "LegacyItemRelease", description = "Repeated item releases from a known idle state", setback = -1)
-public final class LegacyItemRelease extends Check implements PacketCheck {
+@CheckData(name = "BadPacketsAA", description = "Repeated item releases from a known idle state", setback = -1)
+public final class BadPacketsAA extends Check implements PacketCheck {
     private static final int REQUIRED_IDLE_TICKS = 5;
     private long lastTeleport;
     private boolean possibleUse;
@@ -23,7 +23,7 @@ public final class LegacyItemRelease extends Check implements PacketCheck {
     private long tick;
     private long lastUnmatched;
 
-    public LegacyItemRelease(PlayerData player) {
+    public BadPacketsAA(PlayerData player) {
         super(player);
     }
 

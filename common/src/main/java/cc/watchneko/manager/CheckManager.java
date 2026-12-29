@@ -199,9 +199,9 @@ public class CheckManager {
                 .put(AutoclickerC.class, new AutoclickerC(player))
                 .put(AutoclickerD.class, new AutoclickerD(player))
                 .put(AutoclickerE.class, new AutoclickerE(player))
-                .put(LegacyItemRelease.class, new LegacyItemRelease(player))
-                .put(LegacyEntityActions.class, new LegacyEntityActions(player))
-                .put(LegacyFastBreak.class, new LegacyFastBreak(player))
+                .put(BadPacketsAA.class, new BadPacketsAA(player))
+                .put(MultiActionsH.class, new MultiActionsH(player))
+                .put(FastBreakB.class, new FastBreakB(player))
                 .put(SetbackBlocker.class, new SetbackBlocker(player)) // Must be last class otherwise we can't check while blocking packets
                 .build();
 

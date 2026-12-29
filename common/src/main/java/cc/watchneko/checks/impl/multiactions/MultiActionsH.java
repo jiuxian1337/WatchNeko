@@ -1,4 +1,4 @@
-package cc.watchneko.checks.impl.badpackets;
+package cc.watchneko.checks.impl.multiactions;
 
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
@@ -11,8 +11,8 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
 
-@CheckData(name = "LegacyEntityActions", description = "Repeated opposite movement actions within a legacy client tick", setback = -1)
-public final class LegacyEntityActions extends Check implements PacketCheck {
+@CheckData(name = "MultiActionsH", description = "Repeated opposite movement actions within a legacy client tick", setback = -1)
+public final class MultiActionsH extends Check implements PacketCheck {
     private long lastTeleport;
     private int sprint = -1;
     private int sneak = -1;
@@ -20,7 +20,7 @@ public final class LegacyEntityActions extends Check implements PacketCheck {
     private int suspiciousTicks;
     private int quietTicks;
 
-    public LegacyEntityActions(PlayerData player) {
+    public MultiActionsH(PlayerData player) {
         super(player);
     }
 

@@ -85,8 +85,6 @@ Punishments:
             - "BadPackets"
             - "PacketOrder"
             - "Post"
-            - "LegacyItemRelease"
-            - "LegacyEntityActions"
         commands:
             - "1:1 [log]"
             - "5:5 [alert]"

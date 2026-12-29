@@ -4,7 +4,7 @@ import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.impl.analysis.AnalysisA;
 import cc.watchneko.checks.impl.autoclicker.AutoclickerD;
 import cc.watchneko.checks.impl.breaking.FastBreak;
-import cc.watchneko.checks.impl.breaking.LegacyFastBreak;
+import cc.watchneko.checks.impl.breaking.FastBreakB;
 import cc.watchneko.checks.impl.combat.EntityActionProcessor;
 import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.checks.impl.packetorder.PacketOrderP;
@@ -583,7 +583,7 @@ public class CheckManagerListener extends PacketListenerAbstract {
 
         var baritone = player.checkManager.getBaritone();
         AutoclickerD miningCadence = player.checkManager.getCheck(AutoclickerD.class);
-        LegacyFastBreak legacyFastBreak = player.checkManager.getCheck(LegacyFastBreak.class);
+        FastBreakB legacyFastBreak = player.checkManager.getCheck(FastBreakB.class);
         boolean recordBaritone = baritone.isConfiguredEnabled();
         boolean recordCadence = miningCadence.isEnabled();
         boolean recordLegacyTiming = legacyFastBreak.isEnabled();
