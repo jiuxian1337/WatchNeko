@@ -1,5 +1,6 @@
 package cc.watchneko.checks.impl.inventory;
 
+import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.InventoryCheck;
 import cc.watchneko.player.PlayerData;
@@ -32,7 +33,8 @@ import java.util.Optional;
         decay = 0.05
 )
 public final class InventoryH extends InventoryCheck {
-    private static final int WINDOW_SIZE = 30;
+    private static final int WINDOW_SIZE = 15;
+    private static final int CLOSE_WINDOW_SIZE = 10;
     private static final long MAX_CLICK_GAP_MS = 2000L;
     private static final double MAX_DISTANCE_SLOTS = 11.0;
 
@@ -50,6 +52,11 @@ public final class InventoryH extends InventoryCheck {
 
     public InventoryH(PlayerData player) {
         super(player);
+    }
+
+    @Override
+    public void onReload(ConfigManager config) {
+        this.cancelVL = config.getIntElse(getConfigName() + ".cancelvl", 1);
     }
 
     @Override
@@ -110,7 +117,7 @@ public final class InventoryH extends InventoryCheck {
         int containerId = click.getWindowId();
         int slot = click.getSlot();
         WindowClickType clickType = click.getWindowClickType();
-        ItemType itemType = resolveItemType(click, clickType);
+        ItemType itemType = resolveItemType(click);
 
         boolean primaryQuickMove = clickType == WindowClickType.QUICK_MOVE && click.getButton() == 0 && slot >= 0;
         if (primaryQuickMove && quickMoveTick == clientTick && lastContainerId == containerId
@@ -159,12 +166,14 @@ public final class InventoryH extends InventoryCheck {
         }
 
         if (samples.size() >= WINDOW_SIZE) {
-            String reason = evaluate();
+            String reason = evaluate(true);
             samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
             if (reason != null && flagAndAlert(reason) && shouldCancel()) {
                 if (isDebug()) {
                     debug("cancel-window vl=" + violations + " modifyPackets=" + shouldModifyPackets());
                 }
+                pendingQuickMove = null;
+                quickMoveTick = -1L;
                 resetCursor();
                 if (shouldModifyPackets()) {
                     event.setCancelled(true);
@@ -186,14 +195,17 @@ public final class InventoryH extends InventoryCheck {
 
     private void handleCloseWindow() {
         resetCursor();
-        if (samples.size() < WINDOW_SIZE) {
+        if (samples.size() < CLOSE_WINDOW_SIZE) {
             if (isDebug()) {
                 debug("close-window samples=" + samples.size() + "/" + WINDOW_SIZE + " (insufficient)");
             }
             return;
         }
-        String reason = evaluate();
-        samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
+        boolean fullWindow = samples.size() >= WINDOW_SIZE;
+        String reason = evaluate(fullWindow);
+        if (fullWindow || reason != null) {
+            samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
+        }
         if (reason != null) {
             flagAndAlert(reason);
         }
@@ -205,14 +217,15 @@ public final class InventoryH extends InventoryCheck {
         if (containerId != lastContainerId) return "container";
         if (slot == lastSlot || slot == -999 || lastSlot == -999) return "slot";
         if (itemType == ItemTypes.AIR) return "air";
-        if (clickType == WindowClickType.SWAP || clickType == WindowClickType.QUICK_CRAFT) return "type";
+        if (clickType == WindowClickType.QUICK_CRAFT) return "type";
         if (itemType == lastClickedItemType
                 && clickType != WindowClickType.THROW
-                && clickType != WindowClickType.QUICK_MOVE) return "same-item";
+                && clickType != WindowClickType.QUICK_MOVE
+                && clickType != WindowClickType.SWAP) return "same-item";
         return null;
     }
 
-    private String evaluate() {
+    private String evaluate(boolean fullWindow) {
         int n = samples.size();
         double sumDistance = 0.0;
         double sumTime = 0.0;
@@ -249,17 +262,19 @@ public final class InventoryH extends InventoryCheck {
             verdict = String.format(Locale.ROOT, "item-speed %.2f s/s", averageSpeed);
         } else if (varDistance > 0.1 && slope > 0.3 && averageSpeed > 15.0) {
             verdict = String.format(Locale.ROOT, "item-speed slope=%.2f speed=%.2f s/s", slope, averageSpeed);
-        } else if ((varDistance > 2.0 && varTime < 0.02) || (varDistance < 0.02 && varTime > 2.0)) {
+        } else if ((varDistance > 2.0 && varTime < 0.02)
+                || (varDistance > 1.2 && varTime < 0.006 && meanTime < 0.30)
+                || (varDistance < 0.02 && varTime > 2.0)) {
             verdict = String.format(Locale.ROOT, "variance-mismatch varD=%.2f varT=%.4f", varDistance, varTime);
-        } else if (varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
+        } else if (fullWindow && varDistance > 0.0 && (slope < 0.1 || pearson < 0.1) && meanDistance > 1.2) {
             verdict = String.format(Locale.ROOT, "distance-indifferent slope=%.2f r=%.2f meanD=%.2f varD=%.2f",
                     slope, pearson, meanDistance, varDistance);
         }
 
         if (isDebug()) {
             debug(String.format(Locale.ROOT,
-                    "eval n=%d meanD=%.2f meanT=%.3f varD=%.2f varT=%.4f cov=%.4f slope=%.2f r=%.2f speed=%.2f verdict=%s",
-                    n, meanDistance, meanTime, varDistance, varTime, covariance, slope, pearson, averageSpeed,
+                    "eval n=%d full=%s meanD=%.2f meanT=%.3f varD=%.2f varT=%.4f cov=%.4f slope=%.2f r=%.2f speed=%.2f verdict=%s",
+                    n, fullWindow, meanDistance, meanTime, varDistance, varTime, covariance, slope, pearson, averageSpeed,
                     verdict != null ? verdict : "PASS"));
         }
         return verdict;
@@ -289,7 +304,7 @@ public final class InventoryH extends InventoryCheck {
         activeLayout = Layout.GRID_FALLBACK;
     }
 
-    private static ItemType resolveItemType(WrapperPlayClientClickWindow click, WindowClickType clickType) {
+    private static ItemType resolveItemType(WrapperPlayClientClickWindow click) {
         ItemStack carried = click.getCarriedItemStack();
         if (carried != null && !carried.isEmpty()) {
             return carried.getType();
@@ -298,22 +313,20 @@ public final class InventoryH extends InventoryCheck {
         if (hashedCarried != null) {
             return hashedCarried.getItem();
         }
-        // On 1.17+ clients, shift-clicking leaves the cursor empty and reports the moved stack in changed slots.
-        if (clickType == WindowClickType.QUICK_MOVE) {
-            Map<Integer, ItemStack> slots = click.getSlots().orElse(null);
-            if (slots != null) {
-                for (ItemStack changed : slots.values()) {
-                    if (changed != null && !changed.isEmpty()) {
-                        return changed.getType();
-                    }
+        // On 1.17+ clients, shift-clicks, swaps, drops, and placements leave the cursor empty and report changed slots.
+        Map<Integer, ItemStack> slots = click.getSlots().orElse(null);
+        if (slots != null) {
+            for (ItemStack changed : slots.values()) {
+                if (changed != null && !changed.isEmpty()) {
+                    return changed.getType();
                 }
             }
-            Map<Integer, Optional<HashedStack>> hashedSlots = click.getHashedSlots();
-            if (hashedSlots != null) {
-                for (Optional<HashedStack> changed : hashedSlots.values()) {
-                    if (changed.isPresent()) {
-                        return changed.get().getItem();
-                    }
+        }
+        Map<Integer, Optional<HashedStack>> hashedSlots = click.getHashedSlots();
+        if (hashedSlots != null) {
+            for (Optional<HashedStack> changed : hashedSlots.values()) {
+                if (changed.isPresent()) {
+                    return changed.get().getItem();
                 }
             }
         }

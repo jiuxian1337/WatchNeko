@@ -321,7 +321,7 @@ AutoclickerB:
 
 # Inventory click distance/timing regression. Set -1 to record without cancelling.
 InventoryH:
-    cancelvl: 5
+    cancelvl: 1
     debug: false
 
 AimS:

@@ -324,7 +324,7 @@ AutoclickerB:
 
 # 背包点击距离与耗时回归检测。设为 -1 时只记录违规。
 InventoryH:
-    cancelvl: 5
+    cancelvl: 1
     debug: false
 
 AimS:
