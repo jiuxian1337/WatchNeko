@@ -319,6 +319,10 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
+# Inventory click distance/timing regression. Set -1 to record without cancelling.
+InventoryH:
+    cancelvl: 5
+
 AimS:
     # Detect windows where yaw dominates pitch with an abnormally high ratio.
     buffer: 7

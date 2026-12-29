@@ -145,7 +145,7 @@ public final class InventoryH extends InventoryCheck {
         if (samples.size() >= WINDOW_SIZE) {
             String reason = evaluate();
             samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
-            if (reason != null && flagAndAlert(reason)) {
+            if (reason != null && flagAndAlert(reason) && shouldCancel()) {
                 resetCursor();
                 if (shouldModifyPackets()) {
                     event.setCancelled(true);
