@@ -18,6 +18,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCl
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientClickWindow;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCloseWindow;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerChangeGameState;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerOpenHorseWindow;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerOpenWindow;
 
@@ -63,11 +64,30 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
     @Override
     public void onPacketSend(PacketSendEvent event) {
         var type = event.getPacketType();
-        if (event.isCancelled() || (type != PacketType.Play.Server.OPEN_WINDOW && type != PacketType.Play.Server.OPEN_HORSE_WINDOW
-                && type != PacketType.Play.Server.CLOSE_WINDOW && type != PacketType.Play.Server.RESPAWN)) return;
+        if (event.isCancelled()) return;
+        boolean closesScreen = type == PacketType.Play.Server.CLOSE_WINDOW
+                || type == PacketType.Play.Server.RESPAWN
+                || type == PacketType.Play.Server.OPEN_BOOK
+                || type == PacketType.Play.Server.OPEN_SIGN_EDITOR
+                || type == PacketType.Play.Server.CONFIGURATION_START
+                || (type == PacketType.Play.Server.CHANGE_GAME_STATE
+                && new WrapperPlayServerChangeGameState(event).getReason() == WrapperPlayServerChangeGameState.Reason.WIN_GAME);
+        if (!closesScreen && type != PacketType.Play.Server.OPEN_WINDOW && type != PacketType.Play.Server.OPEN_HORSE_WINDOW) {
+            return;
+        }
 
         PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
         if (player == null) return;
+
+        if (type == PacketType.Play.Server.CONFIGURATION_START) {
+            ServerChange change = player.openWindow.serverClose();
+            event.getTasksAfterSend().add(() -> {
+                if (!event.isCancelled()) {
+                    player.openWindow.confirm(change);
+                }
+            });
+            return;
+        }
 
         ServerChange change;
         int slotCount = -1;
@@ -132,8 +152,12 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             menuSlots = switch (type) {
                 case "minecraft:chest", "minecraft:container" -> open.getLegacySlots() / 9 * 9;
                 case "minecraft:dispenser", "minecraft:dropper" -> 9;
-                case "minecraft:hopper" -> 5;
+                case "minecraft:hopper", "minecraft:brewing_stand" -> 5;
                 case "minecraft:shulker_box" -> 27;
+                case "minecraft:crafting_table" -> 10;
+                case "minecraft:anvil", "minecraft:furnace", "minecraft:villager" -> 3;
+                case "minecraft:enchanting_table" -> 2;
+                case "minecraft:beacon" -> 1;
                 default -> 0;
             };
         } else {
@@ -141,8 +165,14 @@ public class PacketPlayerWindow extends PacketListenerAbstract {
             menuSlots = switch (type) {
                 case GENERIC_9x1, GENERIC_9x2, GENERIC_9x3, GENERIC_9x4, GENERIC_9x5, GENERIC_9x6 -> 9 * (type.getId() + 1);
                 case GENERIC_3x3, CRAFTER_3x3 -> 9;
-                case HOPPER -> 5;
+                case HOPPER, BREWING_STAND -> 5;
                 case SHULKER_BOX -> 27;
+                case CRAFTING -> 10;
+                case LOOM -> 4;
+                case ANVIL, BLAST_FURNACE, FURNACE, GRINDSTONE, MERCHANT, SMOKER, CARTOGRAPHY_TABLE -> 3;
+                case SMITHING -> version.isNewerThanOrEquals(ServerVersion.V_1_20) ? 4 : 3;
+                case ENCHANTMENT, STONECUTTER -> 2;
+                case BEACON, LECTERN -> 1;
                 default -> 0;
             };
         }

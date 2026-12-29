@@ -201,7 +201,8 @@ public class CompensatedInventory extends Check implements PacketCheck {
 
             ItemStack use = item.getHand() == InteractionHand.MAIN_HAND ? getHeldItem() : getOffHand();
 
-            EquipmentType equipmentType = EquipmentType.getEquipmentSlotForItem(use);
+            EquipmentType equipmentType = EquipmentType.canRightClickEquip(use, player.getClientVersion())
+                    ? EquipmentType.getEquipmentSlotForItem(use) : null;
             if (equipmentType != null) {
                 int slot;
                 switch (equipmentType) {
@@ -426,7 +427,8 @@ public class CompensatedInventory extends Check implements PacketCheck {
             if (items.getWindowId() == 0) { // Player inventory
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
                     if (!isPacketInventoryActive) return;
-                    for (int i = 0; i < slots.size(); i++) {
+                    int limit = Math.min(slots.size(), inventory.getSlots().size());
+                    for (int i = 0; i < limit; i++) {
                         inventory.getSlot(i).set(slots.get(i));
                     }
                     if (items.getCarriedItem().isPresent()) {
@@ -437,7 +439,8 @@ public class CompensatedInventory extends Check implements PacketCheck {
                 player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
                     if (!isPacketInventoryActive) return;
                     if (items.getWindowId() == openWindowID) {
-                        for (int i = 0; i < slots.size(); i++) {
+                        int limit = Math.min(slots.size(), menu.getSlots().size());
+                        for (int i = 0; i < limit; i++) {
                             menu.getSlot(i).set(slots.get(i));
                         }
                     }
@@ -526,7 +529,9 @@ public class CompensatedInventory extends Check implements PacketCheck {
                         inventory.getSlot(slotID).set(item);
                     }
                 } else if (inventoryID == openWindowID) { // Opened inventory (if not valid, client crashes)
-                    menu.getSlot(slotID).set(item);
+                    if (slotID >= 0 && slotID < menu.getSlots().size()) {
+                        menu.getSlot(slotID).set(item);
+                    }
                 }
             });
         }

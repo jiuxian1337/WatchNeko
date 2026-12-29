@@ -279,10 +279,6 @@ public final class BoundingBoxSize {
             return 0.9f;
         } else if (EntityTypes.WITHER_SKULL.equals(type) || EntityTypes.SHULKER_BULLET.equals(type)) {
             return 0.3125f;
-        } else if (EntityTypes.COPPER_GOLEM.equals(type)) {
-            return 0.49f;
-        } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.ABSTRACT_NAUTILUS)) {
-            return 0.875f;
         } else if (EntityTypes.BLAZE.equals(type)) {
             return 1.8f;
         } else if (EntityTypes.isTypeInstanceOf(type, EntityTypes.BOAT)) {

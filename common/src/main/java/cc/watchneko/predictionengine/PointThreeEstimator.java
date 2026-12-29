@@ -14,6 +14,7 @@ import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.FluidTypeFlowing;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
 import cc.watchneko.utils.nmsutil.Materials;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.potion.PotionType;
@@ -242,7 +243,9 @@ public class PointThreeEstimator {
     public void endOfTickTick() {
         double movementThreshold = player.getMovementThreshold();
         float collisionBoxThreshold = player.isPointThree() ? 0.06f : 0.0004f;
-        SimpleCollisionBox pointThreeBox = GetBoundingBox.getBoundingBoxFromPosAndSize(player, player.x, player.y - movementThreshold, player.z, 0.6f + collisionBoxThreshold, 1.8f + collisionBoxThreshold);
+        float scale = (float) player.compensatedEntities.self.getAttributeValue(Attributes.SCALE);
+        float width = 0.6f * scale;
+        SimpleCollisionBox pointThreeBox = GetBoundingBox.getBoundingBoxFromPosAndSizeRaw(player.x, player.y - movementThreshold, player.z, width + collisionBoxThreshold, 1.8f * scale + collisionBoxThreshold);
 
         // Determine the head hitter using the current Y position
         SimpleCollisionBox oldBB = player.boundingBox;
@@ -252,7 +255,8 @@ public class PointThreeEstimator {
         // Can we trust the pose height?
         for (float sizes : (player.skippedTickInActualMovement ? new float[]{0.6f, 1.5f, 1.8f} : new float[]{player.pose.height})) {
             // Try to limit collisions to be as small as possible, for maximum performance
-            player.boundingBox = GetBoundingBox.getBoundingBoxFromPosAndSize(player, player.x, player.y + (sizes - 0.01f), player.z, 0.6f, 0.01f);
+            float slice = 0.01f * scale;
+            player.boundingBox = GetBoundingBox.getBoundingBoxFromPosAndSizeRaw(player.x, player.y + (sizes * scale - slice), player.z, width, slice);
             headHitter = headHitter || Collisions.collide(player, 0, movementThreshold, 0).getY() != movementThreshold;
         }
 

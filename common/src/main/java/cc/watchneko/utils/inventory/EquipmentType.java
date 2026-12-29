@@ -5,6 +5,7 @@ import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemEqu
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.item.type.ItemType;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 
 import java.util.Optional;
 
@@ -73,6 +74,22 @@ public enum EquipmentType {
             return HEAD;
         }
         return ItemTypes.SHIELD == item ? OFFHAND : MAINHAND;
+    }
+
+    public static boolean canRightClickEquip(ItemStack itemStack, ClientVersion version) {
+        if (itemStack.isEmpty()) return false;
+        Optional<ItemEquippable> equippable = itemStack.getComponent(ComponentTypes.EQUIPPABLE);
+        if (equippable.isPresent()) {
+            return equippable.get().isSwappable();
+        }
+        ItemType item = itemStack.getType();
+        if (item == ItemTypes.CARVED_PUMPKIN) return false;
+        String key = item.getName().getKey();
+        if (key.contains("skull") || (key.contains("head") && !key.contains("piston"))) {
+            return false;
+        }
+        EquipmentType slot = getEquipmentSlotForItem(itemStack);
+        return slot == FEET || slot == LEGS || slot == CHEST || slot == HEAD;
     }
 
     public boolean isArmor() {

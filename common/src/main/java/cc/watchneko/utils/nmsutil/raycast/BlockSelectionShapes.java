@@ -62,7 +62,17 @@ final class BlockSelectionShapes {
             StateTypes.WEEPING_VINES_PLANT, StateTypes.CAVE_VINES, StateTypes.CAVE_VINES_PLANT,
             StateTypes.SEAGRASS, StateTypes.TALL_SEAGRASS, StateTypes.CACTUS, StateTypes.SUGAR_CANE,
             StateTypes.LANTERN, StateTypes.SOUL_LANTERN, StateTypes.FARMLAND, StateTypes.DIRT_PATH,
-            StateTypes.ENCHANTING_TABLE);
+            StateTypes.ENCHANTING_TABLE, StateTypes.IRON_BARS, StateTypes.CHAIN, StateTypes.IRON_CHAIN,
+            StateTypes.END_ROD, StateTypes.BELL, StateTypes.GRINDSTONE, StateTypes.STONECUTTER,
+            StateTypes.LEVER, StateTypes.REPEATER, StateTypes.COMPARATOR, StateTypes.TRIPWIRE_HOOK,
+            StateTypes.POINTED_DRIPSTONE, StateTypes.TORCH, StateTypes.WALL_TORCH, StateTypes.SOUL_TORCH,
+            StateTypes.SOUL_WALL_TORCH, StateTypes.REDSTONE_TORCH, StateTypes.REDSTONE_WALL_TORCH,
+            StateTypes.COPPER_TORCH, StateTypes.COPPER_WALL_TORCH, StateTypes.AMETHYST_CLUSTER,
+            StateTypes.SMALL_AMETHYST_BUD, StateTypes.MEDIUM_AMETHYST_BUD, StateTypes.LARGE_AMETHYST_BUD,
+            StateTypes.SCULK_SENSOR, StateTypes.CALIBRATED_SCULK_SENSOR, StateTypes.SCULK_SHRIEKER,
+            StateTypes.DAYLIGHT_DETECTOR, StateTypes.AZALEA, StateTypes.FLOWERING_AZALEA, StateTypes.MUD,
+            StateTypes.SOUL_SAND, StateTypes.NETHER_PORTAL, StateTypes.DRAGON_EGG, StateTypes.TURTLE_EGG,
+            StateTypes.SNIFFER_EGG, StateTypes.BREWING_STAND, StateTypes.FLOWER_POT);
 
     private static final CollisionBox LECTERN_NORTH = lectern(BlockFace.NORTH);
     private static final CollisionBox LECTERN_SOUTH = lectern(BlockFace.SOUTH);
@@ -90,6 +100,12 @@ final class BlockSelectionShapes {
                 || BlockTags.BEDS.contains(type) || type == StateTypes.REDSTONE_WIRE || type == StateTypes.VINE
                 || type == StateTypes.LECTERN || type == StateTypes.CHORUS_PLANT
                 || OTHER_OUTLINES.contains(type) || BlockTags.LANTERNS.contains(type)
+                || BlockTags.BARS.contains(type) || BlockTags.CHAINS.contains(type)
+                || BlockTags.CANDLES.contains(type) || BlockTags.RAILS.contains(type)
+                || BlockTags.BUTTONS.contains(type) || BlockTags.ANVIL.contains(type)
+                || BlockTags.LIGHTNING_RODS.contains(type) || BlockTags.WOODEN_SHELVES.contains(type)
+                || BlockTags.COPPER_CHESTS.contains(type) || BlockTags.COPPER_GOLEM_STATUES.contains(type)
+                || BlockTags.FLOWER_POTS.contains(type)
                 || BlockTags.STANDING_SIGNS.contains(type) || BlockTags.WALL_SIGNS.contains(type)
                 || BlockTags.WALL_HANGING_SIGNS.contains(type) || type.getName().endsWith("_banner");
     }

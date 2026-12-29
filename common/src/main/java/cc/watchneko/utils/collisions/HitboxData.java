@@ -653,6 +653,19 @@ public enum HitboxData implements HitBoxFactory {
             : new SimpleCollisionBox(0.0625, 0, 0.0625, 0.9375, 1, 0.9375))
             : new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true), StateTypes.PALE_HANGING_MOSS),
 
+    PALE_MOSS_CARPET((player, item, version, data, isTargetBlock, x, y, z) -> {
+        if (version.isOlderThan(ClientVersion.V_1_21_2)) {
+            return data.isBottom() ? new SimpleCollisionBox(0.0F, 0.0F, 0.0F, 1.0F, 0.0625F, 1.0F, false) : NoCollisionBox.INSTANCE;
+        }
+        ComplexCollisionBox shape = new ComplexCollisionBox(5);
+        if (data.isBottom()) shape.add(new HexCollisionBox(0, 0, 0, 16, 1, 16));
+        if (data.getNorth() != North.NONE) shape.add(new HexCollisionBox(0, 0, 0, 16, data.getNorth() == North.LOW ? 10 : 16, 1));
+        if (data.getSouth() != South.NONE) shape.add(new HexCollisionBox(0, 0, 15, 16, data.getSouth() == South.LOW ? 10 : 16, 16));
+        if (data.getWest() != West.NONE) shape.add(new HexCollisionBox(0, 0, 0, 1, data.getWest() == West.LOW ? 10 : 16, 16));
+        if (data.getEast() != East.NONE) shape.add(new HexCollisionBox(15, 0, 0, 16, data.getEast() == East.LOW ? 10 : 16, 16));
+        return shape.isNull() ? new SimpleCollisionBox(0, 0, 0, 1, 1, 1) : shape;
+    }, StateTypes.PALE_MOSS_CARPET),
+
     // always a fullblock hitbox. Via replacement is obsidian
     SCULK_SHRIEKER(new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true), StateTypes.SCULK_SHRIEKER);
 

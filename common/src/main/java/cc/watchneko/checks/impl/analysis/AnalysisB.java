@@ -207,7 +207,7 @@ public final class AnalysisB extends Check implements RotationCheck {
             interpolationVl += 55;
         }
 
-        if (gcd > 0) addComponentVl("pattern(gcd)");
+        if (gcd > 1) addComponentVl("pattern(gcd)");
         if (aggressivePatternI > 3 && aggressivePatternD > 3) {
             interpolationVl += 25;
         }

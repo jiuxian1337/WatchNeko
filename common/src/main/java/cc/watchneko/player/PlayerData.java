@@ -147,8 +147,8 @@ public class PlayerData implements GrimUser {
     @Getter
     private final List<Integer> sensitivity = new EvictingList<>(14);
     public int entityID;
-    public @Nullable PlatformPlayer platformPlayer;
-    public @Nullable Player bukkitPlayer;
+    public volatile @Nullable PlatformPlayer platformPlayer;
+    public volatile @Nullable Player bukkitPlayer;
     // End manager like classes
     public Vector3dm clientVelocity = new Vector3dm();
     public long lastTransSent = 0;

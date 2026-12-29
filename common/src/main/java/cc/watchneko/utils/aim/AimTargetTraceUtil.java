@@ -104,9 +104,9 @@ public final class AimTargetTraceUtil {
         return ReachUtils.calculateIntercept(targetBox, origin, end).first() != null;
     }
 
-    public static Vec2f genericRotations(double x, double y, double z, SimpleCollisionBox box) {
+    public static Vec2f genericRotations(PlayerData player, double x, double y, double z, SimpleCollisionBox box) {
         double diffX = centerX(box) + 0.1 - x;
-        double diffY = box.minY - 2.2 + 1.62 - y;
+        double diffY = box.minY - 2.2 + player.getEyeHeight() - y;
         double diffZ = centerZ(box) + 0.1 - z;
         double dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
         float yaw = (float) (Math.atan2(diffZ, diffX) * 180.0 / Math.PI) - 90.0F;

@@ -3,6 +3,7 @@ package cc.watchneko.predictionengine.movementtick;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.predictionengine.predictions.rideable.PredictionEngineHappyGhast;
 import cc.watchneko.utils.data.packetentity.PacketEntityHappyGhast;
+import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 
@@ -22,7 +23,7 @@ public class MovementTickerHappyGhast extends MovementTickerLivingVehicle {
         float forward = 0.0F;
         float upAndDown = 0.0F;
         if (player.vehicleData.vehicleForward != 0.0F) {
-            float xRot = player.yRot * 2F;
+            float xRot = GrimMath.clamp(player.yRot * 2F, -90.0F, 90.0F);
             float calcForward = player.trigHandler.cos(xRot * (float) (Math.PI / 180.0));
             float calcUpAndDown = -player.trigHandler.sin(xRot * (float) (Math.PI / 180.0));
             if (player.vehicleData.vehicleForward < 0.0F) {
@@ -34,7 +35,7 @@ public class MovementTickerHappyGhast extends MovementTickerLivingVehicle {
             forward = calcForward;
         }
 
-        if (player.lastJumping) {
+        if (player.supportsEndTick() ? player.packetStateData.knownInput.jump() : player.lastJumping) {
             upAndDown += 0.5F;
         }
 
@@ -45,14 +46,15 @@ public class MovementTickerHappyGhast extends MovementTickerLivingVehicle {
     public void doNormalMove(float blockFriction) {
         PacketEntityHappyGhast happyGhastPacket = (PacketEntityHappyGhast) player.compensatedEntities.self.getRiding();
         float flyingSpeed = (float) happyGhastPacket.getAttributeValue(Attributes.FLYING_SPEED) * 5.0F / 3.0F;
-        new PredictionEngineHappyGhast(movementInput, 0.91F).guessBestMovement(flyingSpeed, player);
+        double friction = player.lastOnGround ? blockFriction * 0.91F : 0.91F;
+        new PredictionEngineHappyGhast(movementInput, friction).guessBestMovement(flyingSpeed, player);
     }
 
     @Override
     public void doLavaMove() {
         PacketEntityHappyGhast happyGhastPacket = (PacketEntityHappyGhast) player.compensatedEntities.self.getRiding();
         float flyingSpeed = (float) happyGhastPacket.getAttributeValue(Attributes.FLYING_SPEED) * 5.0F / 3.0F;
-        new PredictionEngineHappyGhast(movementInput, 0.5).guessBestMovement(flyingSpeed, player);
+        new PredictionEngineHappyGhast(movementInput, 1.0).guessBestMovement(flyingSpeed, player);
     }
 
     @Override

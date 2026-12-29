@@ -104,6 +104,11 @@ public class Materials {
         CLIENT_SIDE.add(StateTypes.LECTERN);
         CLIENT_SIDE.add(StateTypes.FURNACE);
         CLIENT_SIDE.add(StateTypes.BLAST_FURNACE);
+        CLIENT_SIDE.add(StateTypes.SMOKER);
+        CLIENT_SIDE.add(StateTypes.CHISELED_BOOKSHELF);
+        CLIENT_SIDE.add(StateTypes.DECORATED_POT);
+        CLIENT_SIDE.add(StateTypes.CRAFTER);
+        CLIENT_SIDE.add(StateTypes.VAULT);
 
         CLIENT_SIDE.addAll(BlockTags.COPPER_CHESTS.getStates());
         CLIENT_SIDE.addAll(BlockTags.WOODEN_SHELVES.getStates());

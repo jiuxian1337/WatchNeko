@@ -159,10 +159,10 @@ public class DynamicCollisionWall extends DynamicConnecting implements Collision
 
                 up = (!selfNorth || !selfSouth || selfWest || selfEast) &&
                         (!selfWest || !selfEast || selfNorth || selfSouth);
-                return up
-                        ? COLLISION_BOXES[getAABBIndex(north, east, south, west)].copy().union(new HexCollisionBox(4, 0, 4, 12, 24, 12))
-                        : COLLISION_BOXES[getAABBIndex(north, east, south, west)].copy();
             }
+            return up
+                    ? COLLISION_BOXES[getAABBIndex(north, east, south, west)].copy().union(new HexCollisionBox(4, 0, 4, 12, 24, 12))
+                    : COLLISION_BOXES[getAABBIndex(north, east, south, west)].copy();
         }
 
         // Old client collision box calculation

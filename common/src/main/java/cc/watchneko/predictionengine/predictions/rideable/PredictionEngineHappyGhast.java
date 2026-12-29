@@ -15,7 +15,19 @@ public class PredictionEngineHappyGhast extends PredictionEngineNormal {
     private final double multiplier;
 
     @Override
+    public void addJumpsToPossibilities(PlayerData player, Set<VectorData> existingVelocities) {
+        // Happy ghasts ascend via movement input rather than player ground jumps.
+    }
+
+    @Override
+    public boolean canSwimHop(PlayerData player) {
+        return false;
+    }
+
+    @Override
     public void endOfTick(PlayerData player, double delta) {
+        player.canSwimHop = false;
+        player.lastWasClimbing = 0;
         for (VectorData vector : player.getPossibleVelocitiesMinusKnockback()) {
             vector.vector.setX(vector.vector.getX() * multiplier);
             vector.vector.setY(vector.vector.getY() * multiplier);

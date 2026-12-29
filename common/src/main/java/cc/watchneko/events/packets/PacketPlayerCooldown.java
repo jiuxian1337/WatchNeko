@@ -22,12 +22,11 @@ public class PacketPlayerCooldown extends PacketListenerAbstract {
             PlayerData player = WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(event.getUser());
             if (player == null) return;
 
+            player.sendTransaction();
             int lastTransactionSent = player.lastTransactionSent.get();
 
             if (cooldown.getCooldownTicks() == 0) { // for removing the cooldown
-                player.sendTransaction();
-                int tx = player.lastTransactionSent.get();
-                player.latencyUtils.addRealTimeTask(tx,
+                player.latencyUtils.addRealTimeTask(lastTransactionSent,
                         () -> player.checkManager.getCompensatedCooldown().removeCooldown(cooldown.getCooldownGroup()));
             } else { // Not for removing the cooldown
                 player.latencyUtils.addRealTimeTask(lastTransactionSent,

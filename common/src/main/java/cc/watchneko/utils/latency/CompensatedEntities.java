@@ -77,6 +77,7 @@ public class CompensatedEntities {
             return;
         }
         for (PacketEntity vehicle : entityMap.values()) {
+            if (vehicle.riding != null) continue;
             for (PacketEntity passenger : vehicle.passengers) {
                 tickPassenger(vehicle, passenger);
             }

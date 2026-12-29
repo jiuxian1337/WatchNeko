@@ -1,10 +1,5 @@
 package cc.watchneko.utils.ray;
 
-import org.bukkit.Location;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
-
 public class RayUtils {
     private static final boolean[] BOOLEANS = {true, false};
 
@@ -71,19 +66,5 @@ public class RayUtils {
     public static float set360Limit(float num) {
         int wrapShitMath = (int) Math.floor(num / 360);
         return num - (wrapShitMath * 360);
-    }
-
-    private static float[] getRotation(Player player1, Entity entity2) {
-        Vector direction = entity2.getLocation().toVector().subtract(player1.getLocation().toVector());
-        float yaw = (float) Math.toDegrees(Math.atan2(direction.getX(), direction.getZ())),
-                pitch = (float) Math.toDegrees(Math.asin(-direction.getY()));
-        return new float[]{castTo360(yaw), pitch};
-    }
-
-    public static boolean onBound(Location point, Location target, double x, double y, double z) {
-        boolean xB = (point.getX() >= (target.getX() - (x / 2)) && point.getX() <= (target.getX() + (x / 2)));
-        boolean yB = (point.getY() >= (target.getY() - (y / 2)) && point.getY() <= (target.getY() + (y / 2)));
-        boolean zB = (point.getZ() >= (target.getZ() - (z / 2)) && point.getZ() <= (target.getZ() + (z / 2)));
-        return xB && yB && zB;
     }
 }

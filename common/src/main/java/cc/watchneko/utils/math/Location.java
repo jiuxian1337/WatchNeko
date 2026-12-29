@@ -3,7 +3,6 @@ package cc.watchneko.utils.math;
 import cc.watchneko.platform.api.world.PlatformWorld;
 import lombok.Getter;
 import lombok.Setter;
-import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -232,12 +231,5 @@ public class Location implements Cloneable {
 
     public Vector3dm toVector() {
         return new Vector3dm(x, y, z);
-    }
-
-    public org.bukkit.Location toLocation(Player player) {
-        if (player != null) {
-            return new org.bukkit.Location(player.getWorld(), x, y, z, yaw, pitch);
-        }
-        return null;
     }
 }

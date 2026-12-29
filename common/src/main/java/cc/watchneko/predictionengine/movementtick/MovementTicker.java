@@ -496,7 +496,8 @@ public class MovementTicker {
                     player.clientVelocity.multiply(0.5D);
                 }
 
-                if (player.hasGravity)
+                if (player.hasGravity && (player.compensatedEntities.self.getRiding() == null
+                        || !player.compensatedEntities.self.getRiding().isHappyGhast))
                     player.clientVelocity.add(new Vector3dm(0.0D, -playerGravity / 4.0D, 0.0D));
 
             } else if (player.isGliding) {

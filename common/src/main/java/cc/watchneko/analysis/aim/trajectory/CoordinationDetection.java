@@ -5,8 +5,6 @@ import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.time.Watch;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Queue;
 import java.util.stream.Collectors;
 
@@ -28,17 +26,15 @@ public class CoordinationDetection implements StatisticalDetectionStrategy {
             checkTime.reset();
         }
 
-        double[] yawAccels = calculateAccelerations(samples, true);
-        double[] pitchAccels = calculateAccelerations(samples, false);
-        double coordinationScore = calculateCoordinationScore(yawAccels, pitchAccels);
-        double linearityScore = calculateLinearityDuringFastYaw();
+        double[] yawAccels = calculateAccelerations(samples);
+        double[] pitchAccels = calculateAccelerationsPitch(samples);
+        double coordinationScore = MathUtil.pearsonCorrelation(yawAccels, pitchAccels);
         if (coordinationScore < -0.08
-                && linearityScore > 220
                 && MathUtil.getAverage(samples.stream().map(p -> p.deltaYaw).collect(Collectors.toList())) < 10
                 && MathUtil.getAverage(samples.stream().map(p -> p.deltaPitch).collect(Collectors.toList())) < 5) {
             if (buffer++ > 30) {
                 buffer -= 10;
-                context.flagDetection(this, String.format("Invalid Coordination: rt=%.2f, li=%.2f", coordinationScore, linearityScore));
+                context.flagDetection(this, String.format("Invalid Coordination: rt=%.2f", coordinationScore));
             }
         } else {
             buffer -= 1.4;
@@ -46,6 +42,14 @@ public class CoordinationDetection implements StatisticalDetectionStrategy {
         }
 
         samples.poll();
+    }
+
+    private double[] calculateAccelerations(Queue<RotationSample> samples) {
+        return calculateAccelerations(samples, true);
+    }
+
+    private double[] calculateAccelerationsPitch(Queue<RotationSample> samples) {
+        return calculateAccelerations(samples, false);
     }
 
     private double[] calculateAccelerations(Queue<RotationSample> samples, boolean isYaw) {
@@ -56,27 +60,10 @@ public class CoordinationDetection implements StatisticalDetectionStrategy {
             double vel0 = isYaw ? sampleArray[i - 2].deltaYaw : sampleArray[i - 2].deltaPitch;
             long time1 = sampleArray[i - 1].timestamp;
             long time0 = sampleArray[i - 2].timestamp;
-            double dt = (time1 - time0) / 1000.0;
-            if (dt == 0) dt = 0.001;
+            double dt = Math.max((time1 - time0) / 1000.0, 0.05);
             accels[i - 2] = (vel1 - vel0) / dt;
         }
         return accels;
-    }
-
-    private double calculateCoordinationScore(double[] yawAccels, double[] pitchAccels) {
-        return MathUtil.pearsonCorrelation(yawAccels, pitchAccels);
-    }
-
-    private double calculateLinearityDuringFastYaw() {
-        List<Double> pitchMovements = new ArrayList<>();
-        RotationSample[] sampleArray = samples.toArray(new RotationSample[0]);
-        for (int i = 1; i < sampleArray.length; i++) {
-            if (Math.abs(sampleArray[i].deltaYaw) > 5.0) {
-                pitchMovements.add(sampleArray[i].deltaPitch);
-            }
-        }
-        if (pitchMovements.size() < 5) return 0;
-        return 1 - MathUtil.entropy(pitchMovements);
     }
 
     @Override

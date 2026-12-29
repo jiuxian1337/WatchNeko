@@ -12,6 +12,8 @@ import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
+import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.potion.PotionTypes;
 import org.bukkit.entity.Player;
 
 @CheckData(name = "NoFallB", setback = 0)
@@ -36,7 +38,10 @@ public class NoFallB extends Check implements PostPredictionCheck {
                 || !isDetectionEnabled() || !predictionComplete.isChecked()
                 || player.getSetbackTeleportUtil().blockOffsets
                 || player.inVehicle()
+                || player.vehicleData.wasVehicleSwitch
+                || player.gamemode == GameMode.CREATIVE || player.gamemode == GameMode.SPECTATOR
                 || player.compensatedEntities.getSlowFallingAmplifier().isPresent()
+                || player.compensatedEntities.getPotionLevelForPlayer(PotionTypes.LEVITATION).isPresent()
                 || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_17)
                 || player.getClientVersion().isOlderThan(ClientVersion.V_1_17)) {
             lastFallDistance = 0;
@@ -58,10 +63,10 @@ public class NoFallB extends Check implements PostPredictionCheck {
                 && !player.wasWasTouchingWater && !player.wasTouchingLava
                 && !player.slightlyTouchingLava && !player.slightlyTouchingWater
                 && player.stuckSpeedMultiplier.equals(new Vector3dm(1, 1, 1))) {
-            if (shouldModifyPackets()) {
+            if (!teleported && shouldModifyPackets()) {
                 bukkitPlayer.setFallDistance((float) previousFallDistance);
                 player.fallDistance = previousFallDistance;
-                if (!teleported && predictionComplete.getData().isOnGround()) {
+                if (predictionComplete.getData().isOnGround()) {
                     player.checkManager.getNoFall().flipPlayerGroundStatus = true;
                 }
             }

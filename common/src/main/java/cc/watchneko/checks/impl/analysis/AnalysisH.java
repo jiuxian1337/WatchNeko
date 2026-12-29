@@ -111,8 +111,8 @@ public final class AnalysisH extends Check implements RotationCheck {
     }
 
     public void onPredictionComplete(final PredictionComplete complete) {
-        if (!isDetectionEnabled() || !complete.isChecked() || complete.getData().isTeleport()
-                || player.inVehicle() || player.isFlying || player.isGliding) {
+        if (!isDetectionEnabled() || !complete.isChecked() || AimHeuristicGate.blocksNoRotation(player)
+                || player.isFlying || player.isSwimming || player.packetStateData.tryingToRiptide) {
             hasPrevInput = false;
             return;
         }
