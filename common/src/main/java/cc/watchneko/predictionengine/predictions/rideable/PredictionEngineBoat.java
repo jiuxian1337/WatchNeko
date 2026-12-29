@@ -11,6 +11,7 @@ import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.BlockProperties;
 import cc.watchneko.utils.nmsutil.Collisions;
 import cc.watchneko.utils.nmsutil.GetBoundingBox;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
@@ -180,7 +181,9 @@ public class PredictionEngineBoat extends PredictionEngine {
         if (player.vehicleData.oldStatus == BoatEntityStatus.IN_AIR
                 && player.vehicleData.status != BoatEntityStatus.IN_AIR && player.vehicleData.status != BoatEntityStatus.ON_LAND) {
             player.vehicleData.waterLevel = player.lastY + player.boundingBox.maxY - player.boundingBox.minY;
-            player.lastY = getWaterLevelAbove(player) - 0.5625F + 0.101D;
+            double boatScale = player.compensatedEntities.self.getRiding() != null
+                    ? player.compensatedEntities.self.getRiding().getAttributeValue(Attributes.SCALE) : 1.0;
+            player.lastY = getWaterLevelAbove(player) - 0.5625F * boatScale + 0.101D;
             player.boundingBox = GetBoundingBox.getCollisionBoxForPlayer(player, player.lastX, player.lastY, player.lastZ);
             player.actualMovement = new Vector3dm(player.x - player.lastX, player.y - player.lastY, player.z - player.lastZ);
             player.vehicleData.lastYd = 0.0D;

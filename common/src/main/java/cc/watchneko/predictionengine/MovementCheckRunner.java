@@ -304,7 +304,8 @@ public class MovementCheckRunner extends Check implements PositionCheck {
             player.hasGravity = riding.hasGravity;
 
             // For whatever reason the vehicle move packet occurs AFTER the player changes slots...
-            if (riding instanceof PacketEntityRideable) {
+            if (riding instanceof PacketEntityRideable
+                    && !player.vehicleData.wasVehicleSwitch && !player.packetStateData.selectedSlotChangedThisTick) {
                 VehicleC vehicleC = player.checkManager.getCheck(VehicleC.class);
 
                 ItemType requiredItem = riding.type == EntityTypes.PIG ? ItemTypes.CARROT_ON_A_STICK : ItemTypes.WARPED_FUNGUS_ON_A_STICK;

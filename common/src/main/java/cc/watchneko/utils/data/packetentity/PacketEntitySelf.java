@@ -83,12 +83,13 @@ public class PacketEntitySelf extends PacketEntity {
                 .requiredVersion(player, ClientVersion.V_1_20_5));
         trackAttribute(ValuedAttribute.ranged(Attributes.BLOCK_INTERACTION_RANGE, 4.5, 0, 64)
                 .withGetRewriter(value -> {
-                    // Server versions older than 1.20.5 don't send the attribute, if the player is in creative then assume legacy max reach distance.
+                    // Legacy (< 1.20.5) creative clients or pre-1.20.5 servers use 5.0 block reach.
                     if (player.gamemode == GameMode.CREATIVE
-                            && PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_20_5)) {
+                            && (player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5)
+                            || PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_20_5))) {
                         return 5.0;
                     }
-                    // < 1.20.5 is unchanged due to requiredVersion, otherwise controlled by the server
+                    // Otherwise controlled by the server
                     return value;
                 })
                 .requiredVersion(player, ClientVersion.V_1_20_5));
