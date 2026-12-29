@@ -9,10 +9,12 @@ import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerInput;
 
 @CheckData(name = "PacketOrderH", experimental = true)
 public class PacketOrderH extends Check implements PostPredictionCheck {
     private int invalid;
+    private boolean lastInputShift;
 
     public PacketOrderH(final PlayerData player) {
         super(player);
@@ -21,6 +23,20 @@ public class PacketOrderH extends Check implements PostPredictionCheck {
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
         if (event.isCancelled()) return;
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_INPUT
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_6)) {
+            boolean shift = new WrapperPlayClientPlayerInput(event).isShift();
+            if (shift != lastInputShift) {
+                lastInputShift = shift;
+                if (player.packetOrderProcessor.isSprinting()) {
+                    if (!player.canSkipTicks()) {
+                        flagAndAlert();
+                    } else {
+                        invalid++;
+                    }
+                }
+            }
+        }
         if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION) {
             switch (new WrapperPlayClientEntityAction(event).getAction()) {
                 case START_SPRINTING, STOP_SPRINTING -> {

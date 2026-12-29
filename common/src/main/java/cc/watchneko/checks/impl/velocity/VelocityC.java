@@ -5,6 +5,8 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PostPredictionCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
+import cc.watchneko.utils.nmsutil.JumpPower;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 
 @CheckData(name = "VelocityC (JumpReset)", configName = "VelocityC")
 public class VelocityC extends Check implements PostPredictionCheck {
@@ -26,6 +28,12 @@ public class VelocityC extends Check implements PostPredictionCheck {
         }
 
         if (player.predictedVelocity.isKnockback() && player.lastOnGround) {
+            if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2)
+                    && !player.isSprinting
+                    && player.likelyKB != null
+                    && player.likelyKB.vector.getY() >= JumpPower.getJumpPower(player)) {
+                return;
+            }
             if (player.predictedVelocity.isJump()) {
                 buffer++;
             } else {

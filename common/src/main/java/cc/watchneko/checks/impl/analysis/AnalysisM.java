@@ -81,6 +81,9 @@ public final class AnalysisM extends Check implements RotationCheck {
         }
 
         final Vec2f delta = update.getDelta();
+        if (delta.x() == 0.0f && delta.y() == 0.0f) {
+            return;
+        }
         rawRotations.add(delta);
 
         final double gcdValue = Statistics.getGCDValue(0.5d) * 3;

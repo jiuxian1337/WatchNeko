@@ -5,6 +5,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.lists.EvictingList;
 import cc.watchneko.utils.math.GrimMath;
+import com.github.retrooper.packetevents.protocol.item.enchantment.type.EnchantmentTypes;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -32,7 +33,8 @@ public final class ScaffoldE extends Check {
     }
 
     void onClientTick(long now) {
-        if (!isTracking() || !player.isTickingReliablyFor(3)) {
+        if (!isTracking() || !player.isTickingReliablyFor(3)
+                || player.inventory.getLeggings().getEnchantmentLevel(EnchantmentTypes.SWIFT_SNEAK) > 0) {
             resetPattern();
             return;
         }

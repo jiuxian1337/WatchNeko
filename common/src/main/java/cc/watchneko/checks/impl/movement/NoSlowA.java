@@ -1,13 +1,16 @@
 package cc.watchneko.checks.impl.movement;
 
 import ac.grim.grimac.api.config.ConfigManager;
+import cc.watchneko.WatchNekoAPI;
 import cc.watchneko.checks.Check;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PostPredictionCheck;
+import cc.watchneko.platform.api.Platform;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 
 @CheckData(name = "NoSlowA (Prediction)", configName = "NoSlowA", description = "Was not slowed while using an item", setback = 0)
 public class NoSlowA extends Check implements PostPredictionCheck {
@@ -38,8 +41,11 @@ public class NoSlowA extends Check implements PostPredictionCheck {
             }
 
             if (buffer >= bufferThreshold) {
-                ItemStack spigotItem = player.platformPlayer == null ? null : player.platformPlayer.getInventory().getItemInHand();
-                ItemStack grimItem = player.inventory.getHeldItem();
+                InteractionHand hand = player.packetStateData.itemInUseHand;
+                ItemStack spigotItem = player.platformPlayer == null || WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA
+                        ? null
+                        : (hand == InteractionHand.OFF_HAND ? player.platformPlayer.getInventory().getItemInOffHand() : player.platformPlayer.getInventory().getItemInHand());
+                ItemStack grimItem = player.inventory.getItemInHand(hand);
                 if (flagAndAlertWithSetback("bo=" + offset + ", si=" + spigotItem + ", gi=" + grimItem)) {
                     player.mitigateDamage();
                     buffer = 1;

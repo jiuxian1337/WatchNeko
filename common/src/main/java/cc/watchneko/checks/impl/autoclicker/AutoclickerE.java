@@ -42,7 +42,7 @@ public final class AutoclickerE extends Check implements PacketCheck {
         }
         if ((!placement && !itemUse) || event.isCancelled()) return;
         if (player.gamemode != GameMode.SURVIVAL || !player.isTickingReliablyFor(3)
-                || !player.openWindow.mustBeClosed() || player.inventory.getHeldItem().isEmpty()) {
+                || !player.openWindow.mustBeClosed()) {
             resetClicks();
             return;
         }
@@ -55,11 +55,16 @@ public final class AutoclickerE extends Check implements PacketCheck {
         } else {
             hand = new WrapperPlayClientUseItem(event).getHand();
         }
-        if (hand != InteractionHand.MAIN_HAND) return;
+        if (player.inventory.getItemInHand(hand).isEmpty()) {
+            resetClicks();
+            return;
+        }
 
         long now = System.nanoTime();
-        // A modern client can fall back from interact-block to use-item in the same click.
-        if (mode == Mode.BLOCK && current == Mode.ITEM && now - lastInput >= 0 && now - lastInput < 8_000_000) {
+        // A modern client can fall back from interact-block to use-item in the same click,
+        // or try off-hand after an empty main-hand placement.
+        if (now - lastInput >= 0 && now - lastInput < 8_000_000
+                && ((mode == Mode.BLOCK && current == Mode.ITEM) || hand == InteractionHand.OFF_HAND)) {
             return;
         }
         if (current != mode) {

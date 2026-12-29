@@ -34,7 +34,7 @@ public class BukkitParserDescriptorFactory implements CommandAdapter {
         return (context, input) -> {
             List<Suggestion> suggestions = new ArrayList<>();
 
-            boolean checkCanSee = WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA;
+            boolean checkCanSee = WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA && Bukkit.isPrimaryThread();
             CommandSender bukkit = context.get(BukkitCommandContextKeys.BUKKIT_COMMAND_SENDER);
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (!(bukkit instanceof Player) || !checkCanSee || ((Player) bukkit).canSee(player)) {

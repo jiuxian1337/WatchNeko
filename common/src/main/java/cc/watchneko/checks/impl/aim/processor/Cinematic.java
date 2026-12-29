@@ -41,6 +41,11 @@ public final class Cinematic extends Check implements RotationCheck {
 
     @Override
     public void process(RotationUpdate rotationUpdate) {
+        if (player.isUsingSpyglass()) {
+            rotationUpdate.setCinematic(true);
+            rotationUpdate.setCinematic2(true);
+        }
+
         final HeadRotation from = rotationUpdate.getFrom();
         final HeadRotation to = rotationUpdate.getTo();
         final long now = System.currentTimeMillis();
@@ -95,9 +100,8 @@ public final class Cinematic extends Check implements RotationCheck {
     }
 
     private void updateCinematic2(RotationUpdate rotationUpdate, boolean cinematic2Flag) {
-        // function.allowed-cinematic was removed; cinematic2 is always false.
         this.isTotallyNotCinematic--;
-        rotationUpdate.setCinematic2(false);
+        rotationUpdate.setCinematic2(player.isUsingSpyglass() || (cinematic2Flag && this.isTotallyNotCinematic > 0));
     }
 
     private void updateCinematic(RotationUpdate rotationUpdate) {
@@ -138,8 +142,7 @@ public final class Cinematic extends Check implements RotationCheck {
             cinematicTicks--;
         }
 
-        // function.allowed-cinematic was removed; cinematic is always false.
-        rotationUpdate.setCinematic(false);
+        rotationUpdate.setCinematic(player.isUsingSpyglass() || (cinematic && cinematicTicks > 3));
 
         if (rotationUpdate.isCinematic() && cinematicTicks > 3) {
             lastCinematicTicks = tick;

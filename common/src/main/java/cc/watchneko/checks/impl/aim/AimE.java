@@ -39,12 +39,9 @@ public class AimE extends Check implements RotationCheck {
 
     @Override
     public void process(RotationUpdate update) {
-        if (!isInCombat() || hasExemptions() || !shouldModifyPackets()) {
+        if (player.getTarget() == null || !isInCombat() || hasExemptions() || !shouldModifyPackets()) {
             reduceAllBuffers(0.80, 0.3);
             rawRotations.clear();
-            return;
-        }
-        if (player.getTarget() == null) {
             return;
         }
 

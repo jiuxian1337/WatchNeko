@@ -44,7 +44,8 @@ public final class AutoclickerC extends Check implements PacketCheck {
         var type = event.getPacketType();
         if (type == PacketType.Play.Client.PLAYER_DIGGING || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.HELD_ITEM_CHANGE
-                || type == PacketType.Play.Client.CLICK_WINDOW) {
+                || type == PacketType.Play.Client.CLICK_WINDOW
+                || (type == PacketType.Play.Client.INTERACT_ENTITY && CombatPackets.attackTarget(event) < 0)) {
             endCombat();
             return;
         }

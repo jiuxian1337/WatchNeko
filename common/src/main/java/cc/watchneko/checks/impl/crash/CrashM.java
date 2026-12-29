@@ -252,7 +252,17 @@ public final class CrashM extends ExperimentalCrashCheck {
                     if (bytes > 16384) return false;
                 }
             }
-            return acceptsPredicates(item.getComponentOr(ComponentTypes.CAN_BREAK, null))
+            var bees = item.getComponentOr(ComponentTypes.BEES, null);
+            if (bees != null) {
+                if (bees.getBees().size() > 64) return false;
+                for (var bee : bees.getBees()) {
+                    if (!acceptsNbt(bee.getEntityData(), 0)) return false;
+                }
+            }
+            return acceptsNbt(item.getComponentOr(ComponentTypes.BLOCK_ENTITY_DATA, null), 0)
+                    && acceptsNbt(item.getComponentOr(ComponentTypes.ENTITY_DATA, null), 0)
+                    && acceptsNbt(item.getComponentOr(ComponentTypes.BUCKET_ENTITY_DATA, null), 0)
+                    && acceptsPredicates(item.getComponentOr(ComponentTypes.CAN_BREAK, null))
                     && acceptsPredicates(item.getComponentOr(ComponentTypes.CAN_PLACE_ON, null));
         }
 
@@ -272,6 +282,8 @@ public final class CrashM extends ExperimentalCrashCheck {
             if (container != null && !acceptsNested(container.getItems(), depth, MAX_NESTED_SLOTS)) return false;
             var bundle = item.getComponentOr(ComponentTypes.BUNDLE_CONTENTS, null);
             if (bundle != null && !acceptsNested(bundle.getItems(), depth, MAX_NESTED_SLOTS)) return false;
+            var remainder = item.getComponentOr(ComponentTypes.USE_REMAINDER, null);
+            if (remainder != null && remainder.getTarget() != null && !accepts(remainder.getTarget(), true, depth + 1)) return false;
             var projectiles = item.getComponentOr(ComponentTypes.CHARGED_PROJECTILES, null);
             return projectiles == null || acceptsNested(projectiles.getItems(), depth, 16);
         }

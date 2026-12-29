@@ -95,8 +95,12 @@ public final class AutoBlockA extends Check implements PacketCheck {
             return;
         }
 
-        if (isTickPacket(type)) {
+        if (player.supportsEndTick() ? type == PacketType.Play.Client.CLIENT_TICK_END : isTickPacket(type)) {
             if (!player.packetStateData.isSlowedByUsingItem()) blocking = false;
+            if (!player.isTickingReliablyFor(3)) {
+                resetBurst();
+                return;
+            }
             onTick(now);
             return;
         }

@@ -9,14 +9,17 @@ public class CorrelationAnalysis implements StatisticalDetectionStrategy {
     private final Queue<Double> yawVelocities = new ArrayDeque<>(50);
     private final Queue<Double> pitchVelocities = new ArrayDeque<>(50);
     double buffer = 0;
+    private long lastTime;
 
     @Override
     public void detect(PlayerData profile, DetectionContext context) {
         double deltaYaw = context.getDeltaYaw();
         double deltaPitch = context.getDeltaPitch();
-        long deltaTime = System.currentTimeMillis();
-        double yawVelocity = deltaTime > 0 ? deltaYaw / (deltaTime / 1000.0) : 0;
-        double pitchVelocity = deltaTime > 0 ? deltaPitch / (deltaTime / 1000.0) : 0;
+        long now = System.currentTimeMillis();
+        long deltaTime = lastTime == 0 ? 50L : Math.max(1L, now - lastTime);
+        lastTime = now;
+        double yawVelocity = deltaYaw / (deltaTime / 1000.0);
+        double pitchVelocity = deltaPitch / (deltaTime / 1000.0);
         yawVelocities.add(yawVelocity);
         pitchVelocities.add(pitchVelocity);
         if (yawVelocities.size() < 50) return;
@@ -71,5 +74,6 @@ public class CorrelationAnalysis implements StatisticalDetectionStrategy {
     public void reset() {
         yawVelocities.clear();
         pitchVelocities.clear();
+        lastTime = 0;
     }
 }

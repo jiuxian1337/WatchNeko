@@ -780,11 +780,11 @@ public final class Collisions {
     }
 
     private static double getOldDeltaY(PlayerData player, double value) {
-        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) ? value / 0.98F + 0.08 : value;
+        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) ? value / 0.98F + player.gravity : value;
     }
 
     private static double getNewDeltaY(PlayerData player, double value) {
-        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) ? (value - 0.08) * 0.98F : value;
+        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2) ? (value - player.gravity) * 0.98F : value;
     }
 
     private static boolean isSlidingDown(Vector3dm vector, PlayerData player, int locationX, int locationY,
@@ -793,7 +793,7 @@ public final class Collisions {
             return false;
         } else if (player.y > (double) locationY + 0.9375D - COLLISION_EPSILON) {
             return false;
-        } else if (getOldDeltaY(player, vector.getY()) >= -0.08D) {
+        } else if (getOldDeltaY(player, vector.getY()) >= -player.gravity) {
             return false;
         } else {
             double d0 = Math.abs(locationX + 0.5D - player.lastX);
@@ -943,7 +943,9 @@ public final class Collisions {
                 BaseChunk[] sections = chunk.chunks();
 
                 for (int y = minYIterate; y <= maxYIterate; ++y) {
-                    BaseChunk section = sections[(y >> 4) - minSection];
+                    int sectionIndex = (y >> 4) - minSection;
+                    if (sectionIndex < 0 || sectionIndex >= sections.length) continue;
+                    BaseChunk section = sections[sectionIndex];
 
                     if (section == null || (IS_FOURTEEN && section.isEmpty())) { // Check for empty on 1.13+ servers
                         // empty
@@ -1008,7 +1010,9 @@ public final class Collisions {
                 BaseChunk[] sections = chunk.chunks();
 
                 for (int y = minYIterate; y <= maxYIterate; ++y) {
-                    BaseChunk section = sections[(y >> 4) - minSection];
+                    int sectionIndex = (y >> 4) - minSection;
+                    if (sectionIndex < 0 || sectionIndex >= sections.length) continue;
+                    BaseChunk section = sections[sectionIndex];
 
                     if (section == null || (IS_FOURTEEN && section.isEmpty())) { // Check for empty on 1.13+ servers
                         // empty

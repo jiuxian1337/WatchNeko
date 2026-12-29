@@ -23,7 +23,8 @@ public class VehicleTimer extends Timer {
             return true; // Client controlling vehicle
         }
 
-        if (packetType == PacketType.Play.Client.STEER_VEHICLE) {
+        if (packetType == PacketType.Play.Client.STEER_VEHICLE
+                || (player.supportsEndTick() && player.inVehicle() && packetType == PacketType.Play.Client.PLAYER_ROTATION)) {
             if (isDummy) { // Server is controlling vehicle
                 return true;
             }

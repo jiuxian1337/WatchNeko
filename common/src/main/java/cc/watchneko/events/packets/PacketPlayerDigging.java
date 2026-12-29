@@ -184,8 +184,15 @@ public class PacketPlayerDigging extends PacketListenerAbstract {
         }
 
         if (material == ItemTypes.GOAT_HORN && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_19)) {
-            player.packetStateData.setSlowedByUsingItem(true);
-            player.packetStateData.setItemInUseHand(hand);
+            boolean hasInstrument = player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5)
+                    || item.hasComponent(ComponentTypes.ITEM_INSTRUMENT)
+                    || item.hasComponent(ComponentTypes.INSTRUMENT);
+            if (hasInstrument) {
+                player.packetStateData.setSlowedByUsingItem(true);
+                player.packetStateData.setItemInUseHand(hand);
+            } else {
+                player.packetStateData.setSlowedByUsingItem(false);
+            }
             return;
         }
 

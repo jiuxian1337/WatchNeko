@@ -68,10 +68,20 @@ public final class AutoclickerA extends Check implements PacketCheck {
         }
         if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING) {
             DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
-            if (action == DiggingAction.START_DIGGING || action == DiggingAction.FINISHED_DIGGING || action == DiggingAction.CANCELLED_DIGGING) {
+            if (action == DiggingAction.START_DIGGING || action == DiggingAction.FINISHED_DIGGING
+                    || action == DiggingAction.CANCELLED_DIGGING || action == DiggingAction.DROP_ITEM
+                    || action == DiggingAction.DROP_ITEM_STACK || action == DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
                 collectClicks = false;
                 resetTiming();
             }
+            return;
+        }
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
+                || event.getPacketType() == PacketType.Play.Client.USE_ITEM
+                || event.getPacketType() == PacketType.Play.Client.HELD_ITEM_CHANGE
+                || event.getPacketType() == PacketType.Play.Client.CLICK_WINDOW) {
+            collectClicks = false;
+            resetTiming();
             return;
         }
         int targetId = CombatPackets.attackTarget(event);
@@ -81,6 +91,11 @@ public final class AutoclickerA extends Check implements PacketCheck {
                 lastAttack = now;
                 collectClicks = true;
             }
+            return;
+        }
+        if (event.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
+            collectClicks = false;
+            resetTiming();
             return;
         }
         if (!CombatPackets.isMainHandSwing(event)) return;

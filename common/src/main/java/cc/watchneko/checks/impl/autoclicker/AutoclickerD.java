@@ -8,8 +8,10 @@ import cc.watchneko.utils.anticheat.CombatPackets;
 import cc.watchneko.utils.anticheat.update.BlockBreak;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 
 import java.util.Locale;
 
@@ -44,6 +46,12 @@ public final class AutoclickerD extends Check implements PacketCheck {
         } else if (CombatPackets.isMainHandSwing(event)) {
             swingTick = tick;
             if (position != null && (!aborted || abortTick == tick)) swung = true;
+        } else if (type == PacketType.Play.Client.PLAYER_DIGGING) {
+            DiggingAction action = new WrapperPlayClientPlayerDigging(event).getAction();
+            if (action == DiggingAction.SWAP_ITEM_WITH_OFFHAND || action == DiggingAction.DROP_ITEM
+                    || action == DiggingAction.DROP_ITEM_STACK) {
+                resetMining();
+            }
         } else if (type == PacketType.Play.Client.HELD_ITEM_CHANGE || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
                 || type == PacketType.Play.Client.USE_ITEM || type == PacketType.Play.Client.CLICK_WINDOW
                 || CombatPackets.attackTarget(event) >= 0) {

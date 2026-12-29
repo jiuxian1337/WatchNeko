@@ -432,7 +432,7 @@ public class MovementCheckRunner extends Check implements PositionCheck {
                 player.uncertaintyHandler.isSteppingOnBouncyBlock = true;
             }
             if (data.getType() == StateTypes.HONEY_BLOCK) {
-                if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14)
+                if (player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14_4)
                         && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_8)) {
                     player.uncertaintyHandler.isSteppingOnBouncyBlock = true;
                 }

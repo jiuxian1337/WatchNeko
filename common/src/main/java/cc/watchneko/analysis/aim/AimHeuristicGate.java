@@ -41,7 +41,11 @@ public final class AimHeuristicGate {
                 || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
                 || player.compensatedEntities.self.getRiding() != null
                 || !player.cameraEntity.isSelf()
-                || player.isInBed) {
+                || player.isInBed
+                || player.isGliding
+                || player.isSwimming
+                || player.packetStateData.tryingToRiptide
+                || player.isUsingSpyglass()) {
             return true;
         }
         return System.currentTimeMillis() - player.lastServerTeleport < TELEPORT_GRACE_MS;
@@ -55,7 +59,9 @@ public final class AimHeuristicGate {
      * synthetic no-rotation event.
      */
     public static boolean blocksNoRotation(final PlayerData player) {
-        return System.currentTimeMillis() - player.lastServerTeleport < NO_ROTATION_TELEPORT_GRACE_MS;
+        return player.inVehicle() || player.isGliding || !player.cameraEntity.isSelf()
+                || player.packetStateData.lastPacketWasTeleport
+                || System.currentTimeMillis() - player.lastServerTeleport < NO_ROTATION_TELEPORT_GRACE_MS;
     }
 
     /**

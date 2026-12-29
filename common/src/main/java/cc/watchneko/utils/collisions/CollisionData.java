@@ -251,7 +251,7 @@ public enum CollisionData implements CollisionFactory {
             StateTypes.VOID_AIR, StateTypes.LIGHT, StateTypes.WATER, StateTypes.FIRE, StateTypes.SOUL_FIRE,
             StateTypes.BUSH, StateTypes.CACTUS_FLOWER, StateTypes.FIREFLY_BUSH, StateTypes.SHORT_DRY_GRASS, StateTypes.TALL_DRY_GRASS,
             StateTypes.LEAF_LITTER, StateTypes.WILDFLOWERS, StateTypes.OPEN_EYEBLOSSOM, StateTypes.CLOSED_EYEBLOSSOM,
-            StateTypes.PALE_HANGING_MOSS),
+            StateTypes.PALE_HANGING_MOSS, StateTypes.SHELF_MUSHROOM),
 
     KELP(new HexCollisionBox(0.0D, 0.0D, 0.0D, 16.0D, 9.0D, 16.0D), StateTypes.KELP),
     // Kelp block is a full block, so it by default is correct
@@ -887,17 +887,15 @@ public enum CollisionData implements CollisionFactory {
         if (version.isOlderThanOrEquals(ClientVersion.V_1_16_4))
             return new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true);
 
-        // If fall distance greater than 2.5, 0.899999 box
-        if (player.fallDistance > 2.5) {
-            // TODO: this is technically incorrect (1.21.4)
-            return player.getClientVersion() == ClientVersion.V_1_21_4 ?
-                    new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true)
-                    : new SimpleCollisionBox(0.0, 0.0, 0.0, 1.0, 0.9, 1.0, false);
-        }
-
         ItemStack boots = player.inventory.getBoots();
         if (player.lastY > y + 1 - 1e-5 && boots != null && boots.getType() == ItemTypes.LEATHER_BOOTS && !player.isSneaking && !player.inVehicle())
             return new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true);
+
+        if (player.fallDistance > 2.5) {
+            return version.isNewerThanOrEquals(ClientVersion.V_1_21_4) ?
+                    new SimpleCollisionBox(0, 0, 0, 1, 1, 1, true)
+                    : new SimpleCollisionBox(0.0, 0.0, 0.0, 1.0, 0.9, 1.0, false);
+        }
 
         return NoCollisionBox.INSTANCE;
 

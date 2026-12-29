@@ -8,6 +8,7 @@ import cc.watchneko.utils.data.packetentity.PacketEntityShulker;
 import cc.watchneko.utils.latency.CompensatedEntities;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
 
@@ -37,9 +38,10 @@ final class MovementEntityCollisions {
 
             PacketEntityShulker.PeekStep peek = null;
             boolean needsTopContact = false;
+            boolean striderRide = vehicle != null && vehicle.type == EntityTypes.STRIDER && entity.type == EntityTypes.STRIDER;
             if (entity instanceof PacketEntityShulker shulker && version.isNewerThanOrEquals(ClientVersion.V_1_9)) {
                 peek = shulker.peekStep();
-            } else if (!entity.isBoat && !(steeringBoat && entity.isPushable())) {
+            } else if (!entity.isBoat && !(steeringBoat && entity.isPushable()) && !striderRide) {
                 if (!(entity instanceof PacketEntityHappyGhast ghast) || version.isOlderThan(ClientVersion.V_1_21_6)
                         || ghast.isBaby || ghast.hasPassenger(entities.self)) continue;
                 if (!ghast.staysStill && !(vehicle instanceof PacketEntityHappyGhast && !ghast.passengers.isEmpty())) {

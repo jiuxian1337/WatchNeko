@@ -40,8 +40,8 @@ public record RaycastContext(Profile profile, Frame frame, InteractionHand hand,
 
         public boolean nativeModern() {
             return translation == Translation.SAME_PROTOCOL
-                    && (client == ClientVersion.V_1_21_4 && server == ServerVersion.V_1_21_4
-                    || client == ClientVersion.V_1_21_5 && server == ServerVersion.V_1_21_5);
+                    && client.isNewerThanOrEquals(ClientVersion.V_1_21_4)
+                    && server.isNewerThanOrEquals(ServerVersion.V_1_21_4);
         }
 
         public boolean supportedClient() {

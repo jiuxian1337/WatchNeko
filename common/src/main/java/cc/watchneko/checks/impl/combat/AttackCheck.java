@@ -59,12 +59,12 @@ abstract class AttackCheck extends Check {
         playerAttackQueue.clear();
     }
 
-    void finishPendingAttacks(boolean canCheck) {
+    void finishPendingAttacks(boolean canCheck, RaycastContext.Turn turn) {
         if (playerAttackQueue.isEmpty()) return;
         if (!canCheck || !isDetectionEnabled() || player.packetStateData.lastPacketWasTeleport) {
             playerAttackQueue.clear();
         } else {
-            checkPendingAttacks();
+            checkPendingAttacks(turn);
         }
     }
 
@@ -127,13 +127,18 @@ abstract class AttackCheck extends Check {
         return false;
     }
 
-    private void checkPendingAttacks() {
+    private void checkPendingAttacks(RaycastContext.Turn turn) {
+        LookDirection turnLook = null;
+        if (turn != null && turn.look() != null && Float.isFinite(turn.look().yaw()) && Float.isFinite(turn.look().pitch())) {
+            var v = ReachUtils.getLook(player, turn.look().yaw(), turn.look().pitch());
+            turnLook = new LookDirection(v.getX(), v.getY(), v.getZ());
+        }
         for (Int2ObjectMap.Entry<AttackSnapshot> entry : playerAttackQueue.int2ObjectEntrySet()) {
             AttackSnapshot attack = entry.getValue();
             PacketEntity target = attack.target();
             if (player.compensatedEntities.entityMap.get(entry.getIntKey()) != target) continue;
 
-            CheckResult result = attack.check();
+            CheckResult result = attack.check(turnLook);
             if (isDebug()) LogUtil.info("Raycast actionId=" + attack.order() + " profile=" + getCheckName()
                     + " client=" + attack.client() + " entity=" + entry.getIntKey() + " result=" + result.type());
             if (result.type() == violation) {
@@ -189,8 +194,8 @@ abstract class AttackCheck extends Check {
             return true;
         }
 
-        CheckResult check() {
-            if (eyeHeights.length == 0 || boxes.isEmpty() || looks.isEmpty()) return NONE;
+        CheckResult check(LookDirection turnLook) {
+            if (eyeHeights.length == 0 || boxes.isEmpty() || (looks.isEmpty() && turnLook == null)) return NONE;
             double minDistance = Double.POSITIVE_INFINITY;
             RaySegment.Scratch scratch = new RaySegment.Scratch();
             // Extend the ray beyond the limit to distinguish a miss from an out-of-range intersection.
@@ -203,6 +208,15 @@ abstract class AttackCheck extends Check {
                 }
                 for (var direction : looks) {
                     var look = new Vector3dm(direction.x(), direction.y(), direction.z());
+                    RaySegment ray = RaySegment.from(eyePos, look, rayLength);
+                    for (SimpleCollisionBox box : boxes) {
+                        double distance = Math.sqrt(scratch.intersectDistanceSquared(ray, box));
+                        if (distance <= maxReach) return NONE;
+                        minDistance = Math.min(minDistance, distance);
+                    }
+                }
+                if (turnLook != null) {
+                    var look = new Vector3dm(turnLook.x(), turnLook.y(), turnLook.z());
                     RaySegment ray = RaySegment.from(eyePos, look, rayLength);
                     for (SimpleCollisionBox box : boxes) {
                         double distance = Math.sqrt(scratch.intersectDistanceSquared(ray, box));

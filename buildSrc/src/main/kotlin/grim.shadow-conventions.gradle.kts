@@ -23,11 +23,8 @@ tasks.named<ShadowJar>("shadowJar") {
                 "com.github.retrooper.packetevents",
                 "ac.grim.grimac.shaded.com.github.retrooper.packetevents"
             )
-            relocate(
-                "net.kyori",
-                "ac.grim.grimac.shaded.kyori"
-            ) // use PE's built-in adventure instead when not shading PE
         }
+        relocate("net.kyori", "ac.grim.grimac.shaded.kyori")
         relocate("club.minnced", "ac.grim.grimac.shaded.discord-webhooks")
         relocate("org.slf4j", "ac.grim.grimac.shaded.slf4j") // Required by discord-webhooks
         relocate("github.scarsz.configuralize", "ac.grim.grimac.shaded.configuralize")
@@ -67,7 +64,7 @@ val verifyRelocations by tasks.registering {
         "club.minnced", "org.slf4j", "github.scarsz.configuralize", "com.github.puregero",
         "com.google.gson", "alexh", "it.unimi.dsi.fastutil", "okhttp3", "okio",
         "org.yaml.snakeyaml", "org.json", "org.intellij", "org.jetbrains", "org.incendo",
-        "io.leangen.geantyref", "com.zaxxer",
+        "io.leangen.geantyref", "com.zaxxer", "net.kyori",
     ) else emptyList()
     inputs.file(jar)
     inputs.property("sourcePackages", sourcePackages)

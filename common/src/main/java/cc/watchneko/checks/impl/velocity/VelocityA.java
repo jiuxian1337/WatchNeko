@@ -12,8 +12,13 @@ import cc.watchneko.utils.data.VectorData;
 import cc.watchneko.utils.data.VelocityData;
 import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
+import com.github.retrooper.packetevents.netty.buffer.UnpooledByteBufAllocationHelper;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.util.LpVector3d;
 import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityVelocity;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
@@ -75,6 +80,16 @@ public class VelocityA extends Check implements PostPredictionCheck {
                 velocity.setVelocity(playerVelocity.add(new Vector3d(0, 1 / 8000D, 0)));
                 playerVelocity = velocity.getVelocity();
                 event.markForReEncode(true);
+            }
+            if (event.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_21_9) && event.needsReEncode()) {
+                Object buf = UnpooledByteBufAllocationHelper.buffer();
+                try {
+                    PacketWrapper<?> wrapper = PacketWrapper.createUniversalPacketWrapper(buf, event.getServerVersion());
+                    LpVector3d.write(wrapper, playerVelocity);
+                    playerVelocity = LpVector3d.read(wrapper);
+                } finally {
+                    ByteBufHelper.release(buf);
+                }
             }
 
             // Wrap velocity between two transactions

@@ -42,8 +42,8 @@ public final class EntityActionProcessor extends Check implements PacketCheck {
     public void finishRaycasts(RaycastContext.Turn turn) {
         boolean canCheck = !player.compensatedWorld.isReplacingWorld()
                 && (turn == null || !player.packetStateData.lastPacketWasOnePointSeventeenDuplicate);
-        reach.finishPendingAttacks(canCheck);
-        hitboxes.finishPendingAttacks(canCheck);
+        reach.finishPendingAttacks(canCheck, turn);
+        hitboxes.finishPendingAttacks(canCheck, turn);
         if (pending.isEmpty()) return;
         if (player.compensatedWorld.isReplacingWorld()) {
             pending.clear();

@@ -48,7 +48,9 @@ public class AimPathAnalysis implements StatisticalDetectionStrategy {
             prevPrev = prev;
             prev = current;
         }
-        return 1 - (calculateStdDev(accelerations) / calculateMean(accelerations));
+        double meanAccel = calculateMean(accelerations);
+        if (meanAccel == 0.0) return 1.0;
+        return 1 - (calculateStdDev(accelerations) / meanAccel);
     }
 
     private double calculateLinearity() {
@@ -68,7 +70,9 @@ public class AimPathAnalysis implements StatisticalDetectionStrategy {
             sumXY += x.get(i) * y.get(i);
             sumX2 += x.get(i) * x.get(i);
         }
-        double slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+        double denom = n * sumX2 - sumX * sumX;
+        if (denom == 0.0) return 0.0;
+        double slope = (n * sumXY - sumX * sumY) / denom;
         double intercept = (sumY - slope * sumX) / n;
         double ssTot = 0;
         double ssRes = 0;

@@ -54,6 +54,17 @@ public final class CrashK extends ExperimentalCrashCheck {
             }
         }
         boolean components = item.getVersion().isNewerThanOrEquals(ClientVersion.V_1_20_5);
+        if (components) {
+            var stored = item.getComponentOr(ComponentTypes.STORED_ENCHANTMENTS, null);
+            if (stored != null) {
+                for (var entry : stored.getEnchantments().entrySet()) {
+                    if (entry.getValue() < 0 || entry.getValue() > maxEnchantment) {
+                        restrict(event, "creative-stored-enchantment-level");
+                        return;
+                    }
+                }
+            }
+        }
         if (textOverLimit(item, components)) restrict(event, "creative-item-text-size");
     }
 

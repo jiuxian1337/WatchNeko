@@ -25,7 +25,8 @@ public class ChatB extends Check implements PacketCheck {
         if (event.getPacketType() == PacketType.Play.Client.CHAT_MESSAGE) {
             String message = new WrapperPlayClientChatMessage(event).getMessage();
             if (message.isEmpty() || !message.trim().equals(message) || message.startsWith("/") && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_19)) {
-                if (flagAndAlert("message=" + message)) {
+                if (flagAndAlert("message=" + message) && shouldModifyPackets()
+                        && event.getServerVersion().isOlderThan(ServerVersion.V_1_19)) {
                     event.setCancelled(true);
                     player.onPacketCancel();
                 }
@@ -34,8 +35,8 @@ public class ChatB extends Check implements PacketCheck {
 
         if (event.getPacketType() == PacketType.Play.Client.CHAT_COMMAND_UNSIGNED) {
             String command = "/" + new WrapperPlayClientChatCommandUnsigned(event).getCommand();
-            if (!command.stripTrailing().equals(command)) {
-                if (flagAndAlert("command=" + command)) {
+            if (!command.trim().equals(command)) {
+                if (flagAndAlert("command=" + command) && shouldModifyPackets()) {
                     event.setCancelled(true);
                     player.onPacketCancel();
                 }
@@ -46,7 +47,8 @@ public class ChatB extends Check implements PacketCheck {
             // TODO make previa after making wrapper parse by client version instead of server version
             String command = "/" + new WrapperPlayClientChatCommand(event).getCommand();
             if (!command.trim().equals(command)) {
-                if (flagAndAlert("command=" + command)) {
+                if (flagAndAlert("command=" + command) && shouldModifyPackets()
+                        && event.getServerVersion().isOlderThan(ServerVersion.V_1_19)) {
                     event.setCancelled(true);
                     player.onPacketCancel();
                 }

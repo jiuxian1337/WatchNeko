@@ -7,12 +7,15 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerInput;
 
 @CheckData(name = "BadPacketsX", experimental = true)
 public class BadPacketsX extends Check implements PostPredictionCheck {
     private boolean sprint;
     private boolean sneak;
+    private boolean lastInputShift;
     private int flags;
 
     public BadPacketsX(PlayerData player) {
@@ -43,6 +46,21 @@ public class BadPacketsX extends Check implements PostPredictionCheck {
     public void onPacketReceive(PacketReceiveEvent event) {
         if (!player.cameraEntity.isSelf() || isTickPacket(event.getPacketType())) {
             sprint = sneak = false;
+            return;
+        }
+
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_INPUT
+                && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_6)) {
+            boolean shift = new WrapperPlayClientPlayerInput(event).isShift();
+            if (shift != lastInputShift) {
+                lastInputShift = shift;
+                if (sneak) {
+                    if (player.canSkipTicks() || flagAndAlert()) {
+                        flags++;
+                    }
+                }
+                sneak = true;
+            }
             return;
         }
 

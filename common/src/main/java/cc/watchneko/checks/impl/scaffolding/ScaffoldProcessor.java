@@ -7,6 +7,8 @@ import cc.watchneko.utils.anticheat.update.BlockPlace;
 import cc.watchneko.utils.latency.CompensatedWorld;
 import cc.watchneko.utils.math.MathUtil;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
+import com.github.retrooper.packetevents.protocol.item.enchantment.type.EnchantmentTypes;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.potion.PotionTypes;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
@@ -97,7 +99,11 @@ public final class ScaffoldProcessor extends BlockPlaceCheck {
         }
 
         boolean grounded = player.onGround && player.lastOnGround && !player.isSneaking
-                && player.isTickingReliablyFor(3) && player.compensatedEntities.getPotionLevelForPlayer(PotionTypes.SPEED).isEmpty();
+                && player.isTickingReliablyFor(3)
+                && player.compensatedEntities.getPotionLevelForPlayer(PotionTypes.SPEED).isEmpty()
+                && player.inventory.getBoots().getEnchantmentLevel(EnchantmentTypes.SOUL_SPEED) <= 0
+                && player.inventory.getLeggings().getEnchantmentLevel(EnchantmentTypes.SWIFT_SNEAK) <= 0
+                && player.compensatedEntities.self.getAttributeValue(Attributes.MOVEMENT_SPEED) <= 0.11;
         long rotation = player.rotationSequence.position();
         float turn = 0;
         if (rotation != lastPlacementRotation) {

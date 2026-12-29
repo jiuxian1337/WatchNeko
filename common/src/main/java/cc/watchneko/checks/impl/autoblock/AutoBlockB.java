@@ -5,6 +5,7 @@ import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.PacketCheck;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.CombatPackets;
+import cc.watchneko.utils.latency.CompensatedCooldown;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -59,9 +60,11 @@ public final class AutoBlockB extends Check implements PacketCheck {
         if (event.getPacketType() == PacketType.Play.Server.HELD_ITEM_CHANGE) {
             int slot = new WrapperPlayServerHeldItemChange(event).getSlot();
             if (slot >= 0 && slot <= 8) {
-                currentSlot = slot;
-                if (!blockingOffhand) blocking = false;
-                abort();
+                player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
+                    currentSlot = slot;
+                    if (!blockingOffhand) blocking = false;
+                    abort();
+                });
             }
         }
     }
@@ -86,7 +89,11 @@ public final class AutoBlockB extends Check implements PacketCheck {
 
         if (isTickPacket(type)) {
             tick++;
-            if (!player.packetStateData.isSlowedByUsingItem()) blocking = false;
+            var cooldown = player.checkManager.getPositionCheck(CompensatedCooldown.class);
+            if (!player.packetStateData.isSlowedByUsingItem()
+                    || (blockingShield && cooldown != null && cooldown.hasItem(player.inventory.getItemInHand(blockingOffhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND)))) {
+                blocking = false;
+            }
             if (state == State.ON_TEMP && ++ticksOnTemp > MAX_TEMP_TICKS) {
                 abort();
             } else if (state == State.AWAITING_ATTACK && ++ticksSinceReturn > MAX_RETURN_ATTACK_TICKS) {
@@ -168,6 +175,12 @@ public final class AutoBlockB extends Check implements PacketCheck {
     }
 
     private void onSwapOffhand() {
+        // Legitimate 1.9+ offhand shield swaps without blocking bounce should not flag
+        if (blockingShield && BlockItems.useHandIsNativeOffhand(player)) {
+            blocking = false;
+            abort();
+            return;
+        }
         if (state == State.IDLE) {
             if (blocking && blockingShield) {
                 blocking = false;

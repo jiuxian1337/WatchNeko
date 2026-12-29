@@ -43,12 +43,18 @@ final class BlockItems {
         return stack != null && !stack.isEmpty() && stack.getType().hasAttribute(ItemTypes.ItemAttribute.SWORD);
     }
 
+    static boolean useHandIsNativeOffhand(PlayerData player) {
+        return SERVER_HAS_OFFHAND && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9);
+    }
+
     static boolean isShieldBlock(PlayerData player, InteractionHand hand) {
         if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) return false;
         ItemStack stack = player.inventory.getItemInHand(hand);
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.getType() == ItemTypes.SHIELD) return true;
-        return player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)
-                && stack.getComponentOr(ComponentTypes.BLOCKS_ATTACKS, null) != null;
+        if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
+            var blocksAttacks = stack.getComponentOr(ComponentTypes.BLOCKS_ATTACKS, null);
+            return blocksAttacks != null && blocksAttacks.getBlockDelaySeconds() <= 0.25f;
+        }
+        return stack.getType() == ItemTypes.SHIELD;
     }
 }

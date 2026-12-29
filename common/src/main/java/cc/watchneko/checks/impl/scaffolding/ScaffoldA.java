@@ -7,7 +7,10 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.BlockPlace;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 
 
 @CheckData(
@@ -71,13 +74,19 @@ public final class ScaffoldA extends ScaffoldCheck {
     public void onPacketReceive(PacketReceiveEvent event) {
 
         if (event.getPacketType() == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT) {
+            long currentNow = now();
+            if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)
+                    && new WrapperPlayClientPlayerBlockPlacement(event).getHand() == InteractionHand.OFF_HAND
+                    && currentNow - lastPlacementPacketAt <= 10) {
+                return;
+            }
             long dragIntervalMs = Math.round(DRAG_CLICK_INTERVAL_MS * (20.0 / Math.max(1.0F, player.serverTickRate)));
-            if ((now() - lastPlacementPacketAt) > dragIntervalMs) {
+            if ((currentNow - lastPlacementPacketAt) > dragIntervalMs) {
                 dragClick = Math.max(0.0, dragClick - 1.0);
             } else {
                 dragClick = Math.min(20.0, dragClick + 1.0);
             }
-            lastPlacementPacketAt = now();
+            lastPlacementPacketAt = currentNow;
         }
     }
 

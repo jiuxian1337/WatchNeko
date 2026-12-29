@@ -9,8 +9,13 @@ import cc.watchneko.utils.anticheat.update.BlockPlace;
 import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.math.Vector3dm;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
+import com.github.retrooper.packetevents.protocol.item.enchantment.type.EnchantmentTypes;
+import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.DiggingAction;
 import com.github.retrooper.packetevents.protocol.potion.PotionTypes;
 import com.github.retrooper.packetevents.protocol.world.BlockFace;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 
 import java.util.ArrayDeque;
 import java.util.LinkedList;
@@ -87,6 +92,12 @@ public final class ScaffoldB extends ScaffoldCheck {
         processPendingPlacements(serverTick);
         currentTick = serverTick;
 
+        if (event.getPacketType() == PacketType.Play.Client.PLAYER_DIGGING
+                && new WrapperPlayClientPlayerDigging(event).getAction() == DiggingAction.SWAP_ITEM_WITH_OFFHAND) {
+            pendingPlacements.clear();
+            return;
+        }
+
         if (!isTickPacketIncludingNonMovement(event.getPacketType())) {
             return;
         }
@@ -120,7 +131,10 @@ public final class ScaffoldB extends ScaffoldCheck {
                 && !place.isCancelled()
                 && Math.abs(player.yRot) > 70.0F
                 && (currentTick - sneakTime) > 3
-                && player.compensatedEntities.getPotionLevelForPlayer(PotionTypes.SPEED).isEmpty()) {
+                && player.compensatedEntities.getPotionLevelForPlayer(PotionTypes.SPEED).isEmpty()
+                && player.inventory.getBoots().getEnchantmentLevel(EnchantmentTypes.SOUL_SPEED) <= 0
+                && player.inventory.getLeggings().getEnchantmentLevel(EnchantmentTypes.SWIFT_SNEAK) <= 0
+                && player.compensatedEntities.self.getAttributeValue(Attributes.MOVEMENT_SPEED) <= 0.11) {
             placeTicks.addLast(currentTick);
             if (placeTicks.size() > 20) placeTicks.removeFirst();
             if (placeTicks.size() > 2) {

@@ -31,25 +31,20 @@ public final class PingSpoofA extends Check implements PacketCheck {
             return;
         }
 
-        if (isFlyingPacket(event) && this.kReceived) {
+        if (isTickPacket(event.getPacketType()) && this.kReceived) {
             if (!this.suspicious || player.getKeepAlivePing() <= player.getTransactionPing() + 200L) {
                 this.violations = Math.max(this.violations - 0.25, 0.0);
-            } else if (++this.violations >= 6.0) {
+            } else if (this.violations + 1.0 >= 6.0) {
                 if (flagAndAlert("diff: " + Math.abs(player.getKeepAlivePing() - player.getTransactionPing()) +
                         "\nTransactionPing: " + player.getTransactionPing() +
                         "\nKeepAlivePing: " + player.getKeepAlivePing())) {
                     player.mitigateDamage();
                 }
+            } else {
+                this.violations += 1.0;
             }
 
             this.kReceived = false;
         }
-    }
-
-    private boolean isFlyingPacket(PacketReceiveEvent event) {
-        return event.getPacketType() == PacketType.Play.Client.PLAYER_FLYING
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_ROTATION
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION;
     }
 }

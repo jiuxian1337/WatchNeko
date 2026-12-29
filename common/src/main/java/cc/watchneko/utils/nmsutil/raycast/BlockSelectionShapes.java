@@ -32,7 +32,30 @@ final class BlockSelectionShapes {
             StateTypes.GLOWSTONE, StateTypes.SEA_LANTERN, StateTypes.CRAFTING_TABLE, StateTypes.FURNACE,
             StateTypes.BOOKSHELF, StateTypes.BARREL, StateTypes.COBWEB, StateTypes.TNT, StateTypes.SPONGE,
             StateTypes.SNOW_BLOCK, StateTypes.SLIME_BLOCK, StateTypes.HONEY_BLOCK, StateTypes.SOUL_SAND,
-            StateTypes.IRON_BLOCK, StateTypes.GOLD_BLOCK, StateTypes.DIAMOND_BLOCK, StateTypes.EMERALD_BLOCK);
+            StateTypes.IRON_BLOCK, StateTypes.GOLD_BLOCK, StateTypes.DIAMOND_BLOCK, StateTypes.EMERALD_BLOCK,
+            StateTypes.COAL_BLOCK, StateTypes.REDSTONE_BLOCK, StateTypes.REDSTONE_LAMP, StateTypes.LAPIS_BLOCK,
+            StateTypes.NETHERITE_BLOCK, StateTypes.ANCIENT_DEBRIS, StateTypes.RAW_IRON_BLOCK, StateTypes.RAW_GOLD_BLOCK,
+            StateTypes.RAW_COPPER_BLOCK, StateTypes.AMETHYST_BLOCK, StateTypes.BUDDING_AMETHYST, StateTypes.CALCITE,
+            StateTypes.BASALT, StateTypes.POLISHED_BASALT, StateTypes.SMOOTH_BASALT, StateTypes.BLACKSTONE,
+            StateTypes.POLISHED_BLACKSTONE, StateTypes.GILDED_BLACKSTONE, StateTypes.CHISELED_POLISHED_BLACKSTONE,
+            StateTypes.POLISHED_DEEPSLATE, StateTypes.CHISELED_DEEPSLATE, StateTypes.POLISHED_TUFF,
+            StateTypes.CHISELED_TUFF, StateTypes.CHISELED_TUFF_BRICKS, StateTypes.POLISHED_ANDESITE,
+            StateTypes.POLISHED_GRANITE, StateTypes.POLISHED_DIORITE, StateTypes.SMOOTH_SANDSTONE,
+            StateTypes.CHISELED_SANDSTONE, StateTypes.CUT_SANDSTONE, StateTypes.RED_SANDSTONE,
+            StateTypes.SMOOTH_RED_SANDSTONE, StateTypes.CHISELED_RED_SANDSTONE, StateTypes.CUT_RED_SANDSTONE,
+            StateTypes.PRISMARINE, StateTypes.DARK_PRISMARINE, StateTypes.PURPUR_BLOCK, StateTypes.PURPUR_PILLAR,
+            StateTypes.QUARTZ_BLOCK, StateTypes.SMOOTH_QUARTZ, StateTypes.CHISELED_QUARTZ_BLOCK, StateTypes.QUARTZ_PILLAR,
+            StateTypes.MUD, StateTypes.PACKED_MUD, StateTypes.MUD_BRICKS, StateTypes.SCULK, StateTypes.SCULK_CATALYST,
+            StateTypes.SHROOMLIGHT, StateTypes.NETHER_WART_BLOCK, StateTypes.WARPED_WART_BLOCK, StateTypes.HONEYCOMB_BLOCK,
+            StateTypes.DRIED_KELP_BLOCK, StateTypes.HAY_BLOCK, StateTypes.BONE_BLOCK, StateTypes.MELON, StateTypes.PUMPKIN,
+            StateTypes.CARVED_PUMPKIN, StateTypes.JACK_O_LANTERN, StateTypes.OCHRE_FROGLIGHT, StateTypes.VERDANT_FROGLIGHT,
+            StateTypes.PEARLESCENT_FROGLIGHT, StateTypes.RESIN_BLOCK, StateTypes.CHISELED_RESIN_BRICKS,
+            StateTypes.CREAKING_HEART, StateTypes.WET_SPONGE, StateTypes.COARSE_DIRT, StateTypes.ROOTED_DIRT,
+            StateTypes.PODZOL, StateTypes.MYCELIUM, StateTypes.SOUL_SOIL, StateTypes.MAGMA_BLOCK,
+            StateTypes.NOTE_BLOCK, StateTypes.JUKEBOX, StateTypes.DISPENSER, StateTypes.DROPPER, StateTypes.OBSERVER,
+            StateTypes.CRAFTER, StateTypes.SMOKER, StateTypes.BLAST_FURNACE, StateTypes.LOOM, StateTypes.CARTOGRAPHY_TABLE,
+            StateTypes.FLETCHING_TABLE, StateTypes.SMITHING_TABLE, StateTypes.TARGET, StateTypes.CHISELED_BOOKSHELF,
+            StateTypes.RESPAWN_ANCHOR, StateTypes.LODESTONE, StateTypes.TRIAL_SPAWNER, StateTypes.VAULT, StateTypes.SPAWNER);
 
     private static final Set<StateType> OTHER_OUTLINES = Set.of(StateTypes.KELP, StateTypes.KELP_PLANT,
             StateTypes.TWISTING_VINES, StateTypes.TWISTING_VINES_PLANT, StateTypes.WEEPING_VINES,
@@ -47,10 +70,13 @@ final class BlockSelectionShapes {
     private static final CollisionBox LECTERN_EAST = lectern(BlockFace.EAST);
 
     private static boolean unitOutline(StateType type) {
+        String name = type.getName();
         return UNIT_OUTLINES.contains(type) || BlockTags.PLANKS.contains(type) || BlockTags.LOGS.contains(type)
                 || BlockTags.LEAVES.contains(type) || BlockTags.WOOL.contains(type) || BlockTags.GLASS_BLOCKS.contains(type)
-                || type.getName().endsWith("_ore") || type.getName().endsWith("_concrete")
-                || type.getName().endsWith("_concrete_powder") || type.getName().endsWith("_terracotta");
+                || name.endsWith("_ore") || name.endsWith("_concrete")
+                || name.endsWith("_concrete_powder") || name.endsWith("_terracotta")
+                || name.endsWith("_bricks") || name.endsWith("_tiles")
+                || name.endsWith("_copper") || name.endsWith("_copper_bulb");
     }
 
     static boolean verifiedOwner(StateType type) {

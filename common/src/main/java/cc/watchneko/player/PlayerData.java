@@ -950,6 +950,11 @@ public class PlayerData implements GrimUser {
         if (platformPlayer != null) platformPlayer.resyncSharedFlags();
     }
 
+    public boolean isUsingSpyglass() {
+        return packetStateData.isSlowedByUsingItem()
+                && inventory.getItemInHand(packetStateData.itemInUseHand).getType() == ItemTypes.SPYGLASS;
+    }
+
     public boolean canPlaceGameMasterBlocks() {
         // This check was added in 1.11
         // 1.11+ players must be in creative and have a permission level at or above 2

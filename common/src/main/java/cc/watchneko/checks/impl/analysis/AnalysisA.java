@@ -103,7 +103,7 @@ public final class AnalysisA extends Check implements RotationCheck, AttackSigna
 
     @Override
     public void process(final RotationUpdate update) {
-        if (!prepare()) {
+        if (!prepare() || cc.watchneko.analysis.aim.AimHeuristicGate.dropRotation(player, update)) {
             return;
         }
         final long now = System.nanoTime();

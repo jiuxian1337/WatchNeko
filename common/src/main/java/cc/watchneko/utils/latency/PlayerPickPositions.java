@@ -76,7 +76,7 @@ public final class PlayerPickPositions {
 
     public static boolean enabled(PlayerData player) {
         var client = player.getClientVersion();
-        return (client == ClientVersion.V_1_21_4 || client == ClientVersion.V_1_21_5)
+        return client.isNewerThanOrEquals(ClientVersion.V_1_21_4)
                 && client == CompensatedWorld.blockVersion && player.movementSimulation.isUnified()
                 && !player.movementSimulation.readsTranslatedTickEnd();
     }

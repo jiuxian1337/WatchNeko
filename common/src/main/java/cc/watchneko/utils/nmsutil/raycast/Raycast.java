@@ -647,7 +647,8 @@ public final class Raycast {
             var remote = profile.nativeModern() && target != null && target.type == EntityTypes.PLAYER
                     ? entities.playerPickPositions.bounds(id, target.getUuid()) : null;
             var confirmedPlayer = playerCandidate(player, id, target, remote);
-            if (profile.usesModernSelection() && target != null && target.type == EntityTypes.INTERACTION) {
+            if ((profile.usesModernSelection() || profile.client().isNewerThanOrEquals(ClientVersion.V_1_19_4))
+                    && target != null && target.type == EntityTypes.INTERACTION) {
                 var candidate = interactionCandidate(player, id, incomplete);
                 if (candidate != null) otherEntities.add(candidate);
             } else if (confirmedPlayer != null) {

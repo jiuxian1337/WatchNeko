@@ -396,7 +396,7 @@ public class CompensatedWorld {
                     if (data.hasSlimeBlock || (data.hasHoneyBlock && player.getClientVersion().isOlderThanOrEquals(ClientVersion.V_1_14_4))) {
                         player.uncertaintyHandler.slimePistonBounces.add(data.direction);
                     }
-                    if (player.movementSimulation.isUnified() && blockMotion.hasPiston(data.base)) break;
+                    if (player.movementSimulation.isUnified() && !data.hasHoneyBlock && blockMotion.hasPiston(data.base)) break;
 
                     modX = Math.max(modX, Math.abs(data.direction.getModX() * 0.51D));
                     modY = Math.max(modY, Math.abs(data.direction.getModY() * 0.51D));

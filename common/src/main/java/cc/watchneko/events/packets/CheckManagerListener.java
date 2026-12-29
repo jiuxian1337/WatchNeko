@@ -731,6 +731,14 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 x, y, z, yaw, pitch, hasPosition, hasLook);
     }
 
+    static void dispatchSyntheticPlayPacket(PlayerData player, PacketReceiveEvent event) {
+        if (player.checkManager.wasRejectedByExperimentalCrash(event)) {
+            if (event.getPacketType() == PacketType.Play.Client.CLIENT_TICK_END) discardLookBoundary(player);
+            return;
+        }
+        handlePlayPacket(player, event);
+    }
+
     static void handlePlayPacket(PlayerData player, PacketReceiveEvent event) {
         player.packetStateData.inboundOrder++;
         boolean isFlying = WrapperPlayClientPlayerFlying.isFlying(event.getPacketType());

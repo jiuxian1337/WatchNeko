@@ -36,6 +36,11 @@ public final class AimC extends Check implements RotationCheck {
                 || player.getTarget().type != EntityTypes.PLAYER
                 || Math.abs(update.getTo().getPitch()) >= 89.9F
                 || player.packetStateData.lastPacketWasTeleport
+                || player.packetStateData.lastPacketWasOnePointSeventeenDuplicate
+                || !player.cameraEntity.isSelf()
+                || player.inVehicle()
+                || player.isGliding
+                || player.isUsingSpyglass()
                 || player.packetStateData.horseInteractCausedForcedRotation) {
             return;
         }
@@ -66,14 +71,16 @@ public final class AimC extends Check implements RotationCheck {
 
                     double pitchSum = 0;
                     double pitchSq = 0;
+                    int pitchValid = 0;
                     for (float p : pitchSamples) {
                         if (Math.abs(p) < MIN_DELTA) continue;
                         pitchSum += p;
                         pitchSq += p * p;
+                        pitchValid++;
                     }
 
                     double yawStd = yawValid > 0 ? MathUtil.stdDev(yawSum, yawSq, yawValid) : 0;
-                    double pitchStd = yawValid > 0 ? MathUtil.stdDev(pitchSum, pitchSq, yawValid) : 0;
+                    double pitchStd = pitchValid > 0 ? MathUtil.stdDev(pitchSum, pitchSq, pitchValid) : 0;
                     if (yawValid > 8) {
                         if ((yawStd < 0.25F && pitchStd > 2.85F) || (pitchStd < 0.05F && yawStd > 2.45F)) {
                             if (buffer++ > 10) {

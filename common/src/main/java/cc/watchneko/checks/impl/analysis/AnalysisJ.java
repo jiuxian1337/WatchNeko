@@ -81,11 +81,14 @@ public final class AnalysisJ extends Check implements RotationCheck {
             final List<Float> jiffPitch = Statistics.getJiffDelta(y, 5);
             final List<Float> jiffOmni = new ArrayList<>();
             for (int i = 0; i < Math.min(jiffYaw.size(), jiffPitch.size()); i++) {
-                jiffOmni.add(jiffYaw.get(i) / jiffPitch.get(i));
+                float pitchVal = jiffPitch.get(i);
+                if (Math.abs(pitchVal) > 1.0E-6F) {
+                    jiffOmni.add(jiffYaw.get(i) / pitchVal);
+                }
             }
 
             // IQR verdict: owned by AnalysisK.
-            {
+            if (!jiffOmni.isEmpty()) {
                 int infs = 0;
                 for (float value : jiffOmni) {
                     if (Float.isInfinite(value)) infs++;

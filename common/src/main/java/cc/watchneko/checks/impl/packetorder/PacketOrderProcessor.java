@@ -33,6 +33,7 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
     private boolean leavingBed;
     private boolean startingToGlide;
     private boolean jumpingWithMount;
+    private boolean lastInputShift;
     private long lastTeleport;
 
     public PacketOrderProcessor(final PlayerData player) {
@@ -89,6 +90,14 @@ public final class PacketOrderProcessor extends Check implements PacketCheck {
                 case START_FLYING_WITH_ELYTRA -> startingToGlide = true;
                 case OPEN_HORSE_INVENTORY -> openingInventory = true;
                 case START_JUMPING_WITH_HORSE, STOP_JUMPING_WITH_HORSE -> jumpingWithMount = true;
+            }
+        }
+
+        if (packetType == PacketType.Play.Client.PLAYER_INPUT && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_6)) {
+            boolean shift = new WrapperPlayClientPlayerInput(event).isShift();
+            if (shift != lastInputShift) {
+                sneaking = true;
+                lastInputShift = shift;
             }
         }
 

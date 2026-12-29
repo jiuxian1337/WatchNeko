@@ -20,13 +20,17 @@ public final class MovementBlockShapes {
         ClientVersion version = player.getClientVersion();
         StateType type = block.getType();
         if (type == StateTypes.POWDER_SNOW && version.isNewerThanOrEquals(ClientVersion.V_1_17)) {
-            MovementFrame frame = player.movementSimulation.currentFrame();
-            double fallDistance = frame == null ? player.fallDistance : frame.fallDistance();
-            if (fallDistance > 2.5) return new SimpleCollisionBox(x, y, z, x + 1, y + 0.9, z + 1);
             var boots = player.inventory.getBoots();
             if (feet > y + 1 - 1e-5 && boots != null && boots.getType() == ItemTypes.LEATHER_BOOTS
                     && !player.isSneaking && !player.inVehicle()) {
                 return new SimpleCollisionBox(x, y, z, x + 1, y + 1, z + 1, true);
+            }
+            MovementFrame frame = player.movementSimulation.currentFrame();
+            double fallDistance = frame == null ? player.fallDistance : frame.fallDistance();
+            if (fallDistance > 2.5) {
+                return version.isNewerThanOrEquals(ClientVersion.V_1_21_4)
+                        ? new SimpleCollisionBox(x, y, z, x + 1, y + 1, z + 1, true)
+                        : new SimpleCollisionBox(x, y, z, x + 1, y + 0.9, z + 1);
             }
             return NoCollisionBox.INSTANCE;
         }

@@ -6,6 +6,7 @@ import cc.watchneko.platform.api.entity.GrimEntity;
 import cc.watchneko.platform.api.player.PlatformInventory;
 import cc.watchneko.platform.api.player.PlatformPlayer;
 import cc.watchneko.platform.api.sender.Sender;
+import cc.watchneko.platform.bukkit.WatchNekoBukkitLoaderPlugin;
 import cc.watchneko.platform.bukkit.entity.BukkitEntity;
 import cc.watchneko.platform.bukkit.utils.anticheat.MultiLibUtil;
 import cc.watchneko.platform.bukkit.utils.convert.BukkitConversionUtils;

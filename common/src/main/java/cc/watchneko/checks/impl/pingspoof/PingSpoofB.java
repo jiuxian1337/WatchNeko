@@ -100,7 +100,7 @@ public final class PingSpoofB extends Check implements PacketCheck {
             return;
         }
 
-        if (isFlyingPacket(event) && receipt != lastGeneralReceipt) {
+        if (isTickPacket(event.getPacketType()) && receipt != lastGeneralReceipt) {
             int transPing = player.getTransactionPing();
             if (transPing <= 0) return;
             lastGeneralReceipt = receipt;
@@ -146,13 +146,6 @@ public final class PingSpoofB extends Check implements PacketCheck {
             shortSum /= 2;
             shortCount /= 2;
         }
-    }
-
-    private boolean isFlyingPacket(PacketReceiveEvent event) {
-        return event.getPacketType() == PacketType.Play.Client.PLAYER_FLYING
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_ROTATION
-                || event.getPacketType() == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION;
     }
 
 }

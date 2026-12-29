@@ -79,7 +79,7 @@ public final class ViaMovementInput extends ChannelInboundHandlerAdapter {
                     try {
                         ctx.fireChannelRead(msg);
                         PacketPlayerDigging.updateItemUseOnTick(player);
-                        CheckManagerListener.handlePlayPacket(player, input);
+                        CheckManagerListener.dispatchSyntheticPlayPacket(player, input);
                         if (input.hasPostTasks()) input.getPostTasks().forEach(Runnable::run);
                     } finally {
                         buffer.release();

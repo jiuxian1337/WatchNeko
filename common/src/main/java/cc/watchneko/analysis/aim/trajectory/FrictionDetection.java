@@ -64,7 +64,7 @@ public class FrictionDetection implements AimDetectionStrategy {
                     yawVelocities.stream().mapToDouble(Double::doubleValue).toArray(),
                     pitchVelocities.stream().mapToDouble(Double::doubleValue).toArray()
             );
-            if (Math.abs(correlation) < (senv > 80 ? -0.1 : -0.4)) {
+            if (correlation < (senv > 80 ? -0.1 : -0.4)) {
                 buffer2 += 1.2;
                 if (buffer2 > 6) {
                     buffer2 -= 2;
