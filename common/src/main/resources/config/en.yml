@@ -319,9 +319,8 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
-# Inventory click distance/timing regression. Set -1 to record without cancelling.
+# Inventory click distance/timing regression.
 InventoryH:
-    cancelvl: 1
     debug: false
 
 AimS:

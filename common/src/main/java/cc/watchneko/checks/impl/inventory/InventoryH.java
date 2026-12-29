@@ -1,6 +1,5 @@
 package cc.watchneko.checks.impl.inventory;
 
-import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.InventoryCheck;
 import cc.watchneko.player.PlayerData;
@@ -55,11 +54,6 @@ public final class InventoryH extends InventoryCheck {
     }
 
     @Override
-    public void onReload(ConfigManager config) {
-        this.cancelVL = config.getIntElse(getConfigName() + ".cancelvl", 1);
-    }
-
-    @Override
     public void onPacketSend(PacketSendEvent event) {
         if (event.isCancelled()) return;
 
@@ -81,10 +75,13 @@ public final class InventoryH extends InventoryCheck {
         var type = event.getPacketType();
         if (isTickPacketIncludingNonMovement(type)) {
             clientTick++;
+            if (pendingQuickMove != null && quickMoveTick != clientTick) {
+                finishQuickMove();
+            }
             return;
         }
         if (type == PacketType.Play.Client.CLICK_WINDOW) {
-            handleClickWindow(event, new WrapperPlayClientClickWindow(event));
+            handleClickWindow(new WrapperPlayClientClickWindow(event));
         } else if (type == PacketType.Play.Client.CLOSE_WINDOW) {
             handleCloseWindow();
         }
@@ -106,7 +103,7 @@ public final class InventoryH extends InventoryCheck {
         });
     }
 
-    private void handleClickWindow(PacketReceiveEvent event, WrapperPlayClientClickWindow click) {
+    private void handleClickWindow(WrapperPlayClientClickWindow click) {
         if (player.gamemode == GameMode.CREATIVE) {
             if (isDebug()) {
                 debug("skip creative");
@@ -168,19 +165,14 @@ public final class InventoryH extends InventoryCheck {
         if (samples.size() >= WINDOW_SIZE) {
             String reason = evaluate(true);
             samples.subList(0, (int) (samples.size() * (2.0 / 3.0))).clear();
-            if (reason != null && flagAndAlert(reason) && shouldCancel()) {
-                if (isDebug()) {
-                    debug("cancel-window vl=" + violations + " modifyPackets=" + shouldModifyPackets());
-                }
+            if (reason != null && flagAndAlert(reason)) {
                 pendingQuickMove = null;
                 quickMoveTick = -1L;
                 resetCursor();
-                if (shouldModifyPackets()) {
-                    event.setCancelled(true);
-                    player.onPacketCancel();
-                    player.inventory.needResend = true;
-                }
-                if (!isNoSetbackPermission()) {
+                if (shouldModifyPackets() && !isNoSetbackPermission()) {
+                    if (isDebug()) {
+                        debug("close-inventory vl=" + violations);
+                    }
                     closeInventory();
                 }
                 return;
