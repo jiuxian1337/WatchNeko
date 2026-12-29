@@ -288,9 +288,9 @@ checks:
 
 | 你写的 | 会匹配到 | 说明 |
 |---|---|---|
-| `NoFall` | `NoFallA`、`NoFallB` | 因为 `"nofalla"` 里包含 `"nofall"` ✅ 符合预期 |
+| `NoFall` | `NoFallA` | 因为 `"nofalla"` 里包含 `"nofall"` ✅ 符合预期 |
 | `Aim` | `AimA` … `AimW` | ✅ 符合预期 |
-| `Fall` | `NoFallA`、`NoFallB` | ⚠️ **也能匹配**，因为 `"nofalla"` 里包含 `"fall"` |
+| `Fall` | `NoFallA` | ⚠️ **也能匹配**，因为 `"nofalla"` 里包含 `"fall"` |
 | `a` | **几乎所有检测** | ⚠️ 灾难 |
 
 > 📌 想精确指定某一个检测，就写完整的检测名（比如 `NoFallA` 而不是 `NoFall`）。
@@ -435,10 +435,10 @@ Punishments:
         # 违规记录保留 10 分钟
         remove-violations-after: 600
 
-        # 管这两个检测，但排除 NoFallB
+        # 管 Velocity 相关检测，但排除 VelocityC
         checks:
-            - "NoFall"
-            - "!NoFallB"
+            - "Velocity"
+            - "!VelocityC"
 
         commands:
             # 每次违规都记日志，方便用 /watchneko log 查

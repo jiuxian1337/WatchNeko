@@ -43,7 +43,6 @@ import cc.watchneko.checks.impl.exploit.ExploitA;
 import cc.watchneko.checks.impl.exploit.ExploitB;
 import cc.watchneko.checks.impl.exploit.ExploitC;
 import cc.watchneko.checks.impl.groundspoof.NoFallA;
-import cc.watchneko.checks.impl.groundspoof.NoFallB;
 import cc.watchneko.checks.impl.interact.BlockRayCast;
 import cc.watchneko.checks.impl.combat.EntityActionProcessor;
 import cc.watchneko.checks.impl.combat.EntityRayCast;
@@ -238,7 +237,6 @@ public class CheckManager {
                 .build();
 
         postPredictionChecks = new ImmutableClassToInstanceMap.Builder<PostPredictionCheck>()
-                .put(NoFallB.class, new NoFallB(player))
                 .put(VelocityB.class, new VelocityB(player))
                 .put(VelocityA.class, new VelocityA(player))
                 .put(VelocityC.class, new VelocityC(player))

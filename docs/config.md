@@ -366,18 +366,6 @@ Phase:
 
 `Phase` 默认启用，累计违规等级超过 `setbackvl` 时拉回。随包的 `punishments.yml` 用独立的 `Phase` 组记录和提醒。已有服可把随包的 `Phase` 组加入现有处罚配置，再运行 `/watchneko reload` 启用。
 
-### `NoFallB` — 摔落伤害伪造
-
-```yaml
-NoFallB:
-    ignore-teleport: false
-```
-
-| 值 | 说明 |
-|---|---|
-| `false`（默认） | 正常检测 |
-| `true` | 忽略传送导致的摔落距离重置。**如果玩家莫名其妙摔伤，改成 `true` 并去 GitHub 提 issue** |
-
 ### 方块放置与挖掘
 
 ```yaml

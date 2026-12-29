@@ -107,10 +107,6 @@ Phase:
     setbackvl: 1 # 错误的方块可以允许爬墙，加上这个检查是相对稳定的
     decay: 0.005
 
-NoFallB:
-    # 忽略传送带来的 FallDistance 重置；如果玩家莫名其妙摔伤，请改为 true 并在 GitHub 提交 issue。
-    ignore-teleport: false
-
 AirLiquidPlace:
     cancelvl: 0
 

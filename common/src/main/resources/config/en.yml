@@ -103,10 +103,6 @@ Phase:
     setbackvl: 1 # Entering blocks can allow wall climbing; this check is stable enough to act early
     decay: 0.005
 
-NoFallB:
-    # Ignore FallDistance resets caused by teleports; if players mysteriously take fall damage, set this to true and open an issue on GitHub.
-    ignore-teleport: false
-
 AirLiquidPlace:
     cancelvl: 0
 
