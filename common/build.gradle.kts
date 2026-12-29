@@ -42,14 +42,14 @@ dependencies {
     api("github.scarsz:configuralize:1.4.1:slim") {
         exclude(group = "org.yaml", module = "snakeyaml")
     }
-    // Bump snakeyaml (transitive dep of configuralize) 1.29 -> 2.2 for geyser-fabric
-    api("org.yaml:snakeyaml:2.2")
+    // Bump snakeyaml (transitive dep of configuralize) 1.29 -> 2.6 for geyser-fabric
+    api("org.yaml:snakeyaml:2.6")
     api(libs.fastutil)
     // The cloud contract's wire format is JSON; see contract/README.md.
     implementation(libs.gson)
     api(libs.adventure.text.minimessage)
     api(libs.jetbrains.annotations)
-    api("com.zaxxer:HikariCP:4.0.3")
+    api("com.zaxxer:HikariCP:6.3.3")
 
     api("ac.grim.grimac:GrimAPI:1.1.0.0")
 

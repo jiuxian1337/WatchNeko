@@ -42,7 +42,7 @@ dependencies {
     testImplementation(libs.paper.api)
     testImplementation(libs.packetevents.spigot)
     testImplementation(libs.junit.jupiter)
-    testImplementation("org.mockito:mockito-core:5.23.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
     testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.via.version.api)
     testRuntimeOnly("io.netty:netty-transport:${libs.versions.netty.get()}")

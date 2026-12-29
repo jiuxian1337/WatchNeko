@@ -1,18 +1,18 @@
 [versions]
-adventure = "4.23.0"
-paper-api = "1.20.6-R0.1-SNAPSHOT"
-placeholderapi = "2.11.6"
+adventure = "4.26.1"
+paper-api = "1.21.11-R0.1-SNAPSHOT"
+placeholderapi = "2.12.3"
 configuralize = "1.4.1:slim"
 cloud = "2.0.0"
 cloud-paper = "2.0.1"
-packetevents = "2.14.1+addb80e-SNAPSHOT"
-fastutil = "8.5.15"
-gson = "2.11.0"
-jetbrains-annotations = "24.1.0"
+packetevents = "2.15.1"
+fastutil = "8.5.19"
+gson = "2.13.2"
+jetbrains-annotations = "26.1.0"
 floodgate-api = "2.0-SNAPSHOT"
-via-version = "5.0.4-SNAPSHOT"
-netty = "4.1.85.Final"
-junit = "5.11.4"
+via-version = "5.13.2"
+netty = "4.1.142.Final"
+junit = "5.14.5"
 
 spotless = "6.25.0"
 lombok = "9.0.0"
@@ -25,7 +25,7 @@ fastutil = { group = "it.unimi.dsi", name = "fastutil", version.ref = "fastutil"
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 netty = { group = "io.netty", name = "netty-all", version.ref = "netty" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
-junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "1.11.4" }
+junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "1.14.5" }
 via-version-api = { group = "com.viaversion", name = "viaversion-api", version.ref = "via-version" }
 floodgate-api = { group = "org.geysermc.floodgate", name = "api", version.ref = "floodgate-api" }
 paper-api = { group = "io.papermc.paper", name = "paper-api", version.ref = "paper-api" }
