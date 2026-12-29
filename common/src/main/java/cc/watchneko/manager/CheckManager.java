@@ -135,6 +135,7 @@ public class CheckManager {
                 .put(InventoryE.class, new InventoryE(player))
                 .put(InventoryF.class, new InventoryF(player))
                 .put(InventoryG.class, new InventoryG(player))
+                .put(InventoryH.class, new InventoryH(player))
                 .put(PacketOrderP.class, new PacketOrderP(player))
                 .put(PacketEntityReplication.class, new PacketEntityReplication(player))
                 .put(PacketChangeGameState.class, new PacketChangeGameState(player))
@@ -216,6 +217,8 @@ public class CheckManager {
                 .put(AimW.class, new AimW(player))
                 .put(AimC.class, new AimC(player))
                 .put(AimA.class, new AimA(player))
+                .put(AimF.class, new AimF(player))
+                .put(AimI.class, new AimI(player))
                 .put(AimR.class, new AimR(player))
                 .put(AimD.class, new AimD(player))
                 .put(AimE.class, new AimE(player))
@@ -530,6 +533,7 @@ public class CheckManager {
         for (BlockBreakCheck check : blockBreakChecks.values()) {
             check.onPredictionComplete(complete);
         }
+        getRotationCheck(AnalysisH.class).onPredictionComplete(complete);
     }
 
     public void onBlockPlace(final BlockPlace place) {

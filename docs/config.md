@@ -640,9 +640,22 @@ AutoclickerA:
 | `max-relative-error` | 0.10 | 两段间隔的最大相对平均绝对差。 |
 | `min-deviation-ms` | 4.0 | 两段窗口各自所需的最低标准差。 |
 
+### 背包点击回归检测（`InventoryH`）
+
+```yaml
+InventoryH:
+    mitigate-damage-ms: 3000
+```
+
+按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，在关闭窗口且累计超过 30 组样本后做线性回归、Pearson 相关系数、方差匹配与平均槽位速度分析，用于识别 ChestStealer / InvManager 等自动化背包操作。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认归入 `Inventory` 处罚组；累计内部 VL 超过 100 后按 `mitigate-damage-ms` 压低伤害（`0` 关闭）。
+
 ### 瞄准检测
 
 ```yaml
+AimF:
+    mitigate-damage-ms: 3000
+AimI:
+    mitigate-damage-ms: 3000
 AimS:
     buffer: 7
     min-deltaX: 1.0
@@ -653,6 +666,8 @@ AimS:
 
 | 检查 | 设置 | 说明 |
 |---|---|---|
+| `AimF` | `mitigate-damage-ms` | 移动目标下的单侧贴边锁角、高速低误差追踪与非轴对齐精确几何角命中；命中后按设定毫秒数减伤（`0` 关闭） |
+| `AimI` | `mitigate-damage-ms` | 移动目标交战中高速转头或偏心瞄准同时挥空率极低的闭环检测；命中后按设定毫秒数减伤（`0` 关闭） |
 | `AimS` | `buffer` | 缓冲值 |
 | `AimS` | `min-deltaX` / `max-deltaY` | 水平/垂直转动的最小/最大变化量 |
 | `AimS` | `ratio-threshold` | yaw 与 pitch 的比值阈值 |
@@ -788,7 +803,7 @@ AnalysisA:
 | `AnalysisE` | 连续旋转增量共享同一个公约数 | **否** | 4000 ms |
 | `AnalysisF` | 六十个样本里离群值与重复值都过少 | **否** | 4000 ms |
 | `AnalysisG` | 一百个样本里出现重复的增量序列 | 是 | 5000 ms |
-| `AnalysisH` | 攻击包附近的孤立大幅 yaw 转动 | 是 | — |
+| `AnalysisH` | 攻击包附近的孤立大幅 yaw 转动，结合静默移动方向修正（MoveFix）与目标射线切入加权 | 是 | 默认 0 ms（可配） |
 | `AnalysisJ` | 二十五次旋转窗口的统计量（IQR、z 值、机器人模式、不可能值） | 是 | — |
 | `AnalysisK` | `AnalysisJ` 的 IQR 累积 | 是 | — |
 | `AnalysisL` | `AnalysisJ` 的 z 值累积 | 是 | 5500 ms |
@@ -826,6 +841,7 @@ AnalysisG:
 AnalysisH:
     buffer: 3.0
     ticks-to-reset: 2500
+    mitigate-damage-ms: 0
 AnalysisJ:
     iqr-vl-limit: 11.0
     zfactor-vl-limit: 7.0

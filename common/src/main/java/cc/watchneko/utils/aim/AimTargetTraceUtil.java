@@ -5,11 +5,16 @@ import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.anticheat.update.RotationUpdate;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.data.packetentity.PacketEntity;
+import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.MathUtil;
 import cc.watchneko.utils.math.Vec2f;
+import cc.watchneko.utils.math.Vector3dm;
+import cc.watchneko.utils.nmsutil.ReachUtils;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 
 public final class AimTargetTraceUtil {
+    private static final double MAX_TARGET_SPREAD = Math.sin(Math.toRadians(1.5));
+
     private AimTargetTraceUtil() {
     }
 
@@ -61,6 +66,42 @@ public final class AimTargetTraceUtil {
 
     public static float angleToCenter(PlayerData player, float yaw, SimpleCollisionBox box) {
         return Math.abs(MathUtil.getAngleDifference(yaw, (float) directionToCenter(player, box)));
+    }
+
+    public static boolean hasNarrowTarget(SimpleCollisionBox locations, double distance) {
+        double radius = Math.hypot(locations.maxX - locations.minX, locations.maxZ - locations.minZ) * 0.5;
+        return distance >= 1.0 && distance <= 6.0 && radius <= distance * MAX_TARGET_SPREAD;
+    }
+
+    public static double closestYawToBox(PlayerData player, SimpleCollisionBox box) {
+        double cx = GrimMath.clamp(player.x, box.minX, box.maxX);
+        double cz = GrimMath.clamp(player.z, box.minZ, box.maxZ);
+        double dx = cx - player.x;
+        double dz = cz - player.z;
+        if (dx == 0.0 && dz == 0.0) {
+            return Double.NaN;
+        }
+        return Math.toDegrees(Math.atan2(dz, dx)) - 90.0;
+    }
+
+    public static boolean isCardinalAngle(double degrees) {
+        double mod = ((degrees % 90.0) + 90.0) % 90.0;
+        return mod < 1.0E-4 || 90.0 - mod < 1.0E-4;
+    }
+
+    public static boolean rayHitsBox(PlayerData player, double originX, double eyeY, double originZ,
+                                     float yaw, float pitch, SimpleCollisionBox box, double maxRange, double expand) {
+        SimpleCollisionBox targetBox = box.copy().expand(expand);
+        Vector3dm origin = new Vector3dm(originX, eyeY, originZ);
+        if (ReachUtils.isVecInside(targetBox, origin)) {
+            return true;
+        }
+        Vector3dm look = ReachUtils.getLook(player, yaw, pitch);
+        Vector3dm end = new Vector3dm(
+                originX + look.getX() * maxRange,
+                eyeY + look.getY() * maxRange,
+                originZ + look.getZ() * maxRange);
+        return ReachUtils.calculateIntercept(targetBox, origin, end).first() != null;
     }
 
     public static Vec2f genericRotations(double x, double y, double z, SimpleCollisionBox box) {
