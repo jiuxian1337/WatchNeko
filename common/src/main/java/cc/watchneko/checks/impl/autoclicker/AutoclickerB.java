@@ -19,13 +19,13 @@ public final class AutoclickerB extends Check implements PacketCheck {
     private static final long TELEPORT_GRACE_MS = 500;
     private static final long MIN_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
 
-    private volatile int windowSize = 24;
-    private volatile int requiredMatches = 2;
-    private volatile long maxGapNanos = TimeUnit.MILLISECONDS.toNanos(350);
-    private volatile long combatWindowNanos = TimeUnit.MILLISECONDS.toNanos(3000);
-    private volatile double minCorrelation = 0.95;
-    private volatile double maxRelativeError = 0.10;
-    private volatile double minDeviationNanos = 4_000_000;
+    private volatile int windowSize;
+    private volatile int requiredMatches;
+    private volatile long maxGapNanos;
+    private volatile long combatWindowNanos;
+    private volatile double minCorrelation;
+    private volatile double maxRelativeError;
+    private volatile double minDeviationNanos;
     private double[] first;
     private double[] second;
     private int samples;

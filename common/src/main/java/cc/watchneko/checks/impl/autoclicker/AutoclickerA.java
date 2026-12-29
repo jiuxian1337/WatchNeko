@@ -49,7 +49,7 @@ public final class AutoclickerA extends Check implements PacketCheck {
         entropyWindows = Math.max(3, (stack + window - 1) / window);
         entropyMin = config.getDoubleElse("AutoclickerA.entropy-jiff-min", 0.04);
         entropyMax = config.getDoubleElse("AutoclickerA.entropy-jiff-max", 0.06);
-        clearEvidence();
+        if (entropies != null) clearEvidence();
         collectClicks = false;
     }
 
