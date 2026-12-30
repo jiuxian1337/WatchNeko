@@ -467,14 +467,18 @@ public class CheckManagerListener extends PacketListenerAbstract {
             if (unified) {
                 support = onGround ? player.packetStateData.groundContactBeforeTick : GroundContact.SUPPORTED;
             } else {
-                boolean nearSupport = Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z)
-                        || player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4));
-                support = nearSupport ? GroundContact.SUPPORTED : GroundContact.UNSUPPORTED;
+                // 0.03更新情况下怎么发的onGround false?
+                // 这个修复我不知道是否能使用于1.18.2前的版本 没测试过
+                final boolean canFeasiblyPointThree = (onGround || player.isPointThree())
+                        && Collisions.slowCouldPointThreeHitGround(player, player.x, player.y, player.z);
+                boolean nearSupport = player.compensatedWorld.isNearHardEntity(player.boundingBox.copy().expand(4));
+                support = !canFeasiblyPointThree && !nearSupport ? GroundContact.UNSUPPORTED : GroundContact.SUPPORTED;
             }
             boolean rising = player.clientVelocity.getY() > 0.06 && !player.uncertaintyHandler.wasAffectedByStuckSpeed();
             if (support == GroundContact.UNSUPPORTED || (!unified || onGround) && rising && support != GroundContact.UNKNOWN) {
                 // Ghost block/0.03 abuse
-                player.getSetbackTeleportUtil().executeForceResync();
+                player.getSetbackTeleportUtil().executeForceResync();;
+                onGround = false;
             } else {
                 // Accept the new ground status
                 if (support == GroundContact.SUPPORTED) {

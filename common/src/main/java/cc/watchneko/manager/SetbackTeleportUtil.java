@@ -151,11 +151,7 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
         requiredSetBack.setPlugin(false); // The player has illegal movement, block from vanilla ac override
         if (isPendingSetback()) return; // Don't spam setbacks
 
-        // Only let us full resync once every five seconds to prevent unneeded bukkit load
-        if (System.currentTimeMillis() - lastWorldResync > 5 * 1000) {
-            player.resyncPositions(player.boundingBox.copy().expand(1));
-            lastWorldResync = System.currentTimeMillis();
-        }
+        resyncPos();
 
         Vector3dm clientVel = lastKnownGoodPosition.vector.clone();
 
@@ -440,6 +436,14 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
 
         this.lastKnownGoodPosition = new SetbackPosWithVector(safePosition, new Vector3dm());
     }
+
+    public void resyncPos() {
+        if (System.currentTimeMillis() - lastWorldResync > 5 * 1000) {
+            player.resyncPositions(player.boundingBox.copy().expand(1));
+            lastWorldResync = System.currentTimeMillis();
+        }
+    }
+
 
     @AllArgsConstructor
     @Getter
