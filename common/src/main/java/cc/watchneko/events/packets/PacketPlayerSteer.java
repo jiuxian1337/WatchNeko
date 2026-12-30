@@ -158,7 +158,6 @@ public class PacketPlayerSteer extends PacketListenerAbstract {
             // 1.21.5+ sprint desync
             if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_5)) {
                 player.compensatedEntities.hasSprintingAttributeEnabled = false;
-                player.lastSprinting = false;
                 player.uncertaintyHandler.sprintAttributeDesynced = true;
                 player.uncertaintyHandler.sprintAttributeCanRefresh = false;
                 player.uncertaintyHandler.sprintRefreshProbeTicks = 0;

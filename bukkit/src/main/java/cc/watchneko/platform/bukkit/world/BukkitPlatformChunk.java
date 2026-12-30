@@ -8,6 +8,7 @@ import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import org.bukkit.Chunk;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.jetbrains.annotations.NotNull;
@@ -42,7 +43,7 @@ public class BukkitPlatformChunk implements PlatformChunk {
                 blockData.getAsString(false)
         );
         int id = state.getGlobalId();
-        if (state.getType() == StateTypes.AIR && !blockData.getMaterial().isAir()) {
+        if (state.getType() == StateTypes.AIR && !isAirMaterial(blockData.getMaterial())) {
             return id;
         }
         if (blockDataToId.size() >= MAX_CACHED_STATES) {
@@ -50,5 +51,10 @@ public class BukkitPlatformChunk implements PlatformChunk {
         }
         blockDataToId.put(blockData, id);
         return id;
+    }
+
+    private static boolean isAirMaterial(Material material) {
+        String name = material.name();
+        return name.equals("AIR") || name.equals("CAVE_AIR") || name.equals("VOID_AIR");
     }
 }

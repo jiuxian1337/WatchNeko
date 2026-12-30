@@ -286,6 +286,10 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
      * @return - Whether the player has completed a teleport by being at this position
      */
     public TeleportAcceptData checkTeleportQueue(double x, double y, double z) {
+        return checkTeleportQueue(x, y, z, null);
+    }
+
+    public TeleportAcceptData checkTeleportQueue(double x, double y, double z, Integer expectedTeleportId) {
         // Support teleports without teleport confirmations
         // If the player is in a vehicle when teleported, they will exit their vehicle
         TeleportAcceptData teleportData = new TeleportAcceptData();
@@ -301,8 +305,9 @@ public class SetbackTeleportUtil extends Check implements PostPredictionCheck {
             double threshold = teleportPos.isRelativePos() ? player.getMovementThreshold() : 0;
             double yRoundingTolerance = player.getClientVersion().isOlderThan(ClientVersion.V_1_8) ? 1e-7 : 0; // 1.7 rounding
             boolean closeEnoughY = Math.abs(clamped.getY() - y) <= yRoundingTolerance + threshold;
+            boolean idMatches = expectedTeleportId == null || teleportPos.getTeleportId() == expectedTeleportId;
 
-            if (player.lastTransactionReceived.get() == teleportPos.getTransaction() && Math.abs(clamped.getX() - x) <= threshold && closeEnoughY && Math.abs(clamped.getZ() - z) <= threshold) {
+            if (idMatches && player.lastTransactionReceived.get() == teleportPos.getTransaction() && Math.abs(clamped.getX() - x) <= threshold && closeEnoughY && Math.abs(clamped.getZ() - z) <= threshold) {
                 pendingTeleports.poll();
                 hasAcceptedSpawnTeleport = true;
                 blockOffsets = false;

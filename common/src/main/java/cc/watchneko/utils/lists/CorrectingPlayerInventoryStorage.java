@@ -110,8 +110,8 @@ public class CorrectingPlayerInventoryStorage extends InventoryStorage {
         // We aren't tracking the player's inventory, so don't bother
         if (!player.inventory.isPacketInventoryActive) return;
 
-        // Bukkit uses different slot ID's to vanilla
-        int bukkitSlot = player.inventory.getBukkitSlot(slot); // 8 -> 39, should be 36
+        // Bukkit uses different slot ID's to InventoryStorage
+        int bukkitSlot = player.inventory.getBukkitSlot(slot);
 
         if (bukkitSlot != -1) {
             if (WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA) {

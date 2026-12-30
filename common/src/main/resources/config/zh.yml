@@ -137,7 +137,7 @@ ScaffoldB:
         difference: 90
     # 检查放置后的下一 tick 是否切换了快捷栏槽位
     tool-switch: true
-    cancelvl: 10
+    cancelvl: 5
     # 达到 cancelvl 后，持续取消后续方块放置的时间（毫秒）
     cancel-for-ms: 500
 

@@ -43,10 +43,6 @@ final class BlockItems {
         return stack != null && !stack.isEmpty() && stack.getType().hasAttribute(ItemTypes.ItemAttribute.SWORD);
     }
 
-    static boolean useHandIsNativeOffhand(PlayerData player) {
-        return SERVER_HAS_OFFHAND && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9);
-    }
-
     static boolean isShieldBlock(PlayerData player, InteractionHand hand) {
         if (player.getClientVersion().isOlderThan(ClientVersion.V_1_9)) return false;
         ItemStack stack = player.inventory.getItemInHand(hand);

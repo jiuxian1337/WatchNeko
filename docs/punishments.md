@@ -37,24 +37,26 @@
 | `Hitboxes` | Reach、Hitboxes | 2 | **10** |
 | `BlockRayCast` | 放置、点击方块和挖掘的几何违规 | 5 | 25 |
 | `Aim` | 瞄准与行为分析 | 3 | **15** |
-| `BadPackets` | BadPackets、PacketOrder | 5 | 25 |
+| `BadPackets` | BadPackets、PacketOrder、Post | 5 | 25 |
 | `Scaffold` | 自动搭桥 | 5 | 25 |
 | `Place` | 方块放置 | 5 | 25 |
 | `Break` | 方块破坏 | 5 | 25 |
 | `TransactionOrder` | 事务顺序 | 5 | 25 |
 | `MultiActions` | 多动作 | 5 | 25 |
 | `Misc` | 载具、疾跑、鞘翅、聊天、漏洞 | 5 | 25 |
-| `AutoBlock` | 自动格挡（`AutoBlockA`、`AutoBlockB`） | 1 | — |
+| `AutoBlock` | 自动格挡（`AutoBlockA`、`AutoBlockB`） | 1 | **5** |
 | `Baritone` | 挖掘与放置瞄准 | 1 | — |
 | `NoPenalty` | 只提醒不累计的启发式瞄准（`AnalysisC`–`AnalysisF`、`AnalysisK`、`AnalysisN`） | 10 | **不踢** |
 | `PingSpoof` | 延迟伪造 | 5 | 25 |
 | `Stuck` | 卡在空中 | 5 | 25 |
-| `Inventory` | 背包作弊 | 5 | 25 |
+| `Inventory` | 背包作弊（排除 `InventoryH`） | 5 | 25 |
+| `ChestStealer` | 异常背包点击（`InventoryH`） | 1 | **5** |
 | `NoFall` | 摔落伤害伪造 | 10 | 50 |
 | `NoSlow` | 用物品不减速 | 10 | 50 |
-| `Knockback` | 击退作弊 | 10 | 50 |
+| `Knockback` | 击退作弊（排除 `VelocityC`） | 10 | 50 |
+| `JumpReset` | 跳减击退（`VelocityC`） | 1 | **5** |
 | `Simulation` | 移动模拟 | 50 | 500 |
-| `Phase` | 穿墙拉回 | 1 | — |
+| `Phase` | 穿墙拉回 | 10 | 50 |
 | `Timer` | 时间加速 | 50 | 500 |
 | `EntityRayCast` | 攻击与右键实体的几何违规 | 10 | 50 |
 
@@ -289,7 +291,7 @@ checks:
 | 你写的 | 会匹配到 | 说明 |
 |---|---|---|
 | `NoFall` | `NoFallA` | 因为 `"nofalla"` 里包含 `"nofall"` ✅ 符合预期 |
-| `Aim` | `AimA` … `AimW` | ✅ 符合预期 |
+| `Aim` | `AimA` … `AimZ` | ✅ 符合预期 |
 | `Fall` | `NoFallA` | ⚠️ **也能匹配**，因为 `"nofalla"` 里包含 `"fall"` |
 | `a` | **几乎所有检测** | ⚠️ 灾难 |
 

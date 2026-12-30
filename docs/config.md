@@ -364,7 +364,7 @@ Phase:
     decay: 0.005
 ```
 
-`Phase` 默认启用，累计违规等级超过 `setbackvl` 时拉回。随包的 `punishments.yml` 用独立的 `Phase` 组记录和提醒。已有服可把随包的 `Phase` 组加入现有处罚配置，再运行 `/watchneko reload` 启用。
+`Phase` 默认启用，累计违规等级超过 `setbackvl` 时拉回。随包的 `punishments.yml` 用独立的 `Phase` 组记录、提醒（10 次）并在达到 50 次违规时踢出。已有服可把随包的 `Phase` 组加入现有处罚配置，再运行 `/watchneko reload` 启用。
 
 ### 方块放置与挖掘
 
@@ -410,16 +410,14 @@ ScaffoldA:
 
 ```yaml
 ScaffoldB:
-    angle: true            # 检查放置时是否没朝向支撑方块面
     time:
-        active: true       # 检查低头连续搭路的放块间隔
+        active: false      # 检查低头连续搭路的放块间隔
         average: 2         # 平均间隔低于多少 tick 判定
-    sprint: true           # 检查冲刺后短时间向下放块
     rotate:
         active: true       # 检查放置后下一 tick 的水平转向变化
         difference: 90     # 触发判定的最小偏航差值
     tool-switch: true      # 检查放置后是否切换了快捷栏
-    cancelvl: 10
+    cancelvl: 5
     cancel-for-ms: 500
 ```
 
@@ -445,7 +443,7 @@ NoSlowA:
 | `threshold` | 多少偏移算作弊。**0.03–0.2 之间的值和原版 NoSlow 一致** |
 | `buffer-threshold` | 缓冲值达到多少才判定。越小越敏感 |
 | `buffer-decay` | 玩家正常使用物品并被减速时，每 tick 减少多少缓冲值 |
-| `setbackvl` | 违规多少次拉回。`0` = 不拉回 |
+| `setbackvl` | 违规多少次拉回。`0` = 首次违规即拉回，`-1` = 不拉回 |
 | `decay` | 玩家正常使用物品并被减速时，违规值衰减多少 |
 
 ### `VelocityA` / `VelocityB` — 击退
@@ -635,7 +633,7 @@ InventoryH:
     debug: false
 ```
 
-按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，每满 15 组样本即在点击时做线性回归、Pearson 相关系数、方差匹配与平均槽位速度统一判定；关窗时若样本不少于 10 组，也会执行高速与低方差检测（每窗口至多一次违规）。点击时触发违规会直接强制关闭容器。`InventoryH.debug` 开启后会输出每次点击的采样/过滤原因、容器布局同步与回归评估指标。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认归入 `Inventory` 处罚组。
+按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，每满 15 组样本即在点击时做线性回归、Pearson 相关系数、方差匹配与平均槽位速度统一判定；关窗时若样本不少于 10 组，也会执行高速与低方差检测（每窗口至多一次违规）。点击时触发违规会直接强制关闭容器。`InventoryH.debug` 开启后会输出每次点击的采样/过滤原因、容器布局同步与回归评估指标。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认从 `Inventory` 组排除并归入 `ChestStealer` 处罚组（1 次提醒、5 次踢出）。
 
 ### 瞄准检测
 
@@ -672,7 +670,7 @@ AimS:
 
 ## `debug` — 全局调试日志开关
 
-各检查自身的调试日志统一在对应检查配置节点下的 `debug` 字段控制（继承自 `Check`，默认 `false`，`/watchneko reload` 即刻生效），当前支持：`BlockRayCast.debug`、`EntityRayCast.debug`、`Reach.debug`、`Hitboxes.debug`、`AimY.debug`、`AimZ.debug`、`AnalysisA.debug`。
+各检查自身的调试日志统一在对应检查配置节点下的 `debug` 字段控制（继承自 `Check`，默认 `false`，`/watchneko reload` 即刻生效），当前支持：`BlockRayCast.debug`、`EntityRayCast.debug`、`Reach.debug`、`Hitboxes.debug`、`InventoryH.debug`、`AimY.debug`、`AimZ.debug`、`AnalysisA.debug`。
 
 顶层 `debug` 配置段仅保留与单个检查无关的全局调试开关（默认全关，原 JVM 参数 `-Dwatchneko.raycast-shadow-log`、`AimY.debug-log`、`AimZ.debug-log`、`AnalysisA.debug-log`、`debug-pipeline-on-join` 与 `debug-packet-cancel` 已移除）：
 
@@ -857,7 +855,7 @@ AnalysisO:
 
 `BadPacketsZ` 检查俯仰越界以及反复小于已估计鼠标步长的俯仰变化。步长分支使用前后俯仰的实际角差，跳过平滑镜头和碰到俯仰上限的更新。
 
-默认配置把它从 `BadPackets` 组剔除，单独放进 `Invalid` 组：**一次就踢**。
+默认配置中它归入 `BadPackets` 组（第 5 次提醒，第 25 次踢出）。如需对它采用更严格的处罚，可在 `punishments.yml` 中用 `!BadPacketsZ` 将其从 `BadPackets` 组排除，再单独配置一个处罚组：
 
 ```yaml
 Invalid:
@@ -871,8 +869,6 @@ Invalid:
         - "1:1 [proxy]"
         - "1:0 kick %player% cheating"
 ```
-
-以后发现其他误报很少的检测，也可以直接加进这个组的 `checks`。
 
 ---
 
@@ -893,7 +889,7 @@ experimental-checks: false
 
 `PacketOrderA` 和 `DuplicateRotPlace` 已移除。原生 GUI 可以在一个客户端刻内提交不同类型的点击，正常鼠标输入也可以在不同放置之间产生相同的转向增量。
 
-`AimD` 按检查全名匹配处罚组。随包的 `AimExperimental` 组记录并告警。升级时如果保留原有 `punishments.yml`，可复制该组继续观测。
+`AimD` 为实验性检查，开启 `experimental-checks: true` 后默认归入 `Aim` 处罚组（第 3 次提醒，第 15 次踢出）。如需只观测不踢出，可在 `punishments.yml` 中用 `!AimD` 将其从 `Aim` 组排除并单独分组。
 
 > ⚠️ **实验性检测误报率可能较高**。开之前建议先配合 `verbose` 模式观察一段时间。
 

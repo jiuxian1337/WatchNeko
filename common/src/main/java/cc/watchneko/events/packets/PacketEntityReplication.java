@@ -280,10 +280,30 @@ public class PacketEntityReplication extends Check implements PacketCheck {
             // This hasn't changed from 1.7.2 to 1.17
             // Needed to exempt players on dead vehicles, as dead entities have strange physics.
             if (status.getStatus() == 3) {
-                PacketEntity entity = player.compensatedEntities.getEntity(status.getEntityId());
-
-                if (entity == null) return;
-                entity.isDead = true;
+                int entityId = status.getEntityId();
+                PacketEntity entity = player.compensatedEntities.getEntity(entityId);
+                if (entity != null) {
+                    entity.isDead = true;
+                }
+                if (entityId != player.entityID && (entity != null || player.compensatedEntities.serverPositionsMap.containsKey(entityId))) {
+                    final PacketEntity expected = entity;
+                    Runnable confirmDeath = () -> {
+                        PacketEntity tracked = player.compensatedEntities.getEntity(entityId);
+                        if (tracked != null && (expected == null || tracked == expected)) {
+                            tracked.isDead = true;
+                            tracked.confirmedDead = true;
+                        }
+                    };
+                    if (player.movementSimulation.isUnified()) {
+                        player.movementReceipts.after(event, () -> {}, receipt -> confirmDeath.run());
+                    } else {
+                        event.getTasksAfterSend().add(() -> {
+                            if (event.isCancelled()) return;
+                            player.sendTransaction();
+                            player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), confirmDeath);
+                        });
+                    }
+                }
             }
 
             if (status.getStatus() == 9) {

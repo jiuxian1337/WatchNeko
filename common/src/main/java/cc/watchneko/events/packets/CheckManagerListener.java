@@ -773,9 +773,15 @@ public class CheckManagerListener extends PacketListenerAbstract {
                 player.onPacketCancel();
                 return;
             }
+            if (!player.getSetbackTeleportUtil().pendingTeleports.isEmpty()
+                    && !player.getSetbackTeleportUtil().isPendingTeleport(teleportConfirm.getTeleportId())) {
+                event.setCancelled(true);
+                player.onPacketCancel();
+                return;
+            }
 
             Vector3d position = VectorUtils.clampVector(teleportConfirm.getX(), teleportConfirm.getY(), teleportConfirm.getZ());
-            teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ());
+            teleportData = player.getSetbackTeleportUtil().checkTeleportQueue(position.getX(), position.getY(), position.getZ(), teleportConfirm.getTeleportId());
             player.packetStateData.lastPacketWasTeleport = teleportData.isTeleport();
         } else if (event.getPacketType() == PacketType.Play.Client.TELEPORT_CONFIRM
                 && player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_9)

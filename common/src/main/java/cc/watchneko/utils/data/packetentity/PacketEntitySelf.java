@@ -80,6 +80,17 @@ public class PacketEntitySelf extends PacketEntity {
         trackAttribute(ValuedAttribute.ranged(Attributes.SUBMERGED_MINING_SPEED, 0.2, 0, 20)
                 .requiredVersion(player, ClientVersion.V_1_21));
         trackAttribute(ValuedAttribute.ranged(Attributes.ENTITY_INTERACTION_RANGE, 3, 0, 64)
+                .withGetRewriter(value -> {
+                    if (player.gamemode == GameMode.CREATIVE) {
+                        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5)) {
+                            return 6.0;
+                        }
+                        if (PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_20_5)) {
+                            return 5.0;
+                        }
+                    }
+                    return value;
+                })
                 .requiredVersion(player, ClientVersion.V_1_20_5));
         trackAttribute(ValuedAttribute.ranged(Attributes.BLOCK_INTERACTION_RANGE, 4.5, 0, 64)
                 .withGetRewriter(value -> {

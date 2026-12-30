@@ -33,7 +33,7 @@ final class MovementEntityCollisions {
         boolean translated = legacyClient && PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9);
         List<HardEntity> snapshot = new ArrayList<>();
         for (PacketEntity entity : entities.entityMap.values()) {
-            if (entity == vehicle || entity == entities.self || entity.isDead || entities.isUntrackedRider(entity)) continue;
+            if (entity == vehicle || entity == entities.self || entity.confirmedDead || entities.isUntrackedRider(entity)) continue;
             if (entity.riding != null && CompensatedEntities.ridingRoot(entity) == ownRoot) continue;
 
             PacketEntityShulker.PeekStep peek = null;

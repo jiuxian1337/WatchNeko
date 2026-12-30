@@ -29,7 +29,6 @@ public class AimV extends Check implements PacketCheck {
         detectionStrategies = List.of(
                 new AccelerationDetection(),
                 new AimPathAnalysis(),
-                new CoordinationDetection(),
                 new FrictionDetection()
         );
         context = new DetectionContext(player);

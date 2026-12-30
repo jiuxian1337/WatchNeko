@@ -19,8 +19,8 @@ public class NoSlowA extends Check implements PostPredictionCheck {
     public boolean didSlotChangeLastTick = false;
     double offsetToFlag;
     double bestOffset = 1;
-    double bufferThreshold = 2;
-    double bufferDecay = 0.2;
+    double bufferThreshold;
+    double bufferDecay;
 
     public NoSlowA(PlayerData player) {
         super(player);

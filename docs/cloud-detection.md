@@ -194,24 +194,31 @@ min-cheat-votes: 8          # 其中至少多少个 cheat-like 才告警
 
 ### 惩罚（`punishments.yml`）
 
-`AnalysisA` 自动继承 `Analysis` 组：
+`AnalysisA` 默认由 `Aim` 组匹配：
 
 ```yaml
-Analysis:
+Aim:
     remove-violations-after: 300
     checks:
+        - "Aim"
         - "Analysis"
+        - "!AnalysisC"
+        - "!AnalysisD"
+        - "!AnalysisE"
+        - "!AnalysisF"
+        - "!AnalysisK"
+        - "!AnalysisN"
     commands:
         - "1:1 [log]"
-        - "5:5 [alert]"
-        - "5:5 [webhook]"
-        - "5:5 [proxy]"
-        - "25:0 kick %player% cheating"
+        - "3:3 [alert]"
+        - "3:3 [webhook]"
+        - "3:3 [proxy]"
+        - "15:0 kick %player% cheating"
 ```
 
-`25:0 kick` 表示累计 25 个 VL 时踢人。300 秒内没有新 VL 会自动衰减。
+`15:0 kick` 表示该组累计 15 个 VL 时踢人。300 秒内没有新 VL 会自动衰减。
 
-想先观察不踢人，把最后一行删掉或改成更高的数字。
+想单独给 `AnalysisA` 设阈值或只观察不踢人，可在 `Aim` 组的 `checks` 中加上 `"!AnalysisA"`，再为 `AnalysisA` 新建一个独立处罚组。
 
 ---
 

@@ -61,38 +61,43 @@ public class CompensatedInventory extends Check implements PacketCheck {
         menu = inventory;
     }
 
-    // Taken from https://www.spigotmc.org/threads/mapping-protocol-to-bukkit-slots.577724/
-    public int getBukkitSlot(int packetSlot) {
-        // 0 -> 5 are crafting slots, don't exist in bukkit
-        if (packetSlot <= 4) {
+    public int getBukkitSlot(int storageSlot) {
+        // 0 -> 3 are crafting slots and 8 is unused in InventoryStorage; neither exists in bukkit
+        if (storageSlot <= 3 || storageSlot == 8) {
             return -1;
         }
-        // 5 -> 8 are armor slots in protocol, ordered helmet (5) to boots (8)
-        if (packetSlot <= 8) {
+        // 4 -> 7 are armor slots in InventoryStorage, ordered helmet (4) to boots (7)
+        if (storageSlot <= 7) {
             // 36 -> 39 are armor slots in bukkit, ordered boots (36) to helmet (39).
-            return (8 - packetSlot) + 36;
+            return (7 - storageSlot) + 36;
         }
         // By a coincidence, non-hotbar inventory slots match.
-        if (packetSlot <= 35) {
-            return packetSlot;
+        if (storageSlot <= 35) {
+            return storageSlot;
         }
-        // 36 -> 44 are hotbar slots in protocol
-        if (packetSlot <= 44) {
-            // 0 -> 9 are hotbar slots in bukkit
-            return packetSlot - 36;
+        // 36 -> 44 are hotbar slots in InventoryStorage
+        if (storageSlot <= 44) {
+            // 0 -> 8 are hotbar slots in bukkit
+            return storageSlot - 36;
         }
-        // 45 is offhand is packet, it is 40 in bukkit
-        if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9) && packetSlot == 45) {
+        // 45 is offhand in InventoryStorage, it is 40 in bukkit
+        if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_9) && storageSlot == 45) {
             return 40;
         }
         return -1;
+    }
+
+    private int toPlayerStorageSlot(int menuSlot) {
+        return menuSlot >= 0 && menuSlot < inventory.getSlots().size()
+                ? inventory.getSlot(menuSlot).inventoryStorageSlot
+                : -1;
     }
 
     // Meant for 1.17+ clients who send changed slots, making the server not send the entire inventory
     private void markPlayerSlotAsChanged(int clicked) {
         // Player inventory
         if (openWindowID == 0) {
-            inventory.getInventoryStorage().handleClientClaimedSlotSet(clicked);
+            inventory.getInventoryStorage().handleClientClaimedSlotSet(toPlayerStorageSlot(clicked));
             return;
         }
 
@@ -123,8 +128,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
         if (packetSendingInventorySize == UNSUPPORTED_INVENTORY_CASE) return;
         // Player inventory
         if (packetSendingInventorySize == PLAYER_INVENTORY_CASE || windowID == 0) {
-            // Result slot isn't included in storage, we must ignore it
-            inventory.getInventoryStorage().handleServerCorrectSlot(clicked);
+            inventory.getInventoryStorage().handleServerCorrectSlot(toPlayerStorageSlot(clicked));
             return;
         }
         // See note in above method.
@@ -293,7 +297,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
 
             if (valid) {
                 inventory.getSlot(action.getSlot()).set(action.getItemStack());
-                inventory.getInventoryStorage().handleClientClaimedSlotSet(action.getSlot());
+                inventory.getInventoryStorage().handleClientClaimedSlotSet(toPlayerStorageSlot(action.getSlot()));
             }
         }
 
@@ -476,7 +480,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             }
             final ItemStack item = slot.getStack();
 
-            inventory.getInventoryStorage().handleServerCorrectSlot(slotID);
+            inventory.getInventoryStorage().handleServerCorrectSlot(toPlayerStorageSlot(slotID));
 
             player.latencyUtils.addRealTimeTask(player.lastTransactionSent.get(), () -> {
                 if (!isPacketInventoryActive) return;
@@ -506,7 +510,7 @@ public class CompensatedInventory extends Check implements PacketCheck {
             if (inventoryID == -2) { // Direct inventory change
                 inventory.getInventoryStorage().handleServerCorrectSlot(slotID);
             } else if (inventoryID == 0) { // Inventory change through window ID, no crafting result
-                inventory.getInventoryStorage().handleServerCorrectSlot(slotID);
+                inventory.getInventoryStorage().handleServerCorrectSlot(toPlayerStorageSlot(slotID));
             } else {
                 markServerForChangingSlot(slotID, inventoryID);
             }

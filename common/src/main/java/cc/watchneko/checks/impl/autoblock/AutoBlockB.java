@@ -146,7 +146,7 @@ public final class AutoBlockB extends Check implements PacketCheck {
 
         if (state == State.ON_TEMP && (type == PacketType.Play.Client.INTERACT_ENTITY
                 || type == PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT
-                || cc.watchneko.utils.anticheat.CombatPackets.isSwing(type)
+                || CombatPackets.isSwing(type)
                 || type == PacketType.Play.Client.CLICK_WINDOW)) {
             abort();
         }
@@ -175,12 +175,6 @@ public final class AutoBlockB extends Check implements PacketCheck {
     }
 
     private void onSwapOffhand() {
-        // Legitimate 1.9+ offhand shield swaps without blocking bounce should not flag
-        if (blockingShield && BlockItems.useHandIsNativeOffhand(player)) {
-            blocking = false;
-            abort();
-            return;
-        }
         if (state == State.IDLE) {
             if (blocking && blockingShield) {
                 blocking = false;
@@ -236,6 +230,7 @@ public final class AutoBlockB extends Check implements PacketCheck {
 
     private void abort() {
         state = State.IDLE;
+        offhandBounce = false;
         originSlot = tempSlot = -1;
         ticksOnTemp = ticksSinceReturn = 0;
     }

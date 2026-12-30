@@ -44,9 +44,9 @@ public final class AnalysisH extends Check implements RotationCheck {
     private static final long COMBAT_IDLE = TimeUnit.MILLISECONDS.toNanos(3500);
 
     private final List<Sample> samples = new EvictingList<>(3);
-    private volatile float bufferLimit = 3.0f;
-    private volatile int resetAfterTicks = 2500;
-    private volatile long mitigateDamageMs = 0L;
+    private volatile float bufferLimit;
+    private volatile int resetAfterTicks;
+    private volatile long mitigateDamageMs;
 
     private Sample candidateCentre;
     private double candidateNeighbours;

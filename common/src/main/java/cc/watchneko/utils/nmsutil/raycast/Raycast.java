@@ -1294,9 +1294,6 @@ public final class Raycast {
                 return player.gamemode == GameMode.CREATIVE ? attackRange.getMaxCreativeRange() : attackRange.getMaxRange();
             }
         }
-        if (player.getClientVersion().isOlderThan(ClientVersion.V_1_20_5) && player.gamemode == GameMode.CREATIVE) {
-            return 5.0;
-        }
         return player.compensatedEntities.self.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
     }
 

@@ -46,6 +46,7 @@ public class PacketEntity extends TypedPacketEntity {
     public PacketEntity riding;
     public List<PacketEntity> passengers = new ArrayList<>(0);
     public boolean isDead = false;
+    public boolean confirmedDead = false;
     public long clientTickOrder;
     public boolean isBaby = false;
     public boolean hasGravity = true;

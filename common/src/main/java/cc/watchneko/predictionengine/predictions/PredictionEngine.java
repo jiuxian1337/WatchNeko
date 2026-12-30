@@ -231,16 +231,6 @@ public class PredictionEngine {
                 player.checkManager.getExplosionHandler().handlePredictionAnalysis(player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy)));
             }
 
-            if (measurable && player.uncertaintyHandler.testingUncertainSprintSpeed
-                    && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)) {
-                double candidateOffset = player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy));
-                if (clientVelAfterInput.isUncertainSprint()) {
-                    player.uncertaintyHandler.uncertainSprintSpeedOffset = Math.min(player.uncertaintyHandler.uncertainSprintSpeedOffset, candidateOffset);
-                } else {
-                    player.uncertaintyHandler.uncertainWalkSpeedOffset = Math.min(player.uncertaintyHandler.uncertainWalkSpeedOffset, candidateOffset);
-                }
-            }
-
             // This allows us to always check the percentage of knockback taken
             // A player cannot simply ignore knockback without us measuring how off it was
             //
@@ -266,6 +256,16 @@ public class PredictionEngine {
             if (player.checkManager.getKnockbackHandler().shouldIgnoreForPrediction(clientVelAfterInput) ||
                     player.checkManager.getExplosionHandler().shouldIgnoreForPrediction(clientVelAfterInput)) {
                 continue;
+            }
+
+            if (measurable && player.uncertaintyHandler.testingUncertainSprintSpeed
+                    && Float.isFinite(player.uncertaintyHandler.uncertainSprintMoveSpeed)) {
+                double candidateOffset = player.uncertaintyHandler.reduceOffset(Math.sqrt(resultAccuracy));
+                if (clientVelAfterInput.isUncertainSprint()) {
+                    player.uncertaintyHandler.uncertainSprintSpeedOffset = Math.min(player.uncertaintyHandler.uncertainSprintSpeedOffset, candidateOffset);
+                } else {
+                    player.uncertaintyHandler.uncertainWalkSpeedOffset = Math.min(player.uncertaintyHandler.uncertainWalkSpeedOffset, candidateOffset);
+                }
             }
 
             double score = resultAccuracy;
