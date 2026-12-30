@@ -32,17 +32,35 @@ public class BukkitParserDescriptorFactory implements CommandAdapter {
     @Override
     public SuggestionProvider<Sender> onlinePlayerSuggestions() {
         return (context, input) -> {
-            List<Suggestion> suggestions = new ArrayList<>();
-
-            boolean checkCanSee = WatchNekoAPI.INSTANCE.getPlatform() != Platform.FOLIA && Bukkit.isPrimaryThread();
             CommandSender bukkit = context.get(BukkitCommandContextKeys.BUKKIT_COMMAND_SENDER);
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if (!(bukkit instanceof Player) || !checkCanSee || ((Player) bukkit).canSee(player)) {
-                    suggestions.add(Suggestion.suggestion(player.getName()));
-                }
+            if (!(bukkit instanceof Player viewer) || WatchNekoAPI.INSTANCE.getPlatform() == Platform.FOLIA) {
+                return CompletableFuture.completedFuture(collectPlayerSuggestions(bukkit, false));
             }
-
-            return CompletableFuture.completedFuture(suggestions);
+            if (Bukkit.isPrimaryThread()) {
+                return CompletableFuture.completedFuture(collectPlayerSuggestions(viewer, true));
+            }
+            CompletableFuture<Iterable<Suggestion>> future = new CompletableFuture<>();
+            WatchNekoAPI.INSTANCE.getScheduler().getGlobalRegionScheduler().run(
+                    WatchNekoAPI.INSTANCE.getGrimPlugin(),
+                    () -> {
+                        try {
+                            future.complete(collectPlayerSuggestions(viewer, true));
+                        } catch (Throwable ignored) {
+                            future.complete(List.of());
+                        }
+                    }
+            );
+            return future;
         };
+    }
+
+    private static List<Suggestion> collectPlayerSuggestions(CommandSender bukkit, boolean checkCanSee) {
+        List<Suggestion> suggestions = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!checkCanSee || !(bukkit instanceof Player viewer) || viewer.canSee(player)) {
+                suggestions.add(Suggestion.suggestion(player.getName()));
+            }
+        }
+        return suggestions;
     }
 }

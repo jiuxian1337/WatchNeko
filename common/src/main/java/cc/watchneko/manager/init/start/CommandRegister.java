@@ -5,15 +5,24 @@ import cc.watchneko.command.SenderRequirement;
 import cc.watchneko.command.commands.*;
 import cc.watchneko.command.handler.GrimCommandFailureHandler;
 import cc.watchneko.platform.api.sender.Sender;
+import cc.watchneko.player.PlayerData;
+import cc.watchneko.utils.anticheat.MessageUtil;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import io.leangen.geantyref.TypeToken;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.incendo.cloud.Command;
 import org.incendo.cloud.CommandManager;
-import org.incendo.cloud.exception.ArgumentParseException;
 import org.incendo.cloud.exception.InvalidSyntaxException;
 import org.incendo.cloud.exception.NoSuchCommandException;
 import org.incendo.cloud.key.CloudKey;
 import org.incendo.cloud.processors.requirements.RequirementApplicable;
 import org.incendo.cloud.processors.requirements.RequirementPostprocessor;
 import org.incendo.cloud.processors.requirements.Requirements;
+import org.incendo.cloud.services.type.ConsumerService;
 
 import java.util.function.Supplier;
 
@@ -64,13 +73,58 @@ public class CommandRegister implements StartableInitable {
                 new GrimCommandFailureHandler()
         );
         commandManager.registerCommandPostProcessor(senderRequirementPostprocessor);
-        commandManager.exceptionController().registerHandler(InvalidSyntaxException.class,
-                c -> GrimHelp.sendHelp(c.context().sender()));
-        commandManager.exceptionController().registerHandler(ArgumentParseException.class,
-                c -> GrimHelp.sendHelp(c.context().sender()));
-        commandManager.exceptionController().registerHandler(NoSuchCommandException.class,
-                c -> GrimHelp.sendHelp(c.context().sender()));
+        commandManager.registerCommandPreProcessor(context -> {
+            if (context.commandContext().isSuggestions()) return;
+            Sender sender = context.commandContext().sender();
+            if (!hasAnyCommandPermission(commandManager, sender)) {
+                sendUnknownCommand(sender, context.commandContext().rawInput().input());
+                ConsumerService.interrupt();
+            }
+        });
+        commandManager.exceptionController().registerHandler(InvalidSyntaxException.class, c -> {
+            Sender sender = c.context().sender();
+            if (sender.hasPermission("watchneko.help")) {
+                GrimHelp.sendHelp(sender);
+            } else {
+                sender.sendMessage(MessageUtil.miniMessage(c.exception().correctSyntax()).colorIfAbsent(NamedTextColor.RED));
+            }
+        });
+        commandManager.exceptionController().registerHandler(NoSuchCommandException.class, c -> {
+            Sender sender = c.context().sender();
+            if (sender.hasPermission("watchneko.help")) {
+                GrimHelp.sendHelp(sender);
+            } else {
+                sendUnknownCommand(sender, c.context().rawInput().input());
+            }
+        });
         commandsRegistered = true;
+    }
+
+    private static boolean hasAnyCommandPermission(CommandManager<Sender> commandManager, Sender sender) {
+        for (Command<Sender> command : commandManager.commands()) {
+            if (commandManager.testPermission(sender, command.commandPermission()).allowed()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void sendUnknownCommand(Sender sender, String rawInput) {
+        PlayerData playerData = sender.isPlayer()
+                ? WatchNekoAPI.INSTANCE.getPlayerDataManager().getPlayer(sender.getUniqueId())
+                : null;
+        boolean legacy = playerData != null
+                ? playerData.getClientVersion().isOlderThan(ClientVersion.V_1_13)
+                : PacketEvents.getAPI().getServerManager().getVersion().isOlderThan(ServerVersion.V_1_13);
+        if (legacy) {
+            sender.sendMessage(Component.translatable("commands.generic.notFound", NamedTextColor.RED));
+            return;
+        }
+        sender.sendMessage(Component.translatable("command.unknown.command", NamedTextColor.RED));
+        if (rawInput != null && !rawInput.isEmpty()) {
+            sender.sendMessage(Component.text(rawInput, NamedTextColor.RED, TextDecoration.UNDERLINED)
+                    .append(Component.translatable("command.context.here", NamedTextColor.RED, TextDecoration.ITALIC)));
+        }
     }
 
 

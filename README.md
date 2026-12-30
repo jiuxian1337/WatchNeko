@@ -4,7 +4,7 @@
 
 **一个开源 Minecraft 反作弊插件**
 
-**支持 1.8.x – 1.21.x**
+**支持 1.8.x – 26.3+（高版本支持仍为实验性）**
 
 [![最新版本](https://img.shields.io/github/v/release/jiuxian1337/WatchNeko?style=flat-square&label=最新版本&color=2ea44f)](https://github.com/jiuxian1337/WatchNeko/releases/latest)
 [![Stars](https://img.shields.io/github/stars/jiuxian1337/WatchNeko?style=flat-square&label=Stars&color=yellow)](https://github.com/jiuxian1337/WatchNeko/stargazers)
@@ -93,7 +93,6 @@
 - **打开背包或箱子时走路**
 - **延迟伪造**
 - **Baritone 自动挖掘与放置**
-- **矿透行为**
 - **崩服**
 - **漏洞利用**
 - 以及更多……
@@ -110,7 +109,7 @@
 
 支持的服务端：Paper / Spigot / Purpur / Folia
 
-支持的 Minecraft 服务端版本：1.8.x - 1.21.x
+支持的 Minecraft 服务端版本：1.8.x – 26.3+（高版本支持仍为实验性）
 
 基岩版玩家（Geyser / Floodgate）会被自动豁免所有检测
 
@@ -165,7 +164,7 @@
 <details>
 <summary><b>English</b></summary>
 
-**WatchNeko** — a free Minecraft anticheat for Paper / Spigot / Folia, supporting **1.8 – 1.21**. Bedrock players (Geyser / Floodgate) are exempt.
+**WatchNeko** — a free Minecraft anticheat for Paper / Spigot / Folia, supporting **1.8 – 26.3+** (modern version support is still experimental). Bedrock players (Geyser / Floodgate) are exempt.
 
 Catches **180+ cheats**: Killaura, AimBot, Reach, Scaffold, Fly, Speed, NoFall, Timer, ElytraFly and more. It never bans — it alerts you and kicks players past a threshold, all configurable in `punishments.yml`.
 

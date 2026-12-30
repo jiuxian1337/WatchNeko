@@ -3,6 +3,7 @@ package cc.watchneko.predictionengine.predictions;
 import cc.watchneko.player.PlayerData;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
 import cc.watchneko.utils.data.VectorData;
+import cc.watchneko.utils.data.packetentity.PacketEntity;
 import cc.watchneko.utils.math.GrimMath;
 import cc.watchneko.utils.math.Vector3dm;
 import cc.watchneko.utils.nmsutil.Collisions;
@@ -33,7 +34,8 @@ public class PredictionEngineNormal extends PredictionEngine {
 
         double dragY = 0.98F;
         if (player.getClientVersion().isNewerThanOrEquals(ClientVersion.V_26_2)) {
-            double modifier = player.compensatedEntities.self.getAttributeValue(Attributes.AIR_DRAG_MODIFIER);
+            PacketEntity entity = player.inVehicle() ? player.compensatedEntities.self.getRiding() : player.compensatedEntities.self;
+            double modifier = entity.getAttributeValue(Attributes.AIR_DRAG_MODIFIER);
             if (modifier != 1.0) {
                 dragY = Math.max(0.0, 1.0 - (1.0 - 0.98F) * modifier);
             }

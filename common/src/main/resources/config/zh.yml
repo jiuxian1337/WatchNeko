@@ -273,14 +273,7 @@ CrashS:
     max-hashed-components-per-stack: 128
 
 # Backtrack检测
-PingSpoofB:
-    cancelvl: 0
-
-PingSpoofC:
-    cancelvl: 0
-
 PingSpoofD:
-    cancelvl: 0
     # 在叠加基于 ping 的容错前，基础允许的实体待确认事务数。
     base-pending-allowance: 8
     # 将基于 ping 推导出的额外容错限制为最多这么多个 50ms tick。
@@ -318,8 +311,9 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
-# 背包点击距离与耗时回归检测。
+# 背包点击距离与耗时回归检测。设为 -1 时只记录违规，不关闭容器。
 InventoryH:
+    cancelvl: 1
     debug: false
 
 AimS:

@@ -270,14 +270,7 @@ CrashS:
     max-hashed-components-per-stack: 128
 
 # Backtrack checks
-PingSpoofB:
-    cancelvl: 0
-
-PingSpoofC:
-    cancelvl: 0
-
 PingSpoofD:
-    cancelvl: 0
     # Base number of pending entity transactions allowed before ping-based allowance is added.
     base-pending-allowance: 8
     # Cap the ping-derived allowance at this many 50ms ticks.
@@ -315,8 +308,9 @@ AutoclickerB:
     max-relative-error: 0.10
     min-deviation-ms: 4.0
 
-# Inventory click distance/timing regression.
+# Inventory click distance/timing regression. Set -1 to record without closing the inventory.
 InventoryH:
+    cancelvl: 1
     debug: false
 
 AimS:

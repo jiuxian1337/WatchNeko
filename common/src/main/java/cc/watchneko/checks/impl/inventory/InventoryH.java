@@ -1,5 +1,6 @@
 package cc.watchneko.checks.impl.inventory;
 
+import ac.grim.grimac.api.config.ConfigManager;
 import cc.watchneko.checks.CheckData;
 import cc.watchneko.checks.type.InventoryCheck;
 import cc.watchneko.player.PlayerData;
@@ -51,6 +52,11 @@ public final class InventoryH extends InventoryCheck {
 
     public InventoryH(PlayerData player) {
         super(player);
+    }
+
+    @Override
+    public void onReload(ConfigManager config) {
+        this.cancelVL = config.getIntElse(getConfigName() + ".cancelvl", 1);
     }
 
     @Override
@@ -171,7 +177,7 @@ public final class InventoryH extends InventoryCheck {
                 pendingQuickMove = null;
                 quickMoveTick = -1L;
                 resetCursor();
-                if (shouldModifyPackets() && !isNoSetbackPermission()) {
+                if (shouldCancel() && shouldModifyPackets() && !player.noSetbackPermission && !isNoSetbackPermission()) {
                     if (isDebug()) {
                         debug("close-inventory vl=" + violations);
                     }

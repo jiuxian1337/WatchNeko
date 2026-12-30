@@ -544,15 +544,10 @@ Hitboxes:
 - `CrashP.max-sign-line-bytes` 默认是 1,152 字节，可容纳协议允许的 384 个 UTF-16 单元。已有配置中的旧默认值 384 按新默认上限处理。
 - `CrashQ` 支持 1.21.2 及以上版本的配方公告，收到同协议的完整配方书后才校验公告 ID。`CrashS` 在原生协议下用已确认的窗口布局检查槽位范围。
 
-### `PingSpoofB` / `C` / `D` — 延迟伪造
+### `PingSpoofD` — 延迟伪造
 
 ```yaml
-PingSpoofB:
-    cancelVL: 0
-PingSpoofC:
-    cancelVL: 0
 PingSpoofD:
-    cancelVL: 0
     base-pending-allowance: 8
     max-ping-ticks: 20
 ```
@@ -561,8 +556,6 @@ PingSpoofD:
 
 - `base-pending-allowance`：叠加 ping 容错之前，基础允许的待确认事务数
 - `max-ping-ticks`：根据 ping 推导的额外容错**最多**这么多个 50ms tick
-
-> 📌 这三个的 `cancelVL: 0` 同样是**「第一次违规就取消」**的意思（和上面 `cancelvl` 规则一致，只是大小写不同）。想关掉就填 `-1`。
 
 ### `EntityRayCast` — 攻击与右键实体
 
@@ -630,10 +623,11 @@ AutoclickerA:
 
 ```yaml
 InventoryH:
+    cancelvl: 1
     debug: false
 ```
 
-按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，每满 15 组样本即在点击时做线性回归、Pearson 相关系数、方差匹配与平均槽位速度统一判定；关窗时若样本不少于 10 组，也会执行高速与低方差检测（每窗口至多一次违规）。点击时触发违规会直接强制关闭容器。`InventoryH.debug` 开启后会输出每次点击的采样/过滤原因、容器布局同步与回归评估指标。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认从 `Inventory` 组排除并归入 `ChestStealer` 处罚组（1 次提醒、5 次踢出）。
+按原版容器 GUI 真实槽位像素坐标计算连续点击间的槽位距离与耗时，每满 15 组样本即在点击时做线性回归、Pearson 相关系数、方差匹配与平均槽位速度统一判定；关窗时若样本不少于 10 组，也会执行高速与低方差检测（每窗口至多一次违规）。点击时触发违规且违规数达到 `cancelvl`（默认 `1`，设为 `-1` 则只记录不关窗）后会强制关闭容器。`InventoryH.debug` 开启后会输出每次点击的采样/过滤原因、容器布局同步与回归评估指标。自动排除 Shift 双击同 tick 批量移动、超过 2 秒的停顿与跨容器切换，默认从 `Inventory` 组排除并归入 `ChestStealer` 处罚组（1 次提醒、5 次踢出）。
 
 ### 瞄准检测
 
