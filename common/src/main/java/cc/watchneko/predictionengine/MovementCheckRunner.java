@@ -13,6 +13,7 @@ import cc.watchneko.predictionengine.predictions.rideable.PredictionEngineBoat;
 import cc.watchneko.utils.anticheat.update.PositionUpdate;
 import cc.watchneko.utils.anticheat.update.PredictionComplete;
 import cc.watchneko.utils.collisions.datatypes.SimpleCollisionBox;
+import cc.watchneko.utils.data.TeleportData;
 import cc.watchneko.utils.data.VectorData;
 import cc.watchneko.utils.data.packetentity.*;
 import cc.watchneko.utils.enums.Pose;
@@ -97,14 +98,31 @@ public class MovementCheckRunner extends Check implements PositionCheck {
         // to work around this, we remove the velocity data from the teleport packet
         // in PacketServerTeleport#onPacketSend
         if (!player.inVehicle()) {
-            if (update.getTeleportData() == null) {
+            final TeleportData teleport = update.getTeleportData();
+            final boolean resetX;
+            final boolean resetY;
+            final boolean resetZ;
+            if (teleport == null) {
                 player.clientVelocity.setX(0);
                 player.clientVelocity.setY(0);
                 player.clientVelocity.setZ(0);
                 player.lastWasClimbing = 0; // Vertical movement reset
                 player.canSwimHop = false; // Vertical movement reset
+                resetX = resetY = resetZ = true;
             } else {
-                update.getTeleportData().modifyVector(player, player.clientVelocity);
+                teleport.modifyVector(player, player.clientVelocity);
+                final boolean hasSetback = update.getSetback() != null;
+                resetX = hasSetback || !teleport.keepsVelocityX(player);
+                resetY = hasSetback || !teleport.keepsVelocityY(player);
+                resetZ = hasSetback || !teleport.keepsVelocityZ(player);
+            }
+            player.checkManager.getPostPredictionCheck(SneakingEstimator.class).onVelocityReset(resetX, resetZ);
+            if (resetY) {
+                player.uncertaintyHandler.onGroundUncertain = false;
+                player.uncertaintyHandler.lastPacketWasGroundPacket = false;
+            }
+            if (resetX && resetY && resetZ) {
+                player.uncertaintyHandler.lastHardCollidingLerpingEntity.clear();
             }
         }
 

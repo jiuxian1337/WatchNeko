@@ -86,6 +86,18 @@ public class TeleportData {
         return isRelativeDeltaX() || isRelativeDeltaY() || isRelativeDeltaZ();
     }
 
+    public boolean keepsVelocityX(PlayerData player) {
+        return player.supportsEndTick() ? velocity == null || isRelativeDeltaX() : isRelativeX();
+    }
+
+    public boolean keepsVelocityY(PlayerData player) {
+        return player.supportsEndTick() ? velocity == null || isRelativeDeltaY() : isRelativeY();
+    }
+
+    public boolean keepsVelocityZ(PlayerData player) {
+        return player.supportsEndTick() ? velocity == null || isRelativeDeltaZ() : isRelativeZ();
+    }
+
     public boolean isRelativeDeltaX() {
         return flags.has(RelativeFlag.DELTA_X);
     }
